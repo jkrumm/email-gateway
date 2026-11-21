@@ -1682,12 +1682,10 @@ Cloudflare email obfuscation in previews (`aeea9cd`..`b813e9a`); still open:
 Cloudflare 503s its own speculation prefetches on `/app/*` (harmless) and a
 0.064 CLS on template detail. Every client change ends with a @verifier pass.
 
-Blocked until basalt-ui v2 is released (basalt-ui `docs/waves/PLAN.md`, its
-release-candidate wave); building the new UI on 1.36 would be thrown away.
 The owner reviews this one deeply: great UX, condensed.
 
-- [ ] Upgrade `client/` to basalt-ui v2 (its migration notes), lint + theme
-      guards green.
+- [x] Upgrade `client/` to basalt-ui v2 (its migration notes), lint + theme
+      guards green. Done in `3b79827`.
 - [ ] Overview: one condensed screen: sends today/7d by status, bounce and
       complaint rate against SES thresholds, quota headroom, sending status,
       job and sync health, latest submissions with verdicts.
