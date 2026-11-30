@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { gateSubmission } from './gate'
+import { CLASSIFY_DECISION_DEADLINE_MS, gateSubmission } from './gate'
 import type { ClassificationResult } from './classify'
 import { openMailDatabase } from '../db/mail-client'
 import { createMailSubmissionsRepo } from '../db/mail-submissions'
@@ -39,6 +39,15 @@ function testSubmissionsRepo() {
 }
 
 describe('gateSubmission', () => {
+  test('the default deadline leaves delivery room under the 7s timeout of the /fpp callers', () => {
+    const shortestCallerTimeoutMs = 7_000
+    const deliveryAndNetworkReserveMs = 2_000
+
+    expect(CLASSIFY_DECISION_DEADLINE_MS).toBeLessThanOrEqual(
+      shortestCallerTimeoutMs - deliveryAndNetworkReserveMs,
+    )
+  })
+
   test('suppresses a high-confidence spam verdict without delivering', async () => {
     const { deliver, calls } = deliverSpy()
     const classify = instantClassify(

@@ -59,7 +59,7 @@ This project was created using `bun init` in bun v1.0.7. [Bun](https://bun.sh) i
 
 The classifier fails open: if `LLM_BASE_URL`, `LLM_API_KEY`, or `LLM_MODEL` is unset, or the LLM call fails, the submission is treated as `legit` and delivered normally.
 
-Neither endpoint waits on the classifier synchronously: `src/spam/gate.ts` races it against an 8s decision deadline, so a slow model never times out the caller (a Netlify function or Cloudflare edge). If the deadline wins, the mail is delivered immediately and the still-running classification is recorded once it lands, with its reason prefixed `Decided after deadline:`.
+None of these endpoints waits for a slow classifier: `src/spam/gate.ts` races it against a 5s decision deadline. Delivery runs after the deadline inside the same request, so the deadline stays at least 2s below the shortest caller timeout (7s on `/fpp`); a caller that aborts reports a failure for a delivered mail, and a retry sends it twice. If the deadline wins, the mail is delivered immediately and the still-running classification is recorded once it lands, with its reason prefixed `Decided after deadline:`.
 
 New env vars:
 

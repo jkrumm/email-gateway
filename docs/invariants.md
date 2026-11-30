@@ -14,11 +14,22 @@
   always called with `sensitiveSubject: true` there (logs say `[redacted]`);
   never log the body or the rendered mail, and `send_log` records only the
   recipient and template id.
-- **Three live callers, contract frozen.** FPP web (Vercel, 7 s abort),
-  fpp-analytics (VPS, 30 s), sy-serendipity (Netlify, 10 s) post to the send
-  routes with the shared `SECRET_KEY`. Paths, body schemas, 2xx-on-suppressed
-  and the 8 s classifier deadline (`src/spam/gate.ts`) stay. A non-2xx is a
-  user-visible failure on those sites.
+- **Live callers, contract frozen.** fpp-api (VPS, `/fpp`, 7 s abort), FPP
+  v1 (Vercel, `/fpp`, 7 s), fpp-analytics (VPS, `/fpp-daily-analytics`, 30 s)
+  and sy-serendipity (Netlify, 10 s) post to the send routes with the shared
+  `SECRET_KEY`. Paths, body schemas and 2xx-on-suppressed stay. A non-2xx or a
+  timeout is a user-visible failure on those sites.
+- **The classifier deadline plus delivery fits the shortest caller timeout.**
+  `src/spam/gate.ts` waits 5 s, then delivers: both mails are sent inside the
+  request (about 0.4 s). At 8 s, fpp-api answered 502 for a delivered mail and
+  a retry would have sent it twice. Keep at least 2 s between the deadline and
+  the 7 s abort, and keep new work off the `/fpp` request path.
+- **VPS callers use `http://email-gateway:3010`** on the container network,
+  bypassing Traefik (and its health check, so a send during a rollout can fail).
+  The public router admits exact paths only: `/health`, `/webhooks/ses`,
+  `/jkrumm-contact`, `/sy-serendipity`, `/sy-serendipity/requests` and
+  `/fpp`; anything else is Traefik's 404. A new public route needs a
+  `Path(...)` in `vps/apps/email-gateway/compose.yml`.
 - **Every push to `master` deploys** (RollHook, `.github/workflows/deploy.yml`,
   no CI test gate). During a deploy **two containers share one SQLite file** for
   a short overlap — every queue is `src/db/jobs.ts`'s one `jobs` table now

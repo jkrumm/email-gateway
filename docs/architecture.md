@@ -497,7 +497,7 @@ The owner's direction for after the migration, verbatim:
 
 ## Constraints the design honours
 
-- **Live callers.** `POST /fpp` (FPP web, 7 s abort), `POST /fpp-daily-analytics`
+- **Live callers.** `POST /fpp` (fpp-api and FPP v1, 7 s abort), `POST /fpp-daily-analytics`
   (fpp-analytics, 30 s), `POST /sy-serendipity` (Netlify, 10 s): paths, body
   schemas, `SECRET_KEY` bearer and the 2xx-on-suppress behaviour are frozen.
 - **Env names** are wired in `vps/apps/email-gateway/compose.yml` and

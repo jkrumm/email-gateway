@@ -6,12 +6,15 @@ import type { ClassificationResult } from './classify'
 import type { InsertSubmissionInput, SubmissionSource } from '../db/mail-submissions'
 import { log } from '../telemetry/log'
 
-// Callers of /fpp and /sy-serendipity are a Netlify function (~10-26s limit)
-// and Cloudflare edge (~100s) — waiting for the full classifySubmission call
+// Callers of the gated routes abort: /fpp after 7s (fpp-api and FPP v1),
+// /sy-serendipity after 10s. Waiting for the full classifySubmission call
 // (bounded only by its 30-min hang guard) would time them out. This deadline
 // makes the delivery decision fail open instead; the classification keeps
-// running in the background and its verdict is recorded late.
-const CLASSIFY_DECISION_DEADLINE_MS = 8_000
+// running in the background and its verdict is recorded late. Delivery runs
+// after it inside the same request, so it must stay well below the shortest
+// caller timeout: a caller that aborts reports a failure for a delivered mail,
+// and the user's retry sends it twice.
+export const CLASSIFY_DECISION_DEADLINE_MS = 5_000
 
 type RecordSubmission = typeof mailSubmissionsRepo.insertSubmission
 
