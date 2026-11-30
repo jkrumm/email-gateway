@@ -26,7 +26,6 @@
     "@ai-sdk/typesafe-ai": "3.0.35",
     "@aws-sdk/client-sesv2": "3.1165.0",
     "@elysia/static": "1.4.12",
-    "@elysiajs/bearer": "1.4.4",
     "@modelcontextprotocol/server": "2.4.0",
     "@openrouter/ai-sdk-provider": "3.1.0",
     "@react-email/render": "2.3.1",

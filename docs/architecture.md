@@ -217,15 +217,6 @@ later wave doesn't rediscover them by surprise.
   permanently-failed send as an indistinguishable "queued" badge. Real fix
   needs the job runner to expose a terminal-failure hook a handler can use to
   write domain-specific state, not something specific to `send_log`.
-- **A renamed or removed template id leaves an orphaned `templates` row
-  (Wave 7).** `syncTemplateRegistry()` only upserts every current
-  `emailRegistry` entry on boot; it never deletes a row whose id is no longer
-  in the registry. `GET /api/templates` (and the client's list page) reads
-  the DB, so a stale row keeps showing up — and then 404s on
-  preview/test-send, which resolve against the live registry, not the DB.
-  Real fix: prune rows whose id isn't in the current registry as part of the
-  same boot-time sync (a delete-then-upsert in one transaction), or have the
-  list endpoint read the registry directly instead of the DB.
 - **`reconcile_send_log` is gone (Wave 15).** The Wave 7 gotcha about its
   uncancellable Resend `emails.get` call went with the job, the Resend SDK and
   `listReconcilable`. SES has no read-back, so a `send_log` row now moves past

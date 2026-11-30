@@ -1,5 +1,4 @@
 import { timingSafeEqual } from 'node:crypto'
-import { bearer } from '@elysiajs/bearer'
 import { Elysia } from 'elysia'
 import { env } from './env'
 
@@ -20,7 +19,7 @@ function isValidBearer(token: string | undefined): boolean {
   return timingSafeEqualStrings(token, env.SECRET_KEY)
 }
 
-// Shared by every bearer-checking guard (src/api/plugin.ts, src/mcp/plugin.ts):
+// Shared by every bearer-checking guard (this file's, src/api/plugin.ts, src/mcp/plugin.ts):
 // pulls the token out of an `Authorization: Bearer <token>` header, or
 // undefined if the header is missing or a different scheme.
 export function extractBearerToken(authorization: string | null | undefined): string | undefined {
@@ -28,15 +27,15 @@ export function extractBearerToken(authorization: string | null | undefined): st
 }
 
 /**
- * Registers the bearer plugin and rejects unauthenticated requests on the
- * given Elysia instance. Call before adding routes so the guard applies to
- * every route added afterwards on that instance.
+ * Rejects unauthenticated requests on the given Elysia instance. Call before
+ * adding routes so the guard applies to every route added afterwards on that
+ * instance.
  */
 export function withBearerAuth(app: Elysia) {
-  return app.use(bearer()).onBeforeHandle(({ bearer: token, set }) => {
-    if (!isValidBearer(token)) {
-      set.status = 400
-      set.headers['WWW-Authenticate'] = `Bearer realm='sign', error="invalid_request"`
+  return app.onBeforeHandle(({ headers, set }) => {
+    if (!isValidBearer(extractBearerToken(headers.authorization))) {
+      set.status = 401
+      set.headers['WWW-Authenticate'] = `Bearer realm='sign', error="invalid_token"`
       return { message: 'Unauthorized' }
     }
   })

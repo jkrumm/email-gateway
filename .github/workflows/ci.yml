@@ -1,15 +1,18 @@
 name: CI
 
-# Pull-request gate: the same `make check` a local run does. Deploy stays on push to master (deploy.yml).
+# The same `make check` a local run does, on pull requests and on pushes to master. It does not gate the
+# deploy, which runs on the same push (deploy.yml).
 
 on:
   pull_request:
+  push:
+    branches: [master]
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.head_ref }}
+  group: ci-${{ github.head_ref || github.ref }}
   cancel-in-progress: true
 
 jobs:

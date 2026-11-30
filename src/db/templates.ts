@@ -32,8 +32,8 @@ function toTemplate(row: TemplateRow): Template {
   }
 }
 
-// Registry-driven: src/emails/registry.ts re-runs upsertTemplate on boot to
-// stay in sync (that wiring is a later Wave 4 brief, not this one).
+// Registry-driven: src/emails/sync-registry.ts re-runs on every boot to stay in
+// sync with src/emails/registry.ts.
 export function createTemplatesRepo(db: Database) {
   function upsertTemplate(input: UpsertTemplateInput): void {
     db.run(
@@ -67,7 +67,13 @@ export function createTemplatesRepo(db: Database) {
     db.run('UPDATE templates SET last_test_send_at = ? WHERE id = ?', [now, id])
   }
 
-  return { upsertTemplate, getTemplate, listTemplates, recordTestSend }
+  function deleteTemplatesExcept(ids: string[]): void {
+    db.run('DELETE FROM templates WHERE id NOT IN (SELECT value FROM json_each(?))', [
+      JSON.stringify(ids),
+    ])
+  }
+
+  return { upsertTemplate, getTemplate, listTemplates, recordTestSend, deleteTemplatesExcept }
 }
 
 export type TemplatesRepo = ReturnType<typeof createTemplatesRepo>

@@ -14,14 +14,6 @@
   always called with `sensitiveSubject: true` there (logs say `[redacted]`);
   never log the body or the rendered mail, and `send_log` records only the
   recipient and template id.
-- **`POST /athena` carries one-time sign-in codes for IU staff.** Same shape as
-  `/shutterflow` (own bearer `ATHENA_SECRET_KEY`, never `SECRET_KEY`; unset → 404;
-  no spam gate; synchronous; 502 on a provider error; `sensitiveSubject: true`),
-  and stricter: `code` is exactly six digits, `expiresInMinutes` ≤ 15, `to` is one
-  `@iu.org` address (anything else is a 422, so a leaked key cannot mail outsiders).
-  The subject spells the code spaced (`482 915`), the body once as `482915`; the template's `redact`
-  returns both. Sender and Reply-To come from `ATHENA_FROM_EMAIL` / `ATHENA_REPLY_TO`
-  in the deploy env (the repo is public); never an `@iu.org` From.
 - **Three live callers, contract frozen.** FPP web (Vercel, 7 s abort),
   fpp-analytics (VPS, 30 s), sy-serendipity (Netlify, 10 s) post to the send
   routes with the shared `SECRET_KEY`. Paths, body schemas, 2xx-on-suppressed

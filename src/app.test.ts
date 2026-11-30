@@ -50,21 +50,52 @@ describe('app', () => {
     expect(await response.json()).toEqual({ ok: true })
   })
 
-  test('POST /fpp without bearer returns 400 Unauthorized', async () => {
+  test.each([
+    ['/fpp', undefined],
+    ['/fpp', 'Bearer wrong-token'],
+    ['/fpp-daily-analytics', undefined],
+    ['/fpp-daily-analytics', 'Bearer wrong-token'],
+    ['/sy-serendipity', undefined],
+    ['/sy-serendipity', 'Bearer wrong-token'],
+  ])('POST %s with authorization %p returns 401 Unauthorized', async (path, authorization) => {
+    // A body the route accepts, so the guard (not validation) answers.
+    const bodies: Record<string, unknown> = {
+      '/fpp': { name: 'Test', email: 'test@example.com', subject: 'Hi', message: 'Hello' },
+      '/fpp-daily-analytics': {
+        votes: 1,
+        estimations: 1,
+        rooms: 1,
+        unique_users: 1,
+        page_views: 1,
+      },
+      '/sy-serendipity': {
+        firstName: null,
+        lastName: null,
+        email: 'test@example.com',
+        numberOfPeople: null,
+        destination: null,
+        duration: null,
+        arrivalDate: null,
+        departureDate: null,
+        phone: null,
+        message: null,
+      },
+    }
     const response = await app.handle(
-      new Request('http://localhost/fpp', {
+      new Request(`http://localhost${path}`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          name: 'Test',
-          email: 'test@example.com',
-          subject: 'Hi',
-          message: 'Hello',
-        }),
+        headers: {
+          'content-type': 'application/json',
+          ...(authorization ? { authorization } : {}),
+        },
+        body: JSON.stringify(bodies[path]),
       }),
     )
 
-    expect(response.status).toBe(400)
+    expect(response.status).toBe(401)
+    expect(response.headers.get('www-authenticate')).toBe(
+      `Bearer realm='sign', error="invalid_token"`,
+    )
     expect(await response.json()).toEqual({ message: 'Unauthorized' })
   })
 
@@ -154,7 +185,7 @@ describe('MAIL_HOST gate', () => {
     const health = await gatedApp.handle(hostRequest('/health', 'public.test'))
     expect(health.status).toBe(200)
 
-    // 400 (the send routes' own bearer guard), not 404 — reachable regardless.
+    // 401 (the send routes' own bearer guard), not 404 — reachable regardless.
     const send = await gatedApp.handle(
       hostRequest('/fpp', 'public.test', {
         method: 'POST',
@@ -167,6 +198,6 @@ describe('MAIL_HOST gate', () => {
         }),
       }),
     )
-    expect(send.status).toBe(400)
+    expect(send.status).toBe(401)
   })
 })

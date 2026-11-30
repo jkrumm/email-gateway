@@ -24,9 +24,6 @@
   (own bearer, 404 when unset); template `src/emails/shutterflow/code-mail.tsx`
   on `src/layouts/shutterflow.layout.tsx` (Shutterflow's brand shell ported
   from `apps/share/src/lib/brand`)
-- `src/routes/athena.ts` — `createAthenaRoutes`, `POST /athena` (own bearer, 404
-  when unset, `@iu.org` recipients only); template `src/emails/athena/code-mail.tsx`
-  on `src/layouts/athena.layout.tsx` (self-contained text-first palette, light and dark)
 - `src/routes/sy-serendipity-requests.ts` — `GET /sy-serendipity/requests`, the
   read-only admin feed over `mail-submissions.ts`'s `listBySource`; own key
   `SY_SERENDIPITY_READ_KEY` (unset → 404), never `SECRET_KEY`/`API_KEY`, not host-gated

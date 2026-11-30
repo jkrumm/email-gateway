@@ -2,7 +2,7 @@
 
 Bun + Elysia service on the VPS: the one door to the owner's mail. Today it sends
 app mail through Amazon SES (`/fpp`, `/fpp-daily-analytics`, `/sy-serendipity`,
-`/shutterflow`, `/athena`;
+`/shutterflow`;
 Resend is gone) and syncs two IMAP accounts — Proton `hello@` through Bridge on
 the homelab (tailnet, STARTTLS) and Gmail through its IMAP endpoint (implicit
 TLS, app password) — into SQLite, classifies with an LLM plus Jev in shadow
@@ -20,7 +20,7 @@ file is what a dispatched agent needs before touching code.
 
 ## Stack
 
-Bun 1.4 · Elysia 1.4 (`@elysiajs/bearer`) · `bun:sqlite` (WAL, migrations by
+Bun 1.4 · Elysia 1.4 · `bun:sqlite` (WAL, migrations by
 `PRAGMA user_version`, append-only) · imapflow 2 + postal-mime ·
 react-email 6 · `@aws-sdk/client-sesv2` 3.1161.0 (SES, the only send provider) · AI SDK 7 (`ai` 7.0.166; `@ai-sdk/openai-compatible` for the LLM; the shadow
 lane "Jev" runs `pplx-decider-v1-27b` on IU's native decision API
@@ -67,11 +67,11 @@ build`, built by the Dockerfile's client stage) or the React Email preview
 
 ## Invariants that change a decision
 
-Before changing a send route, the SES webhook, IMAP sync, the job queue, a migration or the host gate, Read `docs/invariants.md` (fourteen rules, each with its reason). The ones every change must hold:
+Before changing a send route, the SES webhook, IMAP sync, the job queue, a migration or the host gate, Read `docs/invariants.md` (thirteen rules, each with its reason). The ones every change must hold:
 
 - `POST /jkrumm-contact` is the one unauthenticated send route: never add a recipient the caller controls (open relay).
 - Three live callers (FPP web, fpp-analytics, sy-serendipity) freeze the send routes' paths, body schemas and 2xx-on-suppressed.
-- `/shutterflow` and `/athena` carry one-time codes: own bearer, `sensitiveSubject: true`, never log a body, a rendered mail or a code.
+- `/shutterflow` carries one-time codes: own bearer, `sensitiveSubject: true`, never log a body, a rendered mail or a code.
 - IMAP sync stays read-only (`EXAMINE` + `BODY.PEEK`); each provider ingests only its own mailbox list.
 - Every push to `master` deploys, and two containers share one SQLite file during the overlap: queues go through `src/db/jobs.ts`.
 - Migrations are append-only. Fail open on the submission path: the gate never 500s after delivery.

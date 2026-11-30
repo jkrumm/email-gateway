@@ -19,6 +19,16 @@ describe('syncTemplateRegistry', () => {
     }
   })
 
+  test('drops a row whose id left the registry', () => {
+    const templates = createTemplatesRepo(openMailDatabase(':memory:'))
+    templates.upsertTemplate({ id: 'retired-template', name: 'Retired' })
+
+    syncTemplateRegistry(templates)
+
+    expect(templates.getTemplate('retired-template')).toBeNull()
+    expect(templates.listTemplates()).toHaveLength(emailRegistry.length)
+  })
+
   test("a re-run refreshes an existing row's name in place", () => {
     const templates = createTemplatesRepo(openMailDatabase(':memory:'))
     const first = emailRegistry[0]

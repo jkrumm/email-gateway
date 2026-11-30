@@ -245,6 +245,6 @@ describe('mounted in createApp', () => {
       }),
     )
 
-    expect(response.status).toBe(400)
+    expect(response.status).toBe(401)
   })
 })
