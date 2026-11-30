@@ -183,6 +183,24 @@ describe('mail submissions repo', () => {
       submission: {},
     })
 
+    // No LLM verdict behind the fail-open placeholder — excluded too.
+    const unclassified = submissions.insertSubmission({
+      source: 'fpp',
+      verdict: 'legit',
+      confidence: 0,
+      reason: 'r',
+      model: null,
+      delivered: true,
+      submission: {},
+    })
+    submissions.saveJevResult(unclassified.id, {
+      verdict: 'spam',
+      confidence: 0.9,
+      probabilities: null,
+      latencyMs: 300,
+      model: 'jev',
+    })
+
     const comparison = submissions.getJevComparison({ since })
     expect(comparison.compared).toBe(2)
     expect(comparison.agreed).toBe(1)

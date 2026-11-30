@@ -64,7 +64,7 @@ describe('gateSubmission', () => {
       submission: { email: 'a@b.com' },
       deliver,
       classify,
-      record: submissions.insertSubmission,
+      submissions,
     })
 
     expect(result).toEqual({ delivered: false })
@@ -90,7 +90,7 @@ describe('gateSubmission', () => {
       submission: { email: 'a@b.com' },
       deliver,
       classify,
-      record: submissions.insertSubmission,
+      submissions,
     })
 
     expect(result).toEqual({ delivered: true })
@@ -109,7 +109,7 @@ describe('gateSubmission', () => {
       submission: { email: 'a@b.com' },
       deliver,
       classify,
-      record: submissions.insertSubmission,
+      submissions,
     })
 
     expect(result).toEqual({ delivered: true })
@@ -129,19 +129,105 @@ describe('gateSubmission', () => {
       submission: { email: 'a@b.com' },
       deliver,
       classify,
-      record: submissions.insertSubmission,
+      submissions,
       deadlineMs: 10,
     })
 
     expect(result).toEqual({ delivered: true })
     expect(calls).toEqual([{ subjectPrefix: '' }])
-    expect(submissions.listSubmissions().data).toHaveLength(0)
+    const [pending] = submissions.listSubmissions().data
+    expect(pending?.delivered).toBe(true)
 
     await new Promise((resolve) => setTimeout(resolve, 80))
 
-    const [record] = submissions.listSubmissions().data
-    expect(record?.delivered).toBe(true)
-    expect(record?.reason).toBe('Decided after deadline: late spam')
+    const { data } = submissions.listSubmissions()
+    expect(data).toHaveLength(1)
+    expect(data[0]).toMatchObject({
+      id: pending!.id,
+      verdict: 'spam',
+      confidence: 0.9,
+      model: 'test-model',
+      delivered: true,
+      reason: 'Decided after deadline: late spam',
+    })
+    expect(data[0]?.llmLatencyMs).toBeGreaterThan(0)
+  })
+
+  // A restart drops the pending classification: to the store that is a
+  // classification that never settles.
+  test('a deadline-hit delivery is recorded even if the classification never settles', async () => {
+    const submissions = testSubmissionsRepo()
+
+    await gateSubmission({
+      source: 'fpp',
+      submission: { email: 'a@b.com' },
+      deliver: async () => {},
+      classify: () => new Promise<ClassificationResult>(() => {}),
+      submissions,
+      deadlineMs: 5,
+    })
+
+    expect(submissions.listSubmissions().data).toMatchObject([
+      {
+        verdict: 'legit',
+        confidence: 0,
+        model: null,
+        delivered: true,
+        reason: 'Decided after deadline: no classifier verdict recorded',
+        submission: { email: 'a@b.com' },
+      },
+    ])
+  })
+
+  test('a failed delivery after the deadline is recorded at once and keeps its marker', async () => {
+    const submissions = testSubmissionsRepo()
+
+    await expect(
+      gateSubmission({
+        source: 'fpp',
+        submission: { email: 'a@b.com' },
+        deliver: async () => {
+          throw new Error('delivery down')
+        },
+        classify: delayedClassify(classifyResult({ reason: 'genuine' }), 30),
+        submissions,
+        deadlineMs: 5,
+      }),
+    ).rejects.toThrow('delivery down')
+    expect(submissions.listSubmissions().data).toMatchObject([{ delivered: false, model: null }])
+
+    await Bun.sleep(60)
+
+    expect(submissions.listSubmissions().data).toMatchObject([
+      { delivered: false, reason: 'Decided after deadline: genuine · delivery failed' },
+    ])
+  })
+
+  test('a failed first write after the deadline is retried when the verdict lands', async () => {
+    const repo = testSubmissionsRepo()
+    let attempts = 0
+
+    const result = await gateSubmission({
+      source: 'fpp',
+      submission: { email: 'a@b.com' },
+      deliver: async () => {},
+      classify: delayedClassify(classifyResult({ reason: 'genuine' }), 30),
+      submissions: {
+        updateVerdict: repo.updateVerdict,
+        insertSubmission: (input) => {
+          if (++attempts === 1) throw new Error('database is locked')
+          return repo.insertSubmission(input)
+        },
+      },
+      deadlineMs: 5,
+    })
+    expect(result).toEqual({ delivered: true })
+
+    await Bun.sleep(60)
+
+    expect(repo.listSubmissions().data).toMatchObject([
+      { delivered: true, reason: 'Decided after deadline: genuine' },
+    ])
   })
 
   test('a throwing record() is logged and swallowed — delivery still succeeds', async () => {
@@ -149,8 +235,11 @@ describe('gateSubmission', () => {
     const classify = instantClassify(
       classifyResult({ verdict: 'legit', confidence: 0.95, reason: 'genuine' }),
     )
-    const record: ReturnType<typeof createMailSubmissionsRepo>['insertSubmission'] = () => {
-      throw new Error('unable to open database file')
+    const submissions = {
+      ...testSubmissionsRepo(),
+      insertSubmission: () => {
+        throw new Error('unable to open database file')
+      },
     }
 
     const result = await gateSubmission({
@@ -158,7 +247,7 @@ describe('gateSubmission', () => {
       submission: { email: 'a@b.com' },
       deliver,
       classify,
-      record,
+      submissions,
     })
 
     expect(result).toEqual({ delivered: true })
@@ -180,7 +269,7 @@ describe('gateSubmission', () => {
         submission: { email: 'a@b.com' },
         deliver,
         classify,
-        record: submissions.insertSubmission,
+        submissions,
       }),
     ).rejects.toThrow('delivery down')
 
@@ -199,7 +288,7 @@ describe('gateSubmission', () => {
         submission: { email: 'a@b.com' },
         deliver: async () => {},
         classify: instantClassify(classifyResult({ verdict: 'legit', confidence: 0.95 })),
-        record: submissions.insertSubmission,
+        submissions,
         ...overrides,
       })
 
@@ -236,7 +325,7 @@ describe('gateSubmission', () => {
       expect(enqueued).toEqual([record!.id])
     })
 
-    test('a verdict that lands after the deadline is enqueued once it is recorded', async () => {
+    test('a deadline-hit delivery is enqueued once, when its row is recorded', async () => {
       const submissions = testSubmissionsRepo()
       const enqueued: string[] = []
 
@@ -246,12 +335,11 @@ describe('gateSubmission', () => {
         jevEnabled: () => true,
         enqueueJevSubmission: (id) => enqueued.push(id),
       })
-      expect(submissions.listSubmissions().data).toHaveLength(0)
-      expect(enqueued).toEqual([])
+      const [record] = submissions.listSubmissions().data
+      expect(enqueued).toEqual([record!.id])
 
       await Bun.sleep(80)
 
-      const [record] = submissions.listSubmissions().data
       expect(enqueued).toEqual([record!.id])
     })
 

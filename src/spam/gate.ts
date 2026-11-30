@@ -3,25 +3,30 @@ import { getJevConfig } from '../llm/jev'
 import { mailSubmissionsRepo } from '../db/mail-index'
 import { jobQueue } from '../jobs/queue'
 import type { ClassificationResult } from './classify'
-import type { InsertSubmissionInput, SubmissionSource } from '../db/mail-submissions'
+import type {
+  InsertSubmissionInput,
+  MailSubmissionsRepo,
+  SubmissionSource,
+} from '../db/mail-submissions'
 import { log } from '../telemetry/log'
 
 // Callers of the gated routes abort: /fpp after 7s (fpp-api and FPP v1),
 // /sy-serendipity after 10s. Waiting for the full classifySubmission call
 // (bounded only by its 30-min hang guard) would time them out. This deadline
 // makes the delivery decision fail open instead; the classification keeps
-// running in the background and its verdict is recorded late. Delivery runs
-// after it inside the same request, so it must stay well below the shortest
-// caller timeout: a caller that aborts reports a failure for a delivered mail,
-// and the user's retry sends it twice.
+// running in the background and updates the row recorded at delivery.
+// Delivery runs after it inside the same request, so it must stay well below
+// the shortest caller timeout: a caller that aborts reports a failure for a
+// delivered mail, and the user's retry sends it twice.
 export const CLASSIFY_DECISION_DEADLINE_MS = 5_000
 
-type RecordSubmission = typeof mailSubmissionsRepo.insertSubmission
+type Submissions = Pick<MailSubmissionsRepo, 'insertSubmission' | 'updateVerdict'>
 
 // The new `submissions` table (src/db/mail-submissions.ts) has no
 // jevPending/queue concept on the row itself — that state lives in `jobs`
 // (kind `jev_submission`, subject_key = the row id) instead.
-type Persist = (input: Omit<InsertSubmissionInput, 'llmLatencyMs'>) => void
+// Returns the new row's id, or null when the write failed.
+type Persist = (input: Omit<InsertSubmissionInput, 'llmLatencyMs'>) => string | null
 
 // Replaces the old kickJevWorker() nudge: enqueues a durable `jev_submission`
 // job for the row insertSubmission() just created, instead of an in-memory
@@ -39,7 +44,7 @@ export async function gateSubmission({
   submission,
   deliver,
   classify = classifySubmission,
-  record = mailSubmissionsRepo.insertSubmission,
+  submissions = mailSubmissionsRepo,
   jevEnabled = () => getJevConfig() !== null,
   enqueueJevSubmission = defaultEnqueueJevSubmission,
   deadlineMs = CLASSIFY_DECISION_DEADLINE_MS,
@@ -48,7 +53,7 @@ export async function gateSubmission({
   submission: Record<string, string | number | null>
   deliver: (opts: { subjectPrefix: string }) => Promise<void>
   classify?: typeof classifySubmission
-  record?: RecordSubmission
+  submissions?: Submissions
   jevEnabled?: () => boolean
   enqueueJevSubmission?: (id: string) => void
   deadlineMs?: number
@@ -79,7 +84,7 @@ export async function gateSubmission({
   const persist: Persist = (input) => {
     let created: { id: string }
     try {
-      created = record({ ...input, llmLatencyMs })
+      created = submissions.insertSubmission({ ...input, llmLatencyMs })
     } catch (error) {
       log.error('Failed to record submission', {
         error,
@@ -87,10 +92,10 @@ export async function gateSubmission({
         verdict: input.verdict,
         delivered: input.delivered,
       })
-      return
+      return null
     }
 
-    if (!jevEnabled()) return
+    if (!jevEnabled()) return created.id
     try {
       enqueueJevSubmission(created.id)
     } catch (error) {
@@ -99,6 +104,7 @@ export async function gateSubmission({
         id: created.id,
       })
     }
+    return created.id
   }
 
   let timer: ReturnType<typeof setTimeout>
@@ -123,55 +129,62 @@ export async function gateSubmission({
   }
 
   // Deadline won: fail open. The classification is still running — never
-  // abort it, just stop waiting on it and record its verdict once it lands.
+  // abort it, just stop waiting on it.
   log.info(`${source} submission: classification deadline hit, delivering`)
+
+  // The row is written as soon as delivery is settled, never after the
+  // classification: the verdict is only held in memory, and a restart (every
+  // deploy) before it lands must not lose the record of a delivered mail.
+  const recordThenAwaitVerdict = ({
+    delivered,
+    reasonSuffix,
+  }: {
+    delivered: boolean
+    reasonSuffix: string
+  }): void => {
+    // Until the verdict lands the row reads like any other fail-open one:
+    // legit, confidence 0, no model.
+    const id = persist({
+      source,
+      verdict: 'legit',
+      confidence: 0,
+      reason: `Decided after deadline: no classifier verdict recorded${reasonSuffix}`,
+      model: null,
+      delivered,
+      submission,
+    })
+
+    void classification
+      .then((verdict) => {
+        const late = {
+          verdict: verdict.verdict,
+          confidence: verdict.confidence,
+          reason: `Decided after deadline: ${verdict.reason}${reasonSuffix}`,
+          model: verdict.model,
+        }
+        // The first write failed: this is the second chance to record it.
+        if (id === null) persist({ source, ...late, delivered, submission })
+        else submissions.updateVerdict(id, { ...late, llmLatencyMs })
+        log.info(
+          `${source} submission: late verdict verdict=${verdict.verdict} confidence=${verdict.confidence}`,
+        )
+      })
+      .catch((error) => {
+        log.error('Failed to record the verdict after the deadline', {
+          source,
+          error,
+        })
+      })
+  }
 
   try {
     await deliver({ subjectPrefix: '' })
   } catch (error) {
-    void classification
-      .then((verdict) =>
-        persist({
-          source,
-          verdict: verdict.verdict,
-          confidence: verdict.confidence,
-          reason: `Decided after deadline: ${verdict.reason} · delivery failed`,
-          model: verdict.model,
-          delivered: false,
-          submission,
-        }),
-      )
-      .catch((backgroundError) => {
-        log.error('Background classification failed after deadline', {
-          source,
-          error: backgroundError,
-        })
-      })
+    recordThenAwaitVerdict({ delivered: false, reasonSuffix: ' · delivery failed' })
     throw error
   }
 
-  void classification
-    .then((verdict) => {
-      persist({
-        source,
-        verdict: verdict.verdict,
-        confidence: verdict.confidence,
-        reason: `Decided after deadline: ${verdict.reason}`,
-        model: verdict.model,
-        delivered: true,
-        submission,
-      })
-      log.info(
-        `${source} submission: late verdict verdict=${verdict.verdict} confidence=${verdict.confidence}`,
-      )
-    })
-    .catch((error) => {
-      log.error('Background classification failed after deadline', {
-        source,
-        error,
-      })
-    })
-
+  recordThenAwaitVerdict({ delivered: true, reasonSuffix: '' })
   return { delivered: true }
 }
 

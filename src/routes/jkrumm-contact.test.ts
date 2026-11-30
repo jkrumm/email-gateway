@@ -168,9 +168,12 @@ describe('POST /jkrumm-contact through the real gate', () => {
             reason: 'ok',
             model: 'm',
           }),
-          record: (row) => {
-            recorded.push(row)
-            return { id: 'row-1' } as SubmissionRecord
+          submissions: {
+            insertSubmission: (row) => {
+              recorded.push(row)
+              return { id: 'row-1' } as SubmissionRecord
+            },
+            updateVerdict: () => {},
           },
           jevEnabled: () => true,
           enqueueJevSubmission: (id) => enqueued.push(id),

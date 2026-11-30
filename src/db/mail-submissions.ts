@@ -47,6 +47,11 @@ export interface InsertSubmissionInput {
   llmLatencyMs?: number | null
 }
 
+export type UpdateVerdictInput = Pick<
+  InsertSubmissionInput,
+  'verdict' | 'confidence' | 'reason' | 'model' | 'llmLatencyMs'
+>
+
 export type SaveJevResultInput =
   | {
       verdict: Verdict
@@ -206,6 +211,17 @@ export function createMailSubmissionsRepo(db: Database) {
     return row ? toSubmissionRecord(row) : null
   }
 
+  // For a row recorded before the classifier answered (src/spam/gate.ts's
+  // deadline path).
+  function updateVerdict(id: string, input: UpdateVerdictInput): void {
+    db.run(
+      `UPDATE submissions SET
+         verdict = ?, confidence = ?, reason = ?, model = ?, llm_latency_ms = ?
+       WHERE id = ?`,
+      [input.verdict, input.confidence, input.reason, input.model, input.llmLatencyMs ?? null, id],
+    )
+  }
+
   // Plain column write — no claim/token logic, the job (kind `jev_submission`)
   // owns the retry/backoff state. Called by the job handler once Jev decides,
   // or on terminal failure.
@@ -313,14 +329,15 @@ export function createMailSubmissionsRepo(db: Database) {
   }
 
   // LLM<->Jev agreement plus median latencies over submissions Jev has
-  // recorded a verdict for since `since`.
+  // recorded a verdict for since `since`. A row without a model carries the
+  // fail-open placeholder, not an LLM verdict, so it is never compared.
   function getJevComparison({ since }: { since: string }): JevComparison {
     const { compared, agreed } = db
       .query<{ compared: number; agreed: number | null }, [string]>(
         `SELECT COUNT(jev_verdict) AS compared,
                 SUM(jev_verdict = verdict) AS agreed
          FROM submissions
-         WHERE received_at >= ? AND jev_verdict IS NOT NULL`,
+         WHERE received_at >= ? AND jev_verdict IS NOT NULL AND model IS NOT NULL`,
       )
       .get(since)!
 
@@ -346,6 +363,7 @@ export function createMailSubmissionsRepo(db: Database) {
   return {
     insertSubmission,
     getSubmission,
+    updateVerdict,
     saveJevResult,
     listSubmissions,
     listBySource,
