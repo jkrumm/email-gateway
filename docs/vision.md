@@ -13,7 +13,7 @@ Renamed from `bun-email-api` on 2026-09-27 to match `research-gateway` and
 <!-- prettier-ignore -->
 | Area | Today |
 |-|-|
-| Send | Amazon SES with React Email templates, one route per caller: `/fpp`, `/fpp-daily-analytics`, `/sy-serendipity` |
+| Send | Amazon SES with React Email templates, one route per caller: `/fpp`, `/fpp-daily-analytics`, `/sy-serendipity`, `/jkrumm-contact`, `/shutterflow` |
 | Receive | Read-only IMAP sync of Proton (`hello@`) through Proton Mail Bridge on the homelab over the tailnet |
 | Classify | LLM spam gate on contact forms, LLM enrichment of inbound mail, Jev in shadow mode as a durable retried queue |
 | Store | SQLite (`bun:sqlite`) in a VPS volume |
