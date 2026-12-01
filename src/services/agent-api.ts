@@ -221,7 +221,7 @@ export function createAgentApi({
 
     const outcome = await summarizeThread({
       messages: [...rows]
-        .sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''))
+        .toSorted((a, b) => (a.date ?? '').localeCompare(b.date ?? ''))
         .map((row) => ({
           fromAddress: row.fromAddress,
           subject: row.subject,

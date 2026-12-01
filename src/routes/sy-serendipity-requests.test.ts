@@ -64,7 +64,7 @@ describe('GET /sy-serendipity/requests auth', () => {
   test('SECRET_KEY and API_KEY values are rejected', async () => {
     const { get } = setup()
 
-    expect((await get('', process.env.SECRET_KEY!)).status).toBe(401)
+    expect((await get('', process.env.SECRET_KEY)).status).toBe(401)
     expect((await get('', API_KEY)).status).toBe(401)
   })
 

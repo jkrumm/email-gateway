@@ -221,8 +221,8 @@ describe('MCP tools', () => {
       result: { isError?: boolean; content: { type: string; text: string }[] }
     }
     expect(body.result.isError).toBe(true)
-    expect(body.result.content[0].text).toBe('Error: internal_error')
-    expect(body.result.content[0].text).not.toContain('upstream exploded')
+    expect(body.result.content[0]!.text).toBe('Error: internal_error')
+    expect(body.result.content[0]!.text).not.toContain('upstream exploded')
   })
 
   test('a service ok:false outcome becomes an isError tool result naming the code', async () => {
@@ -249,6 +249,6 @@ describe('MCP tools', () => {
       result: { isError?: boolean; content: { type: string; text: string }[] }
     }
     expect(body.result.isError).toBe(true)
-    expect(body.result.content[0].text).toContain('not_found')
+    expect(body.result.content[0]!.text).toContain('not_found')
   })
 })

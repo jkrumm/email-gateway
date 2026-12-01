@@ -557,6 +557,7 @@ if (ENABLED) {
 // Tests observe the real span/log records built by the real code path without a live
 // endpoint (ENABLED stays false across the whole `bun test` process) and exercise the network
 // primitive directly against a stubbed `fetch`.
+// oxlint-disable-next-line no-underscore-dangle -- established test-seam name, imported by the tests
 export const _test = {
   onSpanExport(hook: ((record: SpanRecord) => void) | null): void {
     spanHook = hook

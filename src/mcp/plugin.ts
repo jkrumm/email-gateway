@@ -262,7 +262,7 @@ export function createMcpRoutes({
 
         const token = extractBearerToken(headers.authorization)
 
-        if (token && apiKey !== undefined && timingSafeEqualStrings(token, apiKey)) return
+        if (token && apiKey !== undefined && timingSafeEqualStrings(token, apiKey)) return undefined
 
         set.status = 401
         set.headers['WWW-Authenticate'] = `Bearer realm='mcp', error="invalid_token"`

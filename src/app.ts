@@ -73,6 +73,7 @@ export function createApp<
               set.status = 404
               return 'Not Found'
             }
+            return undefined
           },
         },
         (gated) => gated.use(web).use(api).use(mcpRoutes),

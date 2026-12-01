@@ -29,7 +29,7 @@ import { createTopicRoutes } from './topics'
 import { enqueueTopicSummary } from '../jobs/topics'
 import type { AccountsRepo } from '../db/accounts'
 import type { ListMessagesFilters, MessageLocation, MessagesRepo } from '../db/messages'
-import type { MailSubmissionsRepo, SubmissionSource, Verdict } from '../db/mail-submissions'
+import type { MailSubmissionsRepo } from '../db/mail-submissions'
 import type { SendBodiesRepo } from '../db/send-bodies'
 import type { SendLogRepo } from '../db/send-log'
 import type { SesAccountRepo } from '../db/ses-account'
@@ -307,7 +307,7 @@ export function createApiRoutes({
 
         const token = extractBearerToken(headers.authorization)
 
-        if (token && apiKey !== undefined && timingSafeEqualStrings(token, apiKey)) return
+        if (token && apiKey !== undefined && timingSafeEqualStrings(token, apiKey)) return undefined
 
         if (
           token &&
@@ -316,7 +316,7 @@ export function createApiRoutes({
           TOPIC_READ_PATH.test(new URL(request.url).pathname) &&
           timingSafeEqualStrings(token, topicReadKey)
         ) {
-          return
+          return undefined
         }
 
         // Browser door: the signed /app session cookie, same-origin only. A
@@ -326,7 +326,7 @@ export function createApiRoutes({
           isSameOrigin(request) &&
           isSessionValue(cookie?.session?.value, (session.now ?? Date.now)())
         ) {
-          return
+          return undefined
         }
 
         set.status = 401
@@ -564,8 +564,8 @@ export function createApiRoutes({
         ({ query, set }) => {
           try {
             return mailSubmissions.listSubmissions({
-              verdict: query.verdict as Verdict | undefined,
-              source: query.source as SubmissionSource | undefined,
+              verdict: query.verdict,
+              source: query.source,
               delivered: parseFlag(query.delivered),
               limit: query.limit,
               cursor: query.cursor,

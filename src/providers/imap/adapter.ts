@@ -382,7 +382,7 @@ function makeListChangedSince(client: ImapClient, mailbox: OpenedMailbox) {
       uid: true,
       changedSince,
     })
-    const found = messages.map(toImapEnvelopeInfo).sort((a, b) => b.uid - a.uid)
+    const found = messages.map(toImapEnvelopeInfo).toSorted((a, b) => b.uid - a.uid)
 
     // Advance the bookmark only as far as the evidence allows: the mailbox's
     // own HIGHESTMODSEQ when the server reported one, else the highest modseq

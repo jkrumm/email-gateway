@@ -18,7 +18,7 @@ describe('threading by headers', () => {
 
     const [original, reply] = threadKeys(fixture, 'original', 'reply')
     expect(original).toStartWith('mid:')
-    expect(reply).toBe(original!)
+    expect(reply).toBe(original)
   })
 
   test('order does not matter, and a connecting message merges two threads', () => {
@@ -39,7 +39,7 @@ describe('threading by headers', () => {
     fixture.add({ key: 'one', messageId: 'b@x', references: ['root@x'] })
     fixture.add({ key: 'two', messageId: 'c@x', references: ['root@x'] })
     const [one, two] = threadKeys(fixture, 'one', 'two')
-    expect(two).toBe(one!)
+    expect(two).toBe(one)
   })
 
   test('a re-sight without headers keeps the derived thread, and a provider id is kept', () => {

@@ -21,7 +21,7 @@ export function applyMigrations(
 
   const pending = migrations
     .filter((migration) => migration.version > currentVersion && migration.version <= targetVersion)
-    .sort((a, b) => a.version - b.version)
+    .toSorted((a, b) => a.version - b.version)
 
   if (pending.length === 0) return
 

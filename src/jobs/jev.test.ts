@@ -182,14 +182,13 @@ describe('createJevMessageHandler', () => {
           readCalled = true
           throw new Error('should not be called')
         }),
-      judgeEmail: async () =>
-        ({
-          spamProbability: 0.1,
-          category: 'customer',
-          categoryConfidence: 0.9,
-          latencyMs: 5,
-          model: 'cloudflare/clef',
-        }) as never,
+      judgeEmail: async () => ({
+        spamProbability: 0.1,
+        category: 'customer',
+        categoryConfidence: 0.9,
+        latencyMs: 5,
+        model: 'cloudflare/clef',
+      }),
     })
 
     await handler({ key: 'key-1' })
@@ -245,14 +244,13 @@ describe('createJevMessageHandler', () => {
           text: 'live body',
           attachments: [],
         })),
-      judgeEmail: async () =>
-        ({
-          spamProbability: 0.05,
-          category: 'customer',
-          categoryConfidence: 0.95,
-          latencyMs: 7,
-          model: 'cloudflare/clef',
-        }) as never,
+      judgeEmail: async () => ({
+        spamProbability: 0.05,
+        category: 'customer',
+        categoryConfidence: 0.95,
+        latencyMs: 7,
+        model: 'cloudflare/clef',
+      }),
     })
 
     await handler({ key: 'key-1' })

@@ -114,7 +114,7 @@ export function snapshotDatabase({
   // pruning nothing instead of everything.
   const files = readdirSync(snapDir)
     .filter((file) => file.startsWith(prefix) && file.endsWith('.db'))
-    .sort()
+    .toSorted()
   for (const file of files.slice(0, Math.max(0, files.length - keep))) {
     unlinkSync(join(snapDir, file))
   }

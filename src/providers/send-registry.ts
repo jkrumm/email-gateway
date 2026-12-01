@@ -58,7 +58,7 @@ export function sesClient(): Pick<SESv2Client, 'send'> {
       }
       return client.send(command)
     },
-  } as Pick<SESv2Client, 'send'>
+  }
   return lazyClient
 }
 

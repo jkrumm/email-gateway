@@ -248,7 +248,7 @@ describe('migration 6', () => {
       )
       .all()
 
-    expect(indexes.map((index) => index.name).sort()).toEqual([
+    expect(indexes.map((index) => index.name).toSorted()).toEqual([
       'idx_email_enrichments_jev_status',
       'idx_submissions_jev_status',
     ])

@@ -157,7 +157,7 @@ export const envSchema = z
       requireTogether(context, value, ['IMAP_USER', 'IMAP_PASSWORD'], 'IMAP_HOST is set')
       if (value.IMAP_TLS_CERT) {
         try {
-          new X509Certificate(normalizePem(value.IMAP_TLS_CERT))
+          void new X509Certificate(normalizePem(value.IMAP_TLS_CERT))
         } catch {
           context.addIssue({
             code: 'custom',

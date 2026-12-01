@@ -247,9 +247,7 @@ function assertOwnProvider(id: ImapProviderId, account: string, ref: MessageRef)
     throw new Error(`adapter for "${id}" received a ref for provider "${ref.provider}"`)
   }
   if (ref.account !== account) {
-    throw new Error(
-      `adapter for account "${account}" received a ref for account ` + `"${ref.account}"`,
-    )
+    throw new Error(`adapter for account "${account}" received a ref for account "${ref.account}"`)
   }
 }
 
@@ -773,6 +771,7 @@ async function imapWatch(
     try {
       // idle() resolves when IDLE ends (RFC's ~29-minute cap, or another
       // command interrupting it) — re-enter it to keep watching.
+      // oxlint-disable-next-line no-unmodified-loop-condition -- stopped and client are reassigned by the close handler during the await
       while (!stopped && client === current) {
         await current.idle()
       }

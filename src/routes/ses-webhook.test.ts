@@ -118,7 +118,7 @@ describe('POST /webhooks/ses', () => {
         headers: { 'content-type': 'text/plain' },
         body,
         duplex: 'half',
-      } as RequestInit),
+      }),
     )
 
     expect(response.status).toBe(413)
@@ -143,7 +143,7 @@ describe('POST /webhooks/ses', () => {
         headers: { 'content-type': 'text/plain' },
         body,
         duplex: 'half',
-      } as RequestInit),
+      }),
     )
 
     expect(response.status).toBe(413)

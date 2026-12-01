@@ -227,7 +227,7 @@ function TemplatePage() {
         template={template}
         onTestSend={() => testSendMutation.mutate()}
         testSendPending={testSendMutation.isPending}
-        testSendError={testSendMutation.error as Error | null}
+        testSendError={testSendMutation.error}
         testSendSucceeded={testSendMutation.isSuccess}
       />
 

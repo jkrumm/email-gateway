@@ -68,7 +68,7 @@ export function createSySerendipityRequestsRoutes({
       }
 
       const token = extractBearerToken(headers.authorization)
-      if (token && timingSafeEqualStrings(token, readKey)) return
+      if (token && timingSafeEqualStrings(token, readKey)) return undefined
 
       set.status = 401
       set.headers['WWW-Authenticate'] = `Bearer realm='sy-serendipity', error="invalid_token"`

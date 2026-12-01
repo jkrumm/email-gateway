@@ -42,6 +42,7 @@ function getDefaultMailDatabase(): Database {
 // Lazily opened so importing this module (e.g. for types) never touches the
 // filesystem — only the first real query does. Named `mailDb` (not `db`) so
 // the name stays distinct from the old store.
+// oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- lazy proxy stands in for the Database instance
 export const mailDb: Database = new Proxy({} as Database, {
   get(_target, prop, _receiver) {
     const instance = getDefaultMailDatabase()

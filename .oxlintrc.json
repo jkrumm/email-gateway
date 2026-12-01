@@ -1,12 +1,24 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "extends": ["./node_modules/basalt-ui/configs/oxlint.json"],
+  // The basalt-ui 2.29 preset serves client/; the basalt-config base comes last so its error levels win.
+  "extends": [
+    "./node_modules/basalt-ui/configs/oxlint.json",
+    "./node_modules/basalt-config/oxlint.json"
+  ],
   "ignorePatterns": ["client/dist/**", "client/src/routeTree.gen.ts", "docs/**"],
   "rules": {
-    "typescript/unbound-method": "off"
+    // The unbound-method pattern is used on purpose across the repo.
+    "typescript/unbound-method": "off",
+    // Off: 117 findings at basalt-config 1.0.0 (test fakes and typed Eden responses); filed on basalt-server.
+    "typescript/no-unsafe-type-assertion": "off",
+    // Off: 41 findings at basalt-config 1.0.0 (test helpers and handlers); filed on basalt-server.
+    "unicorn/consistent-function-scoping": "off",
+    // Off: 44 findings at basalt-config 1.0.0 (the logger and scripts write to the console); filed on basalt-server.
+    "no-console": "off"
   },
   "overrides": [
     {
+      // Tests await mocks, spread fakes and use inline fallbacks on purpose.
       "files": ["**/*.test.ts", "**/*.test.tsx"],
       "rules": {
         "typescript/await-thenable": "off",
@@ -15,9 +27,11 @@
       }
     },
     {
+      // Email templates render to static HTML on the server: no fast refresh, impure date reads, no labels on layout cells.
       "files": ["src/emails/**", "src/layouts/**"],
       "rules": {
         "react/purity": "off",
+        "react/only-export-components": "off",
         "jsx-a11y/control-has-associated-label": "off"
       }
     }

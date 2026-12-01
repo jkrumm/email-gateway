@@ -68,7 +68,7 @@ function createFakeClient({
   connectFails = false,
   capabilities = new Map<string, boolean | number>(),
   listed = [],
-  moveResult = false as false | MoveResult,
+  moveResult = false,
   searchResult = [] as number[] | false,
 }: {
   fetched?: FakeFetched[]

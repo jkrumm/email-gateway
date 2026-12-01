@@ -123,10 +123,10 @@ describe('POST /fpp', () => {
     const { post, idempotency, sendRows } = setup()
     await post('row-1')
 
-    expect(idempotency.find('/fpp', 'row-1')?.sort()).toEqual(
+    expect(idempotency.find('/fpp', 'row-1')?.toSorted()).toEqual(
       sendRows()
         .map((row) => row.id)
-        .sort(),
+        .toSorted(),
     )
   })
 
@@ -160,12 +160,12 @@ describe('POST /fpp', () => {
     const bothInGate = new Promise<void>((resolve) => (release = resolve))
     let entered = 0
     const { post, jobRows } = setup({
-      gate: (async ({ deliver }) => {
+      gate: async ({ deliver }) => {
         if (++entered === 2) release()
         await bothInGate
         await deliver({ subjectPrefix: '' })
         return { delivered: true }
-      }) as typeof gateSubmission,
+      },
     })
     const responses = await Promise.all([post('row-1'), post('row-1')])
 

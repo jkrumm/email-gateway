@@ -9,7 +9,7 @@ const LEVELS = [
 ]
 
 export function ImportanceBadge({ importance }: { importance: number }) {
-  const level = LEVELS[importance] ?? LEVELS[0]!
+  const level = LEVELS[importance] ?? LEVELS[0]
   return (
     <Badge variant="light" color={level.color}>
       {level.label}

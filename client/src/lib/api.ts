@@ -88,13 +88,13 @@ export async function listTopics(
 ): Promise<{ rows: Topic[]; nextCursor: string | null }> {
   const { data, error } = await api.api.topics.get({ query: filters })
   if (error) throw toError(error)
-  return data as unknown as { rows: Topic[]; nextCursor: string | null }
+  return data
 }
 
 export async function getTopic(id: string): Promise<{ topic: Topic; messages: TopicMessage[] }> {
   const { data, error } = await api.api.topics({ id }).get()
   if (error) throw toError(error)
-  return data as unknown as { topic: Topic; messages: TopicMessage[] }
+  return data
 }
 
 export async function listAccounts(): Promise<AccountInfo[]> {

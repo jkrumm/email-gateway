@@ -19,8 +19,8 @@ describe('email registry', () => {
   for (const entry of emailRegistry) testEntryRendersToHtml(entry)
 
   test('every registry entry id comes from TEMPLATE_IDS, and nothing is missing', () => {
-    expect(emailRegistry.map((entry) => entry.id).sort()).toEqual(
-      Object.values(TEMPLATE_IDS).sort(),
+    expect(emailRegistry.map((entry) => entry.id).toSorted()).toEqual(
+      Object.values(TEMPLATE_IDS).toSorted(),
     )
   })
 

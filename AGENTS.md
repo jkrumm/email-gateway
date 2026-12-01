@@ -47,7 +47,8 @@ bun run test               # bun test, preload src/test/setup.ts (in-memory DB, 
 bun run build          # build the client SPA into client/dist (cd client && vite build)
 bun run client:dev     # Vite dev server, proxies /api and the /app session routes
 bun run format:check   # oxfmt — the gate runs this, run `bun run format` before committing
-bun run lint           # client/: oxlint (basalt preset via .oxlintrc.json) + basalt-ui check-theme
+bun run lint           # oxlint --type-aware --deny-warnings (.oxlintrc.json: basalt-ui 2.29 preset + basalt-config base) + basalt-ui check-theme
+bun run pins           # basalt-config pin compare: oxlint, oxfmt, oxlint-tsgolint, typescript at the exact versions the base names
 bun run email          # react-email preview of src/emails
 bun run seed:demo      # fake submissions into the old email-gateway.sqlite (refuses NODE_ENV=production)
 bun run import-legacy  # one-shot: copy the old store's submissions into mail.sqlite
@@ -57,10 +58,12 @@ make check             # format:check + lint + typecheck + test in one shot; `ma
 Gate for every change: `/check` (format:check, typecheck, `bun test`, fallow),
 then `/review` on code. `typecheck` now covers both the server and the client
 workspace. `lint` runs both basalt guard lanes over the client:
-`oxlint --type-aware` over server and client (root `.oxlintrc.json`) and
+`oxlint --type-aware --deny-warnings` over server and client (root `.oxlintrc.json`) and
 `check-theme`; oxfmt is the formatter.
 
-`make check` is exactly `bun run format:check && bun run lint && bun run
+Lint, format and tsconfig come from `basalt-config` (exact version in `devDependencies`, the four tool versions pinned to the base's): `.oxlintrc.json` extends the base after the basalt-ui 2.29 preset (the client keeps that preset), `oxfmt.config.ts` spreads its format keys (width 100), `tsconfig.json` extends `basalt-config/tsconfig.base.json`. Rules and tools change in basalt-config, not here; the repo-level `off` entries in `.oxlintrc.json` and `tsconfig.json` each name their finding count. `bunfig.toml` exempts `basalt-config` alone from the release-age hold.
+
+`make check` is exactly `bun run pins && bun run format:check && bun run lint && bun run
 typecheck && make test` (`make test` is `bun test`; JUnit goes to `$FACTORY_JUNIT_DIR` when the factory sets it). It does **not** cover the client bundle (`bun run
 build`, built by the Dockerfile's client stage) or the React Email preview
 (`bun run email`); neither runs in CI, since deploys have no test gate (§Deploy).

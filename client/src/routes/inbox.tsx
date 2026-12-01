@@ -73,7 +73,7 @@ function InboxPage() {
       .filter((message) =>
         priority === 'all' ? true : message.classification?.priority === priority,
       )
-      .sort(compareMessages)
+      .toSorted(compareMessages)
   }, [messagesQuery.data, unreadOnly, priority])
 
   const accountOptions = [

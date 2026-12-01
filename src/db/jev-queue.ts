@@ -76,6 +76,7 @@ export function createJevQueue({
   // held by a fresh claim (a stale one is taken over — see
   // JEV_STALE_CLAIM_MS). One row at a time so a claim never waits behind a
   // long sequential batch and goes stale before its row is judged.
+  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- Extra types the extraColumns the caller selects
   function claimNext<Extra extends object = object>({
     now = new Date(),
     extraColumns = [],

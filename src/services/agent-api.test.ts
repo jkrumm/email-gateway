@@ -107,8 +107,8 @@ function setup({
     sendLog,
     threadSummaries,
     providerFor: providerFor ?? (() => null),
-    summarizeThread: (summarizeThread ?? defaultSummarize) as SummarizeThreadFn,
-    draftReply: (draftReply ?? defaultDraft) as DraftReplyFn,
+    summarizeThread: summarizeThread ?? defaultSummarize,
+    draftReply: draftReply ?? defaultDraft,
     isLlmConfigured,
   })
 

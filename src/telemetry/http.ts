@@ -68,12 +68,11 @@ export function httpTelemetry() {
       activateSpan(span)
     })
     .onError({ as: 'global' }, ({ request, route, set, error }) => {
-      finish(request, route, statusOfError(error, set.status as StatusLike), error)
+      finish(request, route, statusOfError(error, set.status), error)
     })
     .onAfterResponse({ as: 'global' }, ({ request, route, set, response }) => {
       // A handler's `status(...)` return carries its own code; otherwise it is on `set`.
-      const status =
-        response instanceof Response ? response.status : statusCodeOf(set.status as StatusLike)
+      const status = response instanceof Response ? response.status : statusCodeOf(set.status)
       finish(request, route, status)
     })
 }

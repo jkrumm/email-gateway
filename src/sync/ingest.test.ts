@@ -41,7 +41,7 @@ function imapRef(uid: number, mailbox = 'INBOX') {
 // cloned), so tests can mutate a mailbox's page arrays in place between
 // ingestMailbox calls to simulate new mail arriving.
 function fakeProvider({
-  id = 'proton' as ProviderId,
+  id = 'proton',
   account = 'hello@example.com',
   pages,
   onList,
@@ -391,7 +391,7 @@ describe('ingestMailbox', () => {
     expect(accounts.getAccount('proton:hello@example.com')?.cursors['INBOX#backfill']).toBe('done')
 
     // New mail arrives at the very top of the mailbox.
-    pages.INBOX[0]!.unshift(envelope({ ref: imapRef(99) }))
+    pages.INBOX![0]!.unshift(envelope({ ref: imapRef(99) }))
     listCalls.length = 0
 
     const second = await ingestMailbox({
@@ -423,7 +423,7 @@ describe('ingestMailbox', () => {
     }
 
     // New mail arrives at the top of the mailbox.
-    pages.INBOX[0]!.unshift(envelope({ ref: imapRef(100) }))
+    pages.INBOX![0]!.unshift(envelope({ ref: imapRef(100) }))
 
     const result = await ingestMailbox({
       provider,

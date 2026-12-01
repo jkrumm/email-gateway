@@ -266,7 +266,7 @@ describe('runSyncTick', () => {
       accounts
         .listAccounts()
         .map((account) => account.id)
-        .sort(),
+        .toSorted(),
     ).toEqual(['gmail:me@gmail.com', 'proton:hello@example.com'])
     const gmailRows = messages.listMessages({
       accountIds: ['gmail:me@gmail.com'],

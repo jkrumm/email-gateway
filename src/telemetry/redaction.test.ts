@@ -57,7 +57,7 @@ describe('a shutterflow-code send in telemetry', () => {
     const { response, capture } = await postCode({ sesFails: false })
 
     expect(response.status).toBe(202)
-    expect(capture.spans.map((s) => s.name).sort()).toEqual([
+    expect(capture.spans.map((s) => s.name).toSorted()).toEqual([
       'POST /shutterflow',
       'job.send',
       'ses.send',

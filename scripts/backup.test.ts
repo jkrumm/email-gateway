@@ -52,7 +52,7 @@ describe('snapshotDatabase', () => {
       snapshotDatabase({ dataDir, name: 'email-gateway', stamp, keep: 3 })
     }
 
-    const files = readdirSync(join(dataDir, 'backups')).sort()
+    const files = readdirSync(join(dataDir, 'backups')).toSorted()
     expect(files).toEqual([
       'email-gateway-2026-01-03.db',
       'email-gateway-2026-01-04.db',
@@ -70,7 +70,7 @@ describe('snapshotDatabase', () => {
     snapshotDatabase({ dataDir, name: 'mail', stamp: '2026-01-01', keep: 3 })
     snapshotDatabase({ dataDir, name: 'mail', stamp: '2026-01-02', keep: 3 })
 
-    const files = readdirSync(join(dataDir, 'backups')).sort()
+    const files = readdirSync(join(dataDir, 'backups')).toSorted()
     expect(files).toEqual(['mail-2026-01-01.db', 'mail-2026-01-02.db'])
   })
 
@@ -83,7 +83,7 @@ describe('snapshotDatabase', () => {
 
     snapshotDatabase({ dataDir, name: 'mail', stamp: '2026-01-01', keep: 0 })
 
-    const files = readdirSync(join(dataDir, 'backups')).sort()
+    const files = readdirSync(join(dataDir, 'backups')).toSorted()
     expect(files).toEqual([])
   })
 
@@ -95,7 +95,7 @@ describe('snapshotDatabase', () => {
 
     snapshotDatabase({ dataDir, name: 'mail', stamp: '2026-01-02' })
 
-    const files = readdirSync(join(dataDir, 'backups')).sort()
+    const files = readdirSync(join(dataDir, 'backups')).toSorted()
     expect(files).toEqual(['mail-2026-01-01.db', 'mail-2026-01-02.db'])
   })
 
@@ -117,7 +117,7 @@ describe('runBackup', () => {
     seedDb(join(dataDir, 'email-gateway.sqlite'))
 
     expect(runBackup({ dataDir, stamp: '2026-01-01' })).toBe(2)
-    expect(readdirSync(join(dataDir, 'backups')).sort()).toEqual([
+    expect(readdirSync(join(dataDir, 'backups')).toSorted()).toEqual([
       'email-gateway-2026-01-01.db',
       'mail-2026-01-01.db',
     ])
@@ -136,7 +136,7 @@ describe('runBackup', () => {
     snapshotDatabase({ dataDir, name: 'mail', stamp: '2026-01-01' })
 
     expect(runBackup({ dataDir, stamp: '2026-01-01' })).toBe(1)
-    expect(readdirSync(join(dataDir, 'backups')).sort()).toEqual([
+    expect(readdirSync(join(dataDir, 'backups')).toSorted()).toEqual([
       'email-gateway-2026-01-01.db',
       'mail-2026-01-01.db',
     ])

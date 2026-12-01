@@ -258,7 +258,7 @@ describe('GET /api/messages', () => {
 
       expect(response.status).toBe(200)
       const body = (await json(response)) as { rows: { key: string }[] }
-      expect(body.rows.map((r) => r.key).sort()).toEqual(['msg-a', 'msg-b'])
+      expect(body.rows.map((r) => r.key).toSorted()).toEqual(['msg-a', 'msg-b'])
     }
   })
 
@@ -579,7 +579,7 @@ describe('POST /api/messages/:key/move', () => {
     const { app, messages } = testApp(API_KEY, {
       providerFor: () =>
         fakeProvider({
-          move: async (ref, toMailbox) => ({ ...ref, mailbox: toMailbox, uid: 99 }) as MessageRef,
+          move: async (ref, toMailbox) => ({ ...ref, mailbox: toMailbox, uid: 99 }),
         }),
     })
     messages.upsertMessage(envelope())
@@ -617,7 +617,7 @@ describe('POST /api/messages/:key/move', () => {
     const { app, messages } = testApp(API_KEY, {
       providerFor: () =>
         fakeProvider({
-          move: async (ref, toMailbox) => ({ ...ref, mailbox: toMailbox, uid: 99 }) as MessageRef,
+          move: async (ref, toMailbox) => ({ ...ref, mailbox: toMailbox, uid: 99 }),
         }),
     })
     messages.upsertMessage(envelope())
@@ -661,7 +661,7 @@ describe('POST /api/messages/:key/move', () => {
     const { app, messages } = testApp(API_KEY, {
       providerFor: () =>
         fakeProvider({
-          move: async (ref, toMailbox) => ({ ...ref, mailbox: toMailbox, uid: 99 }) as MessageRef,
+          move: async (ref, toMailbox) => ({ ...ref, mailbox: toMailbox, uid: 99 }),
         }),
     })
     messages.upsertMessage(envelope())
@@ -1117,7 +1117,7 @@ describe('GET /api/templates', () => {
 
     expect(response.status).toBe(200)
     const body = (await response.json()) as { id: string }[]
-    expect(body.map((t) => t.id).sort()).toEqual(['digest', 'welcome'])
+    expect(body.map((t) => t.id).toSorted()).toEqual(['digest', 'welcome'])
   })
 })
 

@@ -10,8 +10,8 @@ dev: ## Run the dev server (secrets-run + bun --watch — see .env.tpl)
 	@bun run dev
 
 .PHONY: check
-check: ## frozen install + oxfmt --check + oxlint --type-aware (+ check-theme) + typecheck (server + client) + test
-	@bun install --frozen-lockfile && bun run format:check && bun run lint && bun run typecheck && $(MAKE) --no-print-directory test
+check: ## frozen install + basalt-config pin compare + oxfmt --check + oxlint --type-aware --deny-warnings (+ check-theme) + typecheck (server + client) + test
+	@bun install --frozen-lockfile && bun run pins && bun run format:check && bun run lint && bun run typecheck && $(MAKE) --no-print-directory test
 
 .PHONY: test
 test: ## bun test in the factory test slot where there is one (JUnit into $FACTORY_JUNIT_DIR when the factory sets it)

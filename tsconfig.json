@@ -1,21 +1,16 @@
 {
+  "extends": "basalt-config/tsconfig.base.json",
   "compilerOptions": {
-    "target": "ES2022",
-    "lib": ["ES2022"],
+    "lib": ["ESNext"],
     "jsx": "react-jsx",
-
-    "module": "Preserve",
-    "moduleResolution": "bundler",
     "moduleDetection": "force",
     "types": ["bun"],
-
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,
-    "verbatimModuleSyntax": true,
-
-    "strict": true,
-    "noEmit": true,
-    "skipLibCheck": true
+    // Off: 56 errors at basalt-config 1.0.0 (optional props passed as possibly undefined); filed on basalt-server.
+    "exactOptionalPropertyTypes": false,
+    // Off: 64 errors at basalt-config 1.0.0 (process.env.X and similar index-signature reads); filed on basalt-server.
+    "noPropertyAccessFromIndexSignature": false
   },
   "exclude": ["client", "node_modules", "data"]
 }

@@ -32,7 +32,7 @@ describe('ses-provision', () => {
 
   test("sendPolicy scopes to this account's identities and the configuration set", () => {
     const p = sendPolicy('123') as SendPolicyDoc
-    expect(p.Statement[0].Resource).toEqual([
+    expect(p.Statement[0]!.Resource).toEqual([
       'arn:aws:ses:eu-central-1:123:identity/*',
       'arn:aws:ses:eu-central-1:123:configuration-set/email-gateway',
     ])
@@ -54,8 +54,8 @@ describe('ses-provision', () => {
 
   test("topicPolicy only lets SES of this account's configuration set publish", () => {
     const p = topicPolicy('arn:aws:sns:eu-central-1:123:t', '123') as TopicPolicyDoc
-    expect(p.Statement[0].Principal.Service).toBe('ses.amazonaws.com')
-    expect(p.Statement[0].Condition.StringEquals['AWS:SourceAccount']).toBe('123')
+    expect(p.Statement[0]!.Principal.Service).toBe('ses.amazonaws.com')
+    expect(p.Statement[0]!.Condition.StringEquals['AWS:SourceAccount']).toBe('123')
   })
 
   test('EVENT_TYPES are exactly the SESv2 enum values, no tracking events', () => {

@@ -15,7 +15,7 @@ const { publicKey, privateKey } = generateKeyPairSync('rsa', {
 export const snsPublicKeyPem = publicKey.export({
   type: 'spki',
   format: 'pem',
-}) as string
+})
 
 type Unsigned = Omit<SnsMessage, 'Signature' | 'SignatureVersion'> &
   Partial<Pick<SnsMessage, 'SignatureVersion'>>

@@ -47,8 +47,8 @@ export function createJkrummContactRoutes({
   // headers a browser needs to read it.
   return new Elysia()
     .onRequest(({ request, set }) => {
-      if (new URL(request.url).pathname.replace(/\/+$/, '') !== PATH) return
-      if (request.method !== 'POST' && request.method !== 'OPTIONS') return
+      if (new URL(request.url).pathname.replace(/\/+$/, '') !== PATH) return undefined
+      if (request.method !== 'POST' && request.method !== 'OPTIONS') return undefined
       if (allowed.size === 0) return new Response('Not Found', { status: 404 })
 
       const origin = request.headers.get('origin')
@@ -68,6 +68,7 @@ export function createJkrummContactRoutes({
           },
         })
       }
+      return undefined
     })
     .post(
       PATH,

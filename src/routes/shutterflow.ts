@@ -43,7 +43,7 @@ export function createShutterflowRoutes({
       }
 
       const token = extractBearerToken(headers.authorization)
-      if (token && timingSafeEqualStrings(token, secretKey)) return
+      if (token && timingSafeEqualStrings(token, secretKey)) return undefined
 
       set.status = 401
       set.headers['WWW-Authenticate'] = `Bearer realm='shutterflow', error="invalid_token"`

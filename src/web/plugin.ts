@@ -93,11 +93,11 @@ export function createWebRoutes({
           set.status = 403
           return 'Forbidden'
         }
-        cookie.session.remove()
+        cookie.session?.remove()
         return { ok: true }
       })
       .get('/app/session', ({ cookie }) => ({
-        authenticated: isSessionValue(cookie.session.value, now()),
+        authenticated: isSessionValue(cookie.session?.value, now()),
       }))
       // The SPA is rebuilt into client/dist; `/admin` is a permanent redirect to
       // the client so old bookmarks keep working. Registered only while the mail

@@ -38,7 +38,7 @@ function createFakePort({
   ),
   // A destination UIDVALIDITY distinct from the source mailbox's ("1"),
   // so a test that asserts on it catches the adapter reusing the wrong one.
-  movedUidValidity = '2' as string | null,
+  movedUidValidity = '2',
   highestModseq,
   changedListing,
 }: {

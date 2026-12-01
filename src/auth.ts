@@ -38,5 +38,6 @@ export function withBearerAuth(app: Elysia) {
       set.headers['WWW-Authenticate'] = `Bearer realm='sign', error="invalid_token"`
       return { message: 'Unauthorized' }
     }
+    return undefined
   })
 }

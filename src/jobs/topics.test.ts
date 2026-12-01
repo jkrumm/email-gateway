@@ -73,7 +73,7 @@ describe('assign_topic', () => {
     expect(
       rows
         .map((row) => [row.title, row.messageCount])
-        .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+        .toSorted((a, b) => String(a[0]).localeCompare(String(b[0]))),
     ).toEqual([
       ['Card', 1],
       ['Credit', 20],

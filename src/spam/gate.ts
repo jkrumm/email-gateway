@@ -155,6 +155,7 @@ export async function gateSubmission({
     })
 
     void classification
+      // oxlint-disable-next-line promise/always-return -- terminal then: the catch below records the failure, nothing reads the value
       .then((verdict) => {
         const late = {
           verdict: verdict.verdict,
