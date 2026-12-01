@@ -1,5 +1,22 @@
 import { describe, expect, test } from 'bun:test'
-import { createIdleWatchdog } from './idle-watchdog'
+import { createIdleWatchdog, type IdleTimers } from './idle-watchdog'
+
+// A timer the test fires by hand: no real time passes, so the outcome never
+// depends on how loaded the host is.
+function manualTimers() {
+  const pending = new Map<ReturnType<IdleTimers['set']>, () => void>()
+  const timers: IdleTimers = {
+    set: (fire) => {
+      const handle = { unref: () => {} }
+      pending.set(handle, fire)
+      return handle
+    },
+    clear: (handle) => {
+      pending.delete(handle)
+    },
+  }
+  return { timers, pending }
+}
 
 function onAbort(signal: AbortSignal): Promise<unknown> {
   return new Promise((resolve) => {
@@ -40,8 +57,9 @@ describe('createIdleWatchdog', () => {
     watchdog.clear()
   })
 
-  test('arm() resets the clock, so steady progress never trips it', async () => {
-    const watchdog = createIdleWatchdog(20)
+  test('arm() resets the clock, so steady progress never trips it', () => {
+    const { timers, pending } = manualTimers()
+    const watchdog = createIdleWatchdog(20, timers)
     let aborted = false
     watchdog.signal.addEventListener('abort', () => {
       aborted = true
@@ -49,11 +67,13 @@ describe('createIdleWatchdog', () => {
 
     for (let i = 0; i < 5; i++) {
       watchdog.arm()
-      await new Promise((resolve) => setTimeout(resolve, 10))
+      // Each arm() cancels the previous window: exactly one is ever pending.
+      expect(pending.size).toBe(1)
     }
 
     expect(aborted).toBe(false)
-    watchdog.clear()
+    for (const fire of pending.values()) fire()
+    expect(aborted).toBe(true)
   })
 
   test('clear() stops the timer so it never fires afterwards', async () => {

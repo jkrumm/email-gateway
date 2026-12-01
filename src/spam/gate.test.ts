@@ -25,6 +25,19 @@ function delayedClassify(result: ClassificationResult, delayMs: number) {
     })
 }
 
+// A classifier that answers only when the test releases it, so a test can
+// fix the order of deadline and verdict instead of racing two real timers.
+function heldClassify(result: ClassificationResult) {
+  let release!: () => void
+  const verdict = new Promise<ClassificationResult>((resolve) => {
+    release = () => resolve(result)
+  })
+  return { classify: () => verdict, release }
+}
+
+// The late write is a chain of microtasks: one macrotask turn lets it land.
+const flushMicrotasks = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+
 function deliverSpy(impl?: () => Promise<void>) {
   const calls: { subjectPrefix: string }[] = []
   const deliver = async (opts: { subjectPrefix: string }) => {
@@ -181,6 +194,7 @@ describe('gateSubmission', () => {
 
   test('a failed delivery after the deadline is recorded at once and keeps its marker', async () => {
     const submissions = testSubmissionsRepo()
+    const held = heldClassify(classifyResult({ reason: 'genuine' }))
 
     await expect(
       gateSubmission({
@@ -189,14 +203,15 @@ describe('gateSubmission', () => {
         deliver: async () => {
           throw new Error('delivery down')
         },
-        classify: delayedClassify(classifyResult({ reason: 'genuine' }), 30),
+        classify: held.classify,
         submissions,
         deadlineMs: 5,
       }),
     ).rejects.toThrow('delivery down')
     expect(submissions.listSubmissions().data).toMatchObject([{ delivered: false, model: null }])
 
-    await Bun.sleep(60)
+    held.release()
+    await flushMicrotasks()
 
     expect(submissions.listSubmissions().data).toMatchObject([
       { delivered: false, reason: 'Decided after deadline: genuine · delivery failed' },

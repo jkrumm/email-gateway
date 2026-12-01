@@ -14,19 +14,36 @@ export interface IdleWatchdog {
   clear: () => void
 }
 
-export function createIdleWatchdog(idleMs: number): IdleWatchdog {
+// The window's timer, injectable so a test can drive the clock instead of
+// waiting on real elapsed time. Production uses the runtime's timers.
+type TimerHandle = { unref?: () => unknown }
+
+export interface IdleTimers {
+  set: (fire: () => void, ms: number) => TimerHandle
+  clear: (handle: TimerHandle) => void
+}
+
+const runtimeTimers: IdleTimers = {
+  set: (fire, ms) => setTimeout(fire, ms),
+  clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+}
+
+export function createIdleWatchdog(
+  idleMs: number,
+  timers: IdleTimers = runtimeTimers,
+): IdleWatchdog {
   const controller = new AbortController()
-  let timer: ReturnType<typeof setTimeout> | undefined
+  let timer: TimerHandle | undefined
 
   const stopTimer = (): void => {
-    if (timer !== undefined) clearTimeout(timer)
+    if (timer !== undefined) timers.clear(timer)
     timer = undefined
   }
 
   const arm = (): void => {
     stopTimer()
     if (controller.signal.aborted) return
-    timer = setTimeout(() => {
+    timer = timers.set(() => {
       controller.abort(new Error(`idle: no activity for ${idleMs}ms`))
     }, idleMs)
     // Never keep the process alive on its own.
