@@ -436,3 +436,39 @@ describe('job spans', () => {
     expect(logs.some((l) => l.body.stringValue === 'job.failed')).toBe(false)
   })
 })
+
+describe('onTerminalFailure', () => {
+  test('a throwing hook is logged and leaves the job failed', async () => {
+    const db = openDatabase(':memory:')
+    ensureJobsSchema(db)
+    const queue = createJobQueue({ db, claimedBy: CLAIMED_BY })
+    const logged: string[] = []
+    const runner = createJobRunner({
+      db,
+      claimedBy: CLAIMED_BY,
+      queue,
+      log: (message) => logged.push(message),
+    })
+    const id = queue.enqueue({ kind: 'classify', payload: { key: 'k' }, now: T0 })
+    db.run('UPDATE jobs SET attempts = ? WHERE id = ?', [JOB_MAX_ATTEMPTS - 1, id])
+    const seen: unknown[] = []
+    runner.register(
+      'classify',
+      async () => {
+        throw new Error('boom')
+      },
+      {
+        onTerminalFailure: (payload) => {
+          seen.push(payload)
+          throw new Error('hook boom')
+        },
+      },
+    )
+
+    expect(await runner.runOnce(T0)).toBe(true)
+
+    expect(seen).toEqual([{ key: 'k' }])
+    expect(queue.getJob(id)?.status).toBe('failed')
+    expect(logged.some((line) => line.includes('terminal-failure hook'))).toBe(true)
+  })
+})

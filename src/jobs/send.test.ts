@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test'
-import { createJobQueue } from '../db/jobs'
+import { createJobQueue, JOB_MAX_ATTEMPTS } from '../db/jobs'
 import { openMailDatabase } from '../db/mail-client'
 import { createSendBodiesRepo } from '../db/send-bodies'
 import { createSendLogRepo, SEND_CLAIM_STALE_MS } from '../db/send-log'
 import { createFakeSendProvider } from '../test/fake-send-provider'
 import { createJobRunner, startDrainLoop } from './runner'
 import type { SendProvider } from '../providers/send-port'
-import { createSendHandler, type SendJobPayload } from './send'
+import { createSendHandler, registerSendJob, type SendJobPayload } from './send'
 
 function setup({ provider = 'fake' }: { provider?: string } = {}) {
   const sendLog = createSendLogRepo(openMailDatabase(':memory:'))
@@ -425,5 +425,61 @@ describe('send jobs on the runner', () => {
     release()
 
     expect(fake.sent).toHaveLength(1)
+  })
+})
+
+describe('a send job that ends failed', () => {
+  function lane(send: SendProvider['send']) {
+    const db = openMailDatabase(':memory:')
+    const sendLog = createSendLogRepo(db)
+    sendLog.insertSendLog({
+      id: 'send-1',
+      templateId: 'fpp-sender',
+      recipients: ['guest@example.com'],
+      provider: 'fake',
+      requestedBy: 'route',
+    })
+    const queue = createJobQueue({ db, claimedBy: 'host:1' })
+    const runner = createJobRunner({ db, claimedBy: 'host:1', queue, log: () => {} })
+    registerSendJob(runner, { sendLog, providerByName: () => ({ id: 'fake', send }) })
+    const jobId = queue.enqueue({ kind: 'send', payload })
+    return { sendLog, queue, runner, jobId }
+  }
+
+  // Far enough apart that every rung of the backoff ladder is due again.
+  const attemptAt = (n: number): Date => new Date(Date.now() + n * 48 * 60 * 60_000)
+
+  test('reads failed in send_log only once the last attempt is spent', async () => {
+    const { sendLog, queue, runner, jobId } = lane(async () => {
+      throw new Error('boom')
+    })
+
+    for (let n = 1; n < JOB_MAX_ATTEMPTS; n++) await runner.runOnce(attemptAt(n))
+    expect(queue.getJob(jobId)?.status).toBe('pending')
+    expect(sendLog.getSendLog('send-1')?.status).toBeNull()
+
+    await runner.runOnce(attemptAt(JOB_MAX_ATTEMPTS))
+
+    expect(queue.getJob(jobId)?.status).toBe('failed')
+    expect(sendLog.getSendLog('send-1')).toMatchObject({
+      status: 'failed',
+      lastEvent: 'attempts_exhausted',
+    })
+  })
+
+  test('a send that succeeds on retry never reads failed', async () => {
+    let calls = 0
+    const { sendLog, runner } = lane(async () => {
+      if (calls++ === 0) throw Object.assign(new Error('timed out'), { name: 'TimeoutError' })
+      return { providerMessageId: 'msg-2' }
+    })
+
+    await runner.runOnce(attemptAt(1))
+    await runner.runOnce(attemptAt(2))
+
+    expect(sendLog.getSendLog('send-1')).toMatchObject({
+      status: 'sent',
+      providerMessageId: 'msg-2',
+    })
   })
 })

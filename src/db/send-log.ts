@@ -438,6 +438,17 @@ export function createSendLogRepo(db: Database) {
     )
   }
 
+  // The send job gave up: nothing will call the provider for this row again, so
+  // a left-over 'sending' claim is overwritten too. A row with a provider
+  // message id did reach the provider and keeps its status.
+  function markSendFailed(id: string): void {
+    db.run(
+      `UPDATE send_log SET status = 'failed', last_event = 'attempts_exhausted', updated_at = ?
+       WHERE id = ? AND provider_message_id IS NULL`,
+      [new Date().toISOString(), id],
+    )
+  }
+
   // Point lookup by id — used by src/jobs/send.ts's idempotency guard so a
   // retried send job (e.g. after this row's own UPDATE failed with
   // SQLITE_BUSY, per the two-container deploy overlap) can detect an
@@ -494,6 +505,7 @@ export function createSendLogRepo(db: Database) {
     getSendStats,
     claimSend,
     releaseSend,
+    markSendFailed,
     listSendLog,
     getSendLog,
   }

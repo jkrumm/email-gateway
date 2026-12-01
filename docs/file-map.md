@@ -41,7 +41,9 @@
   singleton (`sendProvider()`; `sendProviderByName(name)` returns null for any
   name but `ses`, e.g. an old `send_log` row), built from the four required
   `SES_*` env vars; `sesClient()` is the one shared lazy `SESv2Client` (also
-  used by the `ses_account` job and the suppressions routes). The
+  used by the `ses_account` job and the suppressions routes; its request
+  limits are `SES_REQUEST_LIMITS`). `registerSendJob` (`src/jobs/send.ts`) wires
+  the `send` kind with its `onTerminalFailure` write. The
   `send` job uses the provider on its send_log row and records
   `provider_message_id`. It passes `tags` (`template`, `source`) that become SES `EmailTags`.
   A row's status after sending comes only from SES events via

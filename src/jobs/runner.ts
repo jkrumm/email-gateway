@@ -19,8 +19,15 @@ import { isRateLimitError } from './rate-limit'
 // must therefore be safe to run more than once for the same payload.
 export type JobHandler = (payload: unknown) => Promise<void>
 
+export interface JobHandlerOptions {
+  // Called once with the payload when a job has spent its last attempt and is
+  // recorded `failed`, so a kind can write that into its own domain state. A
+  // throw is logged and dropped: the job stays failed, nothing re-runs it.
+  onTerminalFailure?: (payload: unknown) => void
+}
+
 export interface JobRunner {
-  register(kind: string, handler: JobHandler): void
+  register(kind: string, handler: JobHandler, options?: JobHandlerOptions): void
   // Releases this host's dead-process claims. Call once at boot, before the
   // runner starts claiming.
   reapOwnStaleClaims(): number
@@ -122,12 +129,14 @@ function recordFailOutcome({
   renewal,
   error,
   log,
+  onTerminalFailure,
 }: {
   queue: JobQueue
   claim: JobClaim
   renewal: { currentToken: () => string }
   error: unknown
   log: (message: string, meta?: unknown) => void
+  onTerminalFailure?: (payload: unknown) => void
 }): FailedJobOutcome {
   const rateLimited = isRateLimitError(error)
   const failNow = new Date()
@@ -186,6 +195,15 @@ function recordFailOutcome({
     outcome: failure,
     attempt: claim.attempts + 1,
   })
+  if (failure === 'error') {
+    try {
+      onTerminalFailure?.(claim.payload)
+    } catch (hookError) {
+      log(`[jobs] terminal-failure hook for ${claim.kind} job ${claim.id} failed`, {
+        error: hookError,
+      })
+    }
+  }
   return failure
 }
 
@@ -211,12 +229,18 @@ export function createJobRunner({
   }
 
   const handlers = new Map<string, JobHandler>()
+  const terminalHooks = new Map<string, (payload: unknown) => void>()
 
-  function register(kind: string, handler: JobHandler): void {
+  function register(
+    kind: string,
+    handler: JobHandler,
+    { onTerminalFailure }: JobHandlerOptions = {},
+  ): void {
     if (handlers.has(kind)) {
       throw new Error(`a handler is already registered for job kind "${kind}"`)
     }
     handlers.set(kind, handler)
+    if (onTerminalFailure) terminalHooks.set(kind, onTerminalFailure)
   }
 
   function claimForHandlers(kinds: string[], now: Date): JobClaim | null {
@@ -265,6 +289,7 @@ export function createJobRunner({
             renewal,
             error,
             log,
+            onTerminalFailure: terminalHooks.get(claim.kind),
           })
           span.setAttributes({ outcome })
           // Name only: the message can echo the mail the handler was working on.

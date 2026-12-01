@@ -149,9 +149,13 @@ status ∈ pending | done | failed        claimed_by = "<hostname>:<pid>"
   job and answers without calling SES (`src/services/route-send.ts`). A stored
   job that is retried beats a synchronous provider call the visitor cannot
   retry. Sends drain on their own lane so they never wait behind LLM jobs.
-- No wall-clock ceilings anywhere; the only liveness rule is the idle
-  watchdog on LLM calls (`rules/agent-limits.md`). Research-gateway's
-  `idle-watchdog.ts` is the pattern.
+- No wall-clock ceilings on job handlers or LLM calls; their only liveness rule
+  is the idle watchdog (`rules/agent-limits.md`). Research-gateway's
+  `idle-watchdog.ts` is the pattern. A plain HTTP request is bounded: the SES
+  client has request limits (`src/providers/send-registry.ts`).
+- A kind registers `onTerminalFailure` to write a spent job into its own state;
+  `send` marks its `send_log` row `failed`. The alert is the runner's
+  `job.failed` event with `outcome=error` (vps observability, email-gateway).
 - Boot reaps jobs claimed by this host's previous pid (audio-gateway's
   `hostname:pid` pattern); another host's claims expire by staleness.
 
@@ -207,17 +211,6 @@ later wave doesn't rediscover them by surprise.
   IMAP's CONDSTORE extension has no server-side LIMIT, so a real fix needs a
   windowed changedSince strategy (e.g. paging by UID range with `changedSince`
   applied per window), not a client-side slice.
-- **A `send` job that exhausts its nine attempts never writes back to
-  `send_log` (Wave 7).** `src/jobs/send.ts`'s handler calls
-  `sendLog.recordProviderResult()` only on success and for an expired job
-  (`failed`/`expired`); a job the runner eventually
-  marks terminally `failed` leaves the row's `status` at whatever it was
-  (`null` for a fresh row) forever — and no SES event can ever
-  update it, since a send that never reached SES has no `provider_message_id`
-  to match on. The Templates page's send log then shows a
-  permanently-failed send as an indistinguishable "queued" badge. Real fix
-  needs the job runner to expose a terminal-failure hook a handler can use to
-  write domain-specific state, not something specific to `send_log`.
 - **`reconcile_send_log` is gone (Wave 15).** The Wave 7 gotcha about its
   uncancellable Resend `emails.get` call went with the job, the Resend SDK and
   `listReconcilable`. SES has no read-back, so a `send_log` row now moves past

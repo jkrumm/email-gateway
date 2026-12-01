@@ -5,7 +5,7 @@ import { enqueueSyncTick, jobQueue as queue } from './queue'
 import { createJobRunner, startDrainLoop } from './runner'
 import { createClassifyHandler } from './classify'
 import { createJevMessageHandler, createJevSubmissionHandler } from './jev'
-import { createSendHandler } from './send'
+import { registerSendJob } from './send'
 import { createPruneSendBodiesHandler, enqueuePruneSendBodies } from './prune-send-bodies'
 import { createSesAccountHandler, enqueueSesAccount } from './ses-account'
 import { discardResendJobs } from './discard-resend'
@@ -68,7 +68,7 @@ export function startJobSystem(): void {
   // Sends drain on their own lane: a drain runs one job at a time, oldest
   // first, so a mail behind a backlog of LLM jobs would wait for all of them.
   const sendRunner = createJobRunner({ db: mailDb, claimedBy, queue })
-  sendRunner.register('send', createSendHandler())
+  registerSendJob(sendRunner)
 
   startDrainLoop(runner, POLL_INTERVAL_MS)
   startDrainLoop(sendRunner, SEND_POLL_INTERVAL_MS)

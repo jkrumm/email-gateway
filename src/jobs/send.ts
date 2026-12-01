@@ -10,7 +10,7 @@ import { findTemplateEntry, renderTemplateElement } from '../emails/registry'
 import { storeSendBody } from '../utils/send-body'
 import { emitSendResult } from '../utils/send-result'
 import { isRateLimitError } from './rate-limit'
-import type { JobHandler } from './runner'
+import type { JobHandler, JobRunner } from './runner'
 import { log } from '../telemetry/log'
 import { errorName } from '../telemetry/otel-format'
 
@@ -188,4 +188,21 @@ export function createSendHandler({
       throw redactedSendError(error)
     }
   }
+}
+
+// The one wiring of the `send` kind: the handler, and the write that makes a
+// send which spent every attempt read `failed` instead of queued forever. The
+// alert for it is the runner's own `job.failed` event.
+export function registerSendJob(
+  runner: Pick<JobRunner, 'register'>,
+  {
+    sendLog = defaultSendLog,
+    ...deps
+  }: Omit<NonNullable<Parameters<typeof createSendHandler>[0]>, 'sendLog'> & {
+    sendLog?: SendLogRepo
+  } = {},
+): void {
+  runner.register('send', createSendHandler({ ...deps, sendLog }), {
+    onTerminalFailure: (payload) => sendLog.markSendFailed((payload as SendJobPayload).id),
+  })
 }

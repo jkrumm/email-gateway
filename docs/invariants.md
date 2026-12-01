@@ -81,7 +81,11 @@
   `sending`, stale after `SEND_CLAIM_STALE_MS`, released by its holder if the
   provider throws). The claim stops two live workers from both sending; it does
   not cover an ambiguous outcome (SES accepted but the response or the DB write
-  was lost), which can re-send once the claim goes stale — accepted gap.
+  was lost), which can re-send: after a thrown call (a request timeout included)
+  on the next attempt, after a dead process once the claim goes stale — accepted
+  gap. For the same reason a row can read `failed` for a mail SES did accept,
+  if every attempt ends without its answer. Keep the SES client's request limits (`createSesClient`): the send lane
+  runs one job at a time.
 - **Migrations are append-only**; `accounts.provider` has a CHECK constraint, so a
   new provider is a migration (it still allows `resend`; migration 5 deleted the
   Resend account's rows in Wave 15). Wave 18 added 7 (`send_log` bounce columns +
