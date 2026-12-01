@@ -61,9 +61,9 @@ workspace. `lint` runs both basalt guard lanes over the client:
 `oxlint --type-aware --deny-warnings` over server and client (root `.oxlintrc.json`) and
 `check-theme`; oxfmt is the formatter.
 
-Lint, format and tsconfig come from `basalt-config` (exact version in `devDependencies`, the four tool versions pinned to the base's): `.oxlintrc.json` extends the base after the basalt-ui 2.29 preset (the client keeps that preset), `oxfmt.config.ts` spreads its format keys (width 100), `tsconfig.json` extends `basalt-config/tsconfig.base.json`. Rules and tools change in basalt-config, not here; the repo-level `off` entries in `.oxlintrc.json` and `tsconfig.json` each name their finding count. `bunfig.toml` exempts `basalt-config` alone from the release-age hold.
+Lint, format and tsconfig come from `basalt-config` (exact version in `devDependencies`, the four tool versions pinned to the base's): `.oxlintrc.json` extends the base after the basalt-ui 2.29 preset (the client keeps that preset), `oxfmt.config.ts` spreads its format keys (width 100), `tsconfig.json` extends `basalt-config/tsconfig.base.json`. Rules and tools change in basalt-config, not here; each check turned off for volume in `.oxlintrc.json` and `tsconfig.json` names its finding count. `bunfig.toml` exempts `basalt-config` alone from the release-age hold.
 
-`make check` is exactly `bun run pins && bun run format:check && bun run lint && bun run
+`make check` is `bun install --frozen-lockfile && bun run pins && bun run format:check && bun run lint && bun run
 typecheck && make test` (`make test` is `bun test`; JUnit goes to `$FACTORY_JUNIT_DIR` when the factory sets it). It does **not** cover the client bundle (`bun run
 build`, built by the Dockerfile's client stage) or the React Email preview
 (`bun run email`); neither runs in CI, since deploys have no test gate (§Deploy).
