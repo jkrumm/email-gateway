@@ -1,10 +1,10 @@
 import { Elysia, t } from 'elysia'
 import { env } from '../env'
-import JkrummContactReceiverMail from '../emails/jkrumm/contact-receiver-mail'
 import { TEMPLATE_IDS } from '../emails/registry'
+import { enqueueThroughGate, routeOutbox, type RouteOutbox } from '../services/route-send'
 import { gateSubmission } from '../spam/gate'
 import { splitCsv } from '../utils/csv'
-import { sendMail } from '../utils/send-mail'
+import { replyToFor } from '../utils/reply-to'
 
 const PATH = '/jkrumm-contact'
 
@@ -16,18 +16,11 @@ const jkrummContactBody = t.Object({
   website: t.Optional(t.String()),
 })
 
-// The name is untrusted free text on an unauthenticated route: drop anything
-// that could break out of the display-name part of the header.
-function replyToFor(name: string | null, email: string): string {
-  const display = name?.replace(/[\r\n<>",;]/g, ' ').trim()
-  return display ? `${display} <${email}>` : email
-}
-
 export interface JkrummContactDeps {
   // Allowed browser Origins; empty/undefined -> the route 404s.
   origins?: string[]
   gate?: typeof gateSubmission
-  send?: typeof sendMail
+  outbox?: RouteOutbox
   receiverEmail?: string
   fromEmail?: string
 }
@@ -39,7 +32,7 @@ export interface JkrummContactDeps {
 export function createJkrummContactRoutes({
   origins = splitCsv(env.JKRUMM_CONTACT_ORIGINS) ?? [],
   gate = gateSubmission,
-  send = sendMail,
+  outbox = routeOutbox,
   receiverEmail = env.JKRUMM_CONTACT_RECEIVER_EMAIL ?? env.RECEIVER_EMAIL,
   fromEmail = env.JKRUMM_CONTACT_FROM_EMAIL,
 }: JkrummContactDeps = {}) {
@@ -78,31 +71,43 @@ export function createJkrummContactRoutes({
     })
     .post(
       PATH,
-      async ({ body }) => {
-        const response = { message: 'Message sent successfully' }
-        if (body.website) return response
+      async ({ body, set }) => {
+        // The same answer for a delivered, suppressed and honeypot submission.
+        // The status is set only once nothing can fail: Elysia keeps an
+        // already-set status on a thrown error.
+        const accept = () => {
+          set.status = 202
+          return { message: 'Message received' }
+        }
+        if (body.website) return accept()
 
         const submission = {
           name: body.name,
           email: body.email,
           message: body.message,
         }
-        await gate({
+        // No Idempotency-Key here: a key an anonymous caller picks must not be
+        // able to suppress someone else's mail.
+        await enqueueThroughGate({
+          outbox,
+          gate,
+          route: '/jkrumm-contact',
+          key: null,
           source: 'jkrumm-contact',
           submission,
-          deliver: async ({ subjectPrefix }) => {
-            await send({
+          mails: (subjectPrefix) => [
+            {
               to: receiverEmail,
               from: fromEmail,
               replyTo: replyToFor(body.name, body.email),
               subject: `${subjectPrefix}jkrumm.com – Contact message`,
-              template: JkrummContactReceiverMail(submission),
-              source: TEMPLATE_IDS.jkrummContactReceiver,
-            })
-          },
+              templateId: TEMPLATE_IDS.jkrummContactReceiver,
+              templateProps: submission,
+            },
+          ],
         })
 
-        return response
+        return accept()
       },
       { body: jkrummContactBody },
     )

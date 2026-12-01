@@ -24,6 +24,19 @@ describe('email registry', () => {
     )
   })
 
+  // A queued send stores its props as JSON on the job.
+  test.each(emailRegistry.map((entry) => entry.id))(
+    '%s renders the same from props that went through JSON',
+    async (id) => {
+      const entry = findTemplateEntry(id)!
+      const revived: unknown = JSON.parse(JSON.stringify(entry.previewProps))
+
+      expect(await render(renderTemplateElement(entry, revived))).toBe(
+        await render(renderTemplateElement(entry)),
+      )
+    },
+  )
+
   test('only the code mail names secrets: its auth code', () => {
     const named = emailRegistry.filter((entry) => entry.redact).map((entry) => entry.id)
     expect(named).toEqual([TEMPLATE_IDS.shutterflowCode])

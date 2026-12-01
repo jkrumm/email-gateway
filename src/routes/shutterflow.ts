@@ -1,13 +1,16 @@
 import { Elysia, t } from 'elysia'
 import { extractBearerToken, timingSafeEqualStrings } from '../auth'
 import { env } from '../env'
-import ShutterflowCodeMail, {
-  SHUTTERFLOW_CODE_KINDS,
-  shutterflowCodeSubject,
-} from '../emails/shutterflow/code-mail'
+import { SHUTTERFLOW_CODE_KINDS, shutterflowCodeSubject } from '../emails/shutterflow/code-mail'
 import { TEMPLATE_IDS } from '../emails/registry'
-import { sendMail } from '../utils/send-mail'
+import {
+  INVALID_IDEMPOTENCY_KEY,
+  readIdempotencyKey,
+  routeOutbox,
+  type RouteOutbox,
+} from '../services/route-send'
 import { log } from '../telemetry/log'
+import { errorName } from '../telemetry/otel-format'
 
 const shutterflowBody = t.Object({
   kind: t.Union(SHUTTERFLOW_CODE_KINDS.map((kind) => t.Literal(kind))),
@@ -18,19 +21,19 @@ const shutterflowBody = t.Object({
 
 // Own guard on a fresh instance, so SECRET_KEY opens nothing here. Unset key
 // -> 404 like /api without API_KEY. No spam gate: a user is waiting for the
-// code. The send is synchronous and a provider error is a 502, so Shutterflow
-// can offer a retry. The code is never logged and never reaches send_log
-// (`sensitiveSubject` redacts the subject, which leads with it); the stored
-// copy of the mail has it replaced by `[redacted]` (`templateProps` feeds the
-// template registry's `redact`).
+// code. The send is queued; the job drops itself once the code has expired and
+// its payload is wiped when it ends. The code is never logged and never reaches
+// send_log (`sensitiveSubject`, since the subject leads with it); the stored
+// copy of the mail has it replaced by `[redacted]` (the template registry's
+// `redact`).
 export function createShutterflowRoutes({
   secretKey,
   fromEmail,
-  send = sendMail,
+  outbox = routeOutbox,
 }: {
   secretKey: string | undefined
   fromEmail?: string | undefined
-  send?: typeof sendMail
+  outbox?: RouteOutbox
 }) {
   return new Elysia()
     .onBeforeHandle(({ headers, set }) => {
@@ -48,32 +51,44 @@ export function createShutterflowRoutes({
     })
     .post(
       '/shutterflow',
-      async ({ body, set }) => {
+      ({ body, headers, set }) => {
+        const idempotency = readIdempotencyKey(headers['idempotency-key'])
+        if (!idempotency.ok) {
+          set.status = 422
+          return INVALID_IDEMPOTENCY_KEY
+        }
+
         try {
-          const props = {
-            kind: body.kind,
-            code: body.code,
-            expiresInMinutes: body.expiresInMinutes,
+          const request = { route: '/shutterflow', key: idempotency.key } as const
+          if (!outbox.isRepeat(request)) {
+            outbox.enqueue({
+              ...request,
+              mails: [
+                {
+                  to: body.to,
+                  from: fromEmail,
+                  subject: shutterflowCodeSubject(body.kind, body.code),
+                  templateId: TEMPLATE_IDS.shutterflowCode,
+                  templateProps: {
+                    kind: body.kind,
+                    code: body.code,
+                    expiresInMinutes: body.expiresInMinutes,
+                  },
+                  sensitiveSubject: true,
+                  expiresAt: new Date(Date.now() + body.expiresInMinutes * 60_000).toISOString(),
+                },
+              ],
+            })
           }
-          await send({
-            to: body.to,
-            ...(fromEmail ? { from: fromEmail } : {}),
-            subject: shutterflowCodeSubject(body.kind, body.code),
-            template: ShutterflowCodeMail(props),
-            templateProps: props,
-            source: TEMPLATE_IDS.shutterflowCode,
-            sensitiveSubject: true,
-          })
         } catch (error) {
-          // Never the error object: a render failure could embed the props (the code).
-          log.error('Shutterflow code send failed', {
-            to: body.to,
-            reason: error instanceof Error ? error.name : 'unknown',
-          })
-          set.status = 502
+          // Never the error object: it could embed the props (the code).
+          log.error('Shutterflow code enqueue failed', { reason: errorName(error) })
+          set.status = 500
           return { message: 'Send failed' }
         }
-        return { message: 'Code sent' }
+
+        set.status = 202
+        return { message: 'Code queued' }
       },
       { body: shutterflowBody },
     )

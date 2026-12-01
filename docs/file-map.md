@@ -15,11 +15,17 @@
   `src/app.ts` mounts routes; `src/env.ts` zod env (parsed at import — modules
   that import it are untestable by design, factor pure logic out)
 - `src/routes/{fpp,sy-serendipity}.ts` + `src/auth.ts` — the public send routes
+- `src/services/route-send.ts` — what every send route does instead of calling
+  SES: `createRouteOutbox` (one transaction for the `Idempotency-Key` row, the
+  `send_log` rows and the jobs) and `enqueueThroughGate`; over
+  `src/services/template-send.ts` and `src/db/idempotency.ts`. Route tests use
+  `src/test/route-harness.ts`. `src/utils/reply-to.ts` sanitizes a visitor's name
+  for `Reply-To`
 - `src/routes/jkrumm-contact.ts` — `createJkrummContactRoutes`, the public
   personal-site contact route (gate source `jkrumm-contact`, migration 6 widened
   `submissions.source`); template `src/emails/jkrumm/contact-receiver-mail.tsx`.
-  `/sy-serendipity` also sends the requester's confirmation
-  (`src/emails/sy-serendipity/request-confirmation-mail.tsx`, fail-open)
+  `/sy-serendipity` also queues the requester's confirmation
+  (`src/emails/sy-serendipity/request-confirmation-mail.tsx`, its own job)
 - `src/routes/shutterflow.ts` — `createShutterflowRoutes`, `POST /shutterflow`
   (own bearer, 404 when unset); template `src/emails/shutterflow/code-mail.tsx`
   on `src/layouts/shutterflow.layout.tsx` (Shutterflow's brand shell ported
@@ -35,10 +41,9 @@
   singleton (`sendProvider()`; `sendProviderByName(name)` returns null for any
   name but `ses`, e.g. an old `send_log` row), built from the four required
   `SES_*` env vars; `sesClient()` is the one shared lazy `SESv2Client` (also
-  used by the `ses_account` job and the suppressions routes). `sendMail`
-  records `send_log.provider`/
-  `provider_message_id`; the `send` job uses the provider on its send_log row.
-  Both pass `tags` (`template`, `source`) that become SES `EmailTags`.
+  used by the `ses_account` job and the suppressions routes). The
+  `send` job uses the provider on its send_log row and records
+  `provider_message_id`. It passes `tags` (`template`, `source`) that become SES `EmailTags`.
   A row's status after sending comes only from SES events via
   `POST /webhooks/ses` — no polling or reconcile job.
   `src/test/fake-send-provider.ts` is the test adapter.
@@ -63,10 +68,8 @@
   is the single source of truth for every template id — the send routes and
   the API reference it, never a hand-typed string; `sync-registry.ts`'s
   `syncTemplateRegistry()` pushes the registry into the `templates` table on
-  every boot); `src/layouts/`; `src/utils/send-mail.ts` (SES send + a
-  `send_log` row via `src/db/mail-index.ts`'s `sendLogRepo` — no longer
-  touches the old `emails` table — plus the redacted stored body through
-  `src/utils/send-body.ts`). The registry's preview page was retired
+  every boot); `src/layouts/`; `src/utils/send-body.ts` (the redacted
+  stored body). The registry's preview page was retired
   with the SSR admin; the client's Templates page (Wave 7) replaces it, now
   backed by `GET /api/templates(/:id/preview)` and
   `POST /api/templates/:id/test-send`
@@ -106,7 +109,8 @@
   (`startJobSystem`): registers `sync_tick`/`classify`/`jev_message`/
   `jev_submission`/`send`/`prune_send_bodies`/`ses_account` (the last two on
   daily/hourly timers), reaps this host's
-  stale claims once, polls `runner.drain()`, and wires IMAP `watch()`/IDLE to
+  stale claims once, runs two drain loops (`startDrainLoop`: `send` every
+  second, the rest every 10s), and wires IMAP `watch()`/IDLE to
   kick a debounced `sync_tick`.
   `src/jobs/classify.ts`, `src/jobs/jev.ts`, `src/jobs/send.ts`,
   `src/jobs/prune-send-bodies.ts`, `src/jobs/ses-account.ts`

@@ -1,11 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { Elysia } from 'elysia'
-import { createSySerendipityRoutes } from './sy-serendipity'
 import { TEMPLATE_IDS } from '../emails/registry'
-import type { gateSubmission } from '../spam/gate'
-import type { sendMail } from '../utils/send-mail'
-
-type Sent = Parameters<typeof sendMail>[0]
+import { createFakeGate, createRouteHarness } from '../test/route-harness'
+import { createSySerendipityRoutes } from './sy-serendipity'
 
 const body = {
   firstName: 'Jane',
@@ -20,59 +17,70 @@ const body = {
   message: 'Hello',
 }
 
-function setup({ deliver = true, failSend }: { deliver?: boolean; failSend?: string } = {}) {
-  const sent: Sent[] = []
-  const gate = (async ({ deliver: run }) => {
-    if (deliver) await run({ subjectPrefix: '' })
-    return { delivered: deliver }
-  }) as typeof gateSubmission
-  const send = (async (input: Sent) => {
-    if (input.source === failSend) throw new Error('sandbox rejected')
-    sent.push(input)
-    return { id: 'm', from: 'f' }
-  }) as typeof sendMail
-  const app = new Elysia().use(createSySerendipityRoutes({ gate, send }))
-  const post = () =>
+function setup({ deliver = true }: { deliver?: boolean } = {}) {
+  const harness = createRouteHarness()
+  const { gate, calls } = createFakeGate({ deliver })
+  const app = new Elysia().use(createSySerendipityRoutes({ gate, outbox: harness.outbox }))
+  const post = (key?: string) =>
     app.handle(
       new Request('http://localhost/sy-serendipity', {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
           authorization: `Bearer ${process.env.SECRET_KEY}`,
+          ...(key ? { 'idempotency-key': key } : {}),
         },
         body: JSON.stringify(body),
       }),
     )
-  return { sent, post }
+  return { ...harness, gateCalls: calls, post }
 }
 
 describe('POST /sy-serendipity', () => {
-  test("sends the receiver mail, then the requester's confirmation", async () => {
-    const { sent, post } = setup()
+  test("202, queues the receiver mail and the requester's confirmation", async () => {
+    const { post, fake, payloads, sendRows } = setup()
     const response = await post()
 
-    expect(response.status).toBe(200)
-    expect(sent.map((mail) => [mail.source, mail.to])).toEqual([
+    expect(response.status).toBe(202)
+    expect(await response.json()).toEqual({ message: 'Message received' })
+    expect(fake.sent).toHaveLength(0)
+    expect(sendRows()).toHaveLength(2)
+    expect(payloads().map((payload) => [payload.templateName, payload.to])).toEqual([
       [TEMPLATE_IDS.sySerendipityRequest, 'sy-receiver@example.com'],
       [TEMPLATE_IDS.sySerendipityConfirmation, 'jane@example.com'],
     ])
-  })
-
-  test('sends no confirmation for a submission the gate held', async () => {
-    const { sent, post } = setup({ deliver: false })
-    const response = await post()
-
-    expect(response.status).toBe(200)
-    expect(sent).toEqual([])
-  })
-
-  test('a failing confirmation never fails the request', async () => {
-    const { sent, post } = setup({
-      failSend: TEMPLATE_IDS.sySerendipityConfirmation,
+    expect(payloads()[0]).toMatchObject({
+      replyTo: 'Jane Doe <jane@example.com>',
+      templateProps: { receivedAt: expect.any(String) },
     })
+  })
+
+  test('the receiver mail still renders the request time from the stored string', async () => {
+    const { post, fake, runner } = setup()
+    await post()
+    await runner.drain()
+
+    expect(fake.sent).toHaveLength(2)
+    expect(fake.sent[0]?.text).toContain('(Madrid time)')
+  })
+
+  test('a held submission answers the same 202 and queues nothing', async () => {
+    const { post, jobRows, sendRows } = setup({ deliver: false })
     const response = await post()
 
-    expect(response.status).toBe(200)
-    expect(sent).toHaveLength(1)
+    expect(response.status).toBe(202)
+    expect(await response.json()).toEqual({ message: 'Message received' })
+    expect(jobRows()).toEqual([])
+    expect(sendRows()).toEqual([])
+  })
+
+  test('a repeated key adds nothing and skips the gate', async () => {
+    const { post, gateCalls, jobRows } = setup()
+    await post('row-1')
+
+    expect((await post('row-1')).status).toBe(202)
+    expect(gateCalls).toHaveLength(1)
+    expect(jobRows()).toHaveLength(2)
+    expect((await post('x'.repeat(256))).status).toBe(422)
   })
 })

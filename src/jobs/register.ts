@@ -2,7 +2,7 @@ import { hostname } from 'node:os'
 import { defaultClaimedBy } from '../db/jobs'
 import { mailDb } from '../db/mail-index'
 import { enqueueSyncTick, jobQueue as queue } from './queue'
-import { createJobRunner } from './runner'
+import { createJobRunner, startDrainLoop } from './runner'
 import { createClassifyHandler } from './classify'
 import { createJevMessageHandler, createJevSubmissionHandler } from './jev'
 import { createSendHandler } from './send'
@@ -23,6 +23,8 @@ import { mailboxRole } from '../utils/mailboxes'
 const SYNC_INTERVAL_MS = 5 * 60_000
 const FIRST_RUN_DELAY_MS = 5_000
 const POLL_INTERVAL_MS = 10_000
+// Someone is waiting for a sign-in code.
+const SEND_POLL_INTERVAL_MS = 1_000
 // Housekeeping that needs no tighter cadence: the SES account snapshot every
 // hour, the 30-day send-body retention once a day.
 const SES_ACCOUNT_INTERVAL_MS = 60 * 60_000
@@ -60,34 +62,16 @@ export function startJobSystem(): void {
   runner.register('classify', createClassifyHandler({ enqueueJevMessage }))
   runner.register('jev_message', createJevMessageHandler())
   runner.register('jev_submission', createJevSubmissionHandler())
-  runner.register('send', createSendHandler())
   runner.register('prune_send_bodies', createPruneSendBodiesHandler())
   runner.register('ses_account', createSesAccountHandler())
 
-  // Guards against a new poll() tick starting a second drain() while the
-  // previous one is still running a long handler (an LLM call or IMAP read,
-  // neither bounded by a wall-clock ceiling per rules/agent-limits.md).
-  // Without this, two concurrent sync_tick handlers for the same account
-  // could race src/db/accounts.ts's updateCursor, and concurrent
-  // classify/jev_message/jev_submission claims lose the queue's only
-  // implicit throttle on LLM call concurrency (the 2026-09-28 Jev 429
-  // incident src/db/jobs.ts's own comment cites).
-  let draining = false
-  const poll = (): void => {
-    if (draining) return
-    draining = true
-    void runner
-      .drain()
-      .catch((error) => {
-        log.error('[jobs] drain failed', { error })
-      })
-      .finally(() => {
-        draining = false
-      })
-  }
-  poll()
-  const pollTimer = setInterval(poll, POLL_INTERVAL_MS)
-  pollTimer.unref()
+  // Sends drain on their own lane: a drain runs one job at a time, oldest
+  // first, so a mail behind a backlog of LLM jobs would wait for all of them.
+  const sendRunner = createJobRunner({ db: mailDb, claimedBy, queue })
+  sendRunner.register('send', createSendHandler())
+
+  startDrainLoop(runner, POLL_INTERVAL_MS)
+  startDrainLoop(sendRunner, SEND_POLL_INTERVAL_MS)
 
   const firstRun = setTimeout(() => {
     tick()

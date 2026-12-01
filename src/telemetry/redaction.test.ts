@@ -1,18 +1,17 @@
 import { describe, expect, test } from 'bun:test'
 import { Elysia } from 'elysia'
-import { createSendBodiesRepo } from '../db/send-bodies'
-import { openMailDatabase } from '../db/mail-client'
 import { createSesSendProvider } from '../providers/ses/send'
 import { createShutterflowRoutes } from '../routes/shutterflow'
-import { sendMail } from '../utils/send-mail'
+import { createRouteHarness } from '../test/route-harness'
 import { httpTelemetry } from './http'
 import { _test } from './otel'
 
 const CODE = '482913'
 const ADDRESS = 'guest@example.com'
 
-// The full path a Shutterflow auth code travels: HTTP span -> route -> sendMail -> SES
-// provider span, with the real SES provider over a fake SES client.
+// The full path a Shutterflow auth code travels: HTTP span -> route -> queue ->
+// send job -> SES provider span, with the real SES provider over a fake SES
+// client.
 async function postCode({ sesFails }: { sesFails: boolean }) {
   const client = {
     send: async () => {
@@ -23,24 +22,13 @@ async function postCode({ sesFails }: { sesFails: boolean }) {
       return { MessageId: 'ses-msg-1' }
     },
   }
-  const provider = createSesSendProvider({
-    client: client as never,
-    configurationSetName: 'events',
+  const { outbox, runner } = createRouteHarness({
+    provider: createSesSendProvider({ client: client as never, configurationSetName: 'events' }),
   })
-  const sendBodies = createSendBodiesRepo(openMailDatabase(':memory:'))
   const key = process.env.SHUTTERFLOW_SECRET_KEY ?? ''
-  const app = new Elysia().use(httpTelemetry()).use(
-    createShutterflowRoutes({
-      secretKey: key,
-      send: (input) =>
-        sendMail({
-          ...input,
-          provider,
-          sendLog: { insertSendLog: () => {} },
-          sendBodies,
-        }),
-    }),
-  )
+  const app = new Elysia()
+    .use(httpTelemetry())
+    .use(createShutterflowRoutes({ secretKey: key, outbox }))
 
   const capture = _test.capture()
   const response = await app.handle(
@@ -59,6 +47,7 @@ async function postCode({ sesFails }: { sesFails: boolean }) {
     }),
   )
   await Bun.sleep(5)
+  await runner.drain()
   capture.stop()
   return { response, capture }
 }
@@ -67,8 +56,12 @@ describe('a shutterflow-code send in telemetry', () => {
   test('success: spans and events exist, the code and address appear nowhere', async () => {
     const { response, capture } = await postCode({ sesFails: false })
 
-    expect(response.status).toBe(200)
-    expect(capture.spans.map((s) => s.name).sort()).toEqual(['POST /shutterflow', 'ses.send'])
+    expect(response.status).toBe(202)
+    expect(capture.spans.map((s) => s.name).sort()).toEqual([
+      'POST /shutterflow',
+      'job.send',
+      'ses.send',
+    ])
     const ses = capture.spans.find((s) => s.name === 'ses.send')!
     expect(ses.attributes).toContainEqual({
       key: 'email.template',
@@ -82,9 +75,9 @@ describe('a shutterflow-code send in telemetry', () => {
       key: 'outcome',
       value: { stringValue: 'ok' },
     })
-    // Same trace: the SES span is a child of the request's span.
-    const http = capture.spans.find((s) => s.name === 'POST /shutterflow')!
-    expect(ses.parentSpanId).toBe(http.spanId)
+    // The SES span is a child of the job's span.
+    const job = capture.spans.find((s) => s.name === 'job.send')!
+    expect(ses.parentSpanId).toBe(job.spanId)
 
     const result = capture.logs.find((l) => l.body.stringValue === 'send.result')
     expect(result?.attributes).toContainEqual({
@@ -98,15 +91,15 @@ describe('a shutterflow-code send in telemetry', () => {
     expect(everything).not.toContain('ses-msg-1')
   })
 
-  test('failure: a provider error echoing the mail leaks nothing; 502 is an error span', async () => {
+  test('failure: a provider error echoing the mail leaks nothing; the job span is an error span', async () => {
     const { response, capture } = await postCode({ sesFails: true })
 
-    expect(response.status).toBe(502)
+    expect(response.status).toBe(202)
     const ses = capture.spans.find((s) => s.name === 'ses.send')!
     expect(ses.status).toEqual({ code: 2, message: 'Error' })
     expect(ses.events).toBeUndefined()
-    const http = capture.spans.find((s) => s.name === 'POST /shutterflow')!
-    expect(http.status.code).toBe(2)
+    const job = capture.spans.find((s) => s.name === 'job.send')!
+    expect(job.status.code).toBe(2)
     const result = capture.logs.find((l) => l.body.stringValue === 'send.result')
     expect(result?.attributes).toContainEqual({
       key: 'status',

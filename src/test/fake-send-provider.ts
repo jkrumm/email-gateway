@@ -1,6 +1,6 @@
 import type { SendMessage, SendProvider } from '../providers/send-port'
 
-// An in-memory SendProvider for tests of the send paths (sendMail, the send
+// An in-memory SendProvider for tests of the send path (the send
 // job). Like a real provider it dedupes on the
 // idempotency key: a repeat send with the same key returns the original
 // message id without recording a second send, which is what lets a test

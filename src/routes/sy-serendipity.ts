@@ -1,13 +1,17 @@
 import { Elysia, t } from 'elysia'
 import { withBearerAuth } from '../auth'
 import { env } from '../env'
-import SySerendipityConfirmationMail from '../emails/sy-serendipity/request-confirmation-mail'
-import SySerendipityRequestMail from '../emails/sy-serendipity/request-receiver-mail'
 import { TEMPLATE_IDS } from '../emails/registry'
-import { gateSubmission } from '../spam/gate'
 import { buildRequestSubject } from '../emails/sy-serendipity/request-subject'
-import { sendMail } from '../utils/send-mail'
-import { log } from '../telemetry/log'
+import {
+  enqueueThroughGate,
+  INVALID_IDEMPOTENCY_KEY,
+  readIdempotencyKey,
+  routeOutbox,
+  type RouteOutbox,
+} from '../services/route-send'
+import { gateSubmission } from '../spam/gate'
+import { replyToFor } from '../utils/reply-to'
 
 const sySerendipityRequestBody = t.Object({
   firstName: t.Nullable(t.String({ maxLength: 200 })),
@@ -24,48 +28,54 @@ const sySerendipityRequestBody = t.Object({
 
 export function createSySerendipityRoutes({
   gate = gateSubmission,
-  send = sendMail,
+  outbox = routeOutbox,
 }: {
   gate?: typeof gateSubmission
-  send?: typeof sendMail
+  outbox?: RouteOutbox
 } = {}) {
   return withBearerAuth(new Elysia()).post(
     '/sy-serendipity',
-    async ({ body }) => {
-      const receivedAt = new Date()
+    async ({ body, headers, set }) => {
+      const idempotency = readIdempotencyKey(headers['idempotency-key'])
+      if (!idempotency.ok) {
+        set.status = 422
+        return INVALID_IDEMPOTENCY_KEY
+      }
+
+      // A string, not a Date: the props are stored as JSON on the job.
+      const receivedAt = new Date().toISOString()
       const replyToName = [body.firstName, body.lastName].filter(Boolean).join(' ').trim()
 
-      await gate({
+      await enqueueThroughGate({
+        outbox,
+        gate,
+        route: '/sy-serendipity',
+        key: idempotency.key,
         source: 'sy-serendipity',
         submission: body,
-        deliver: async ({ subjectPrefix }) => {
-          await send({
+        // The requester's receipt is its own job, never queued for a held
+        // submission, and its failure never blocks the receiver mail.
+        mails: (subjectPrefix) => [
+          {
             to: env.SY_SERENDIPITY_RECEIVER_EMAIL,
             from: env.SY_SERENDIPITY_FROM_EMAIL,
-            replyTo: replyToName ? `${replyToName} <${body.email}>` : body.email,
+            replyTo: replyToFor(replyToName, body.email),
             subject: `${subjectPrefix}${buildRequestSubject(body)}`,
-            template: SySerendipityRequestMail({ ...body, receivedAt }),
-            source: TEMPLATE_IDS.sySerendipityRequest,
-          })
-
-          // The requester's receipt, after the receiver copy is out and never
-          // for a held submission (deliver only runs when the gate delivers).
-          // Fail open like fppSender: the sandbox rejects unverified recipients.
-          await send({
+            templateId: TEMPLATE_IDS.sySerendipityRequest,
+            templateProps: { ...body, receivedAt },
+          },
+          {
             to: body.email,
             from: env.SY_SERENDIPITY_FROM_EMAIL,
             subject: 'Your charter request – Serendipity I',
-            template: SySerendipityConfirmationMail({
-              firstName: body.firstName,
-            }),
-            source: TEMPLATE_IDS.sySerendipityConfirmation,
-          }).catch((error) => {
-            log.error('SY Serendipity confirmation failed', { error })
-          })
-        },
+            templateId: TEMPLATE_IDS.sySerendipityConfirmation,
+            templateProps: { firstName: body.firstName },
+          },
+        ],
       })
 
-      return { message: 'SY Serendipity request email sent successfully' }
+      set.status = 202
+      return { message: 'Message received' }
     },
     { body: sySerendipityRequestBody },
   )

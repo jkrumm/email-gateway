@@ -70,7 +70,7 @@ build`, built by the Dockerfile's client stage) or the React Email preview
 Before changing a send route, the SES webhook, IMAP sync, the job queue, a migration or the host gate, Read `docs/invariants.md` (each rule with its reason). The ones every change must hold:
 
 - `POST /jkrumm-contact` is the one unauthenticated send route: never add a recipient the caller controls (open relay).
-- Live callers (fpp-api, FPP v1, fpp-analytics, sy-serendipity) freeze the send routes' paths, body schemas and 2xx-on-suppressed. `/fpp` callers abort at 7 s: classifier deadline (5 s) plus delivery stays under it.
+- Live callers (fpp-api, FPP v1, fpp-analytics, sy-serendipity) freeze the send routes' paths, body schemas and 2xx-on-suppressed (`/fpp-daily-analytics` stays exactly 200). No route calls SES: it queues `send` jobs (`src/services/route-send.ts`). `/fpp` callers abort at 7 s: classifier deadline (5 s) plus the queue write stays under it.
 - `/shutterflow` carries one-time codes: own bearer, `sensitiveSubject: true`, never log a body, a rendered mail or a code.
 - IMAP sync stays read-only (`EXAMINE` + `BODY.PEEK`); each provider ingests only its own mailbox list.
 - Every push to `master` deploys, and two containers share one SQLite file during the overlap: queues go through `src/db/jobs.ts`.

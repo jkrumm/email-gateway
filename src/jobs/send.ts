@@ -9,13 +9,15 @@ import { SEND_CLAIM_STALE_MS, type SendLogRepo } from '../db/send-log'
 import { findTemplateEntry, renderTemplateElement } from '../emails/registry'
 import { storeSendBody } from '../utils/send-body'
 import { emitSendResult } from '../utils/send-result'
+import { isRateLimitError } from './rate-limit'
 import type { JobHandler } from './runner'
 import { log } from '../telemetry/log'
+import { errorName } from '../telemetry/otel-format'
 
-// The `send` job kind (docs/architecture.md §Jobs: "sends become jobs"):
-// template test-send and agent `POST /api/sends` insert the send_log row and
-// enqueue this job with its id; the contact-form routes send inline and
-// enqueue nothing.
+// The `send` job kind (docs/architecture.md §Jobs: "sends become jobs"): the
+// send routes, template test-send and agent `POST /api/sends` insert the
+// send_log row and enqueue this job with its id. The only caller of the
+// provider.
 export interface SendJobPayload {
   // The send_log row id, already inserted by the caller before enqueueing.
   id: string
@@ -28,20 +30,38 @@ export interface SendJobPayload {
   // registry.ts), and re-rendered here.
   templateName: string
   templateProps: unknown
+  // The mail carries a secret: a failure is re-thrown as its name only, so it
+  // reaches neither jobs.last_error, a log line nor a span.
+  sensitiveSubject?: boolean
+  // ISO time after which the mail is worthless (an expired auth code).
+  expiresAt?: string
+  // Read by src/db/jobs.ts: overwrite this payload when the job ends.
+  wipePayloadOnFinish?: boolean
+}
+
+// Keeps what the runner classifies on (the name, and that it was a rate limit),
+// drops everything that could echo the mail.
+function redactedSendError(error: unknown): Error {
+  const name = errorName(error)
+  const safe = new Error(
+    isRateLimitError(error) ? 'send failed (rate limit)' : `send failed: ${name}`,
+  )
+  safe.name = name
+  return safe
 }
 
 export function createSendHandler({
   providerByName = sendProviderByName,
   sendLog = defaultSendLog,
   sendBodies = defaultSendBodies,
+  now = () => new Date(),
 }: {
   providerByName?: (name: string) => SendProvider | null
   sendLog?: Pick<SendLogRepo, 'recordProviderResult' | 'getSendLog' | 'claimSend' | 'releaseSend'>
   sendBodies?: Pick<SendBodiesRepo, 'save'>
+  now?: () => Date
 } = {}): JobHandler {
-  return async (payload) => {
-    const input = payload as SendJobPayload
-
+  async function run(input: SendJobPayload): Promise<void> {
     // Idempotency guard: provider.send runs before recordProviderResult's
     // UPDATE. If that UPDATE throws (e.g. SQLITE_BUSY during the
     // two-container deploy overlap), the runner's at-least-once retry would
@@ -59,6 +79,14 @@ export function createSendHandler({
     // never rerouted to this one.
     if (!existing) {
       throw new Error(`send job ${input.id}: no send_log row`)
+    }
+
+    // The retry ladder reaches 24 h; a code mail after its expiry is noise.
+    // Returning marks the job done.
+    if (input.expiresAt && now() >= new Date(input.expiresAt)) {
+      sendLog.recordProviderResult(input.id, { status: 'failed', lastEvent: 'expired' })
+      log.info(`[jobs] send job ${input.id} expired, dropped`)
+      return
     }
     const provider = providerByName(existing.provider)
     if (!provider) {
@@ -126,8 +154,7 @@ export function createSendHandler({
 
     // A write failure here must never propagate: the email already sent, so
     // the runner's at-least-once retry on a thrown error would call send()
-    // again and duplicate it (mirrors recordSendLog's pattern in
-    // src/utils/send-mail.ts). The idempotencyKey above is what actually
+    // again and duplicate it. The idempotencyKey above is what actually
     // stops that retry from sending twice.
     try {
       sendLog.recordProviderResult(input.id, {
@@ -150,5 +177,15 @@ export function createSendHandler({
       templateId: input.templateName,
       templateProps: input.templateProps,
     })
+  }
+
+  return async (payload) => {
+    const input = payload as SendJobPayload
+    try {
+      await run(input)
+    } catch (error) {
+      if (!input.sensitiveSubject) throw error
+      throw redactedSendError(error)
+    }
   }
 }

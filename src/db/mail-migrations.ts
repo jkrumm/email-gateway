@@ -314,6 +314,23 @@ const MAIL_MIGRATIONS: Migration[] = [
       );
     `,
   },
+  {
+    // The send routes' Idempotency-Key store. The (route, key) primary key is
+    // what makes two concurrent requests with one key enqueue once. send_ids
+    // is the JSON array of send_log ids the first request created (empty for a
+    // suppressed submission). Pruned after 30 days by prune_send_bodies.
+    version: 10,
+    up: `
+      CREATE TABLE idempotency_keys (
+        route TEXT NOT NULL,
+        key TEXT NOT NULL,
+        send_ids TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (route, key)
+      );
+      CREATE INDEX idx_idempotency_keys_created_at ON idempotency_keys (created_at);
+    `,
+  },
 ]
 
 export function runMailMigrations(db: Database, opts?: { targetVersion?: number }): void {

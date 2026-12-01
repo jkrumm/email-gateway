@@ -33,9 +33,8 @@ export interface InsertSendLogInput {
   templateId?: string | null
   recipients: string[]
   provider: string
-  // Set when the row is written after the provider already accepted the
-  // message (the synchronous route sends); the send job records them later
-  // via recordProviderResult instead.
+  // Set only for a row written after the provider already accepted the
+  // message; the send job records them later via recordProviderResult.
   providerMessageId?: string | null
   status?: string | null
   requestedBy: string

@@ -20,8 +20,7 @@ export function redactRendered(
 
 /**
  * Keeps the rendered mail of a dispatched send for review (30 days, pruned by
- * the prune_send_bodies job) — the one helper the inline routes (sendMail)
- * and the send job share, so both store identically. A template that names
+ * the prune_send_bodies job), called by the send job. A template that names
  * secrets (registry `redact`) has them replaced first. Fail-open: a failure
  * to store is logged and swallowed, never a failed send; and it fails
  * closed on secrets — a template with a `redact` whose props are missing or

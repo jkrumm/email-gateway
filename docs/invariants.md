@@ -9,21 +9,29 @@
   receiver is `JKRUMM_CONTACT_RECEIVER_EMAIL` (e.g. `hello@<your-domain>`),
   falling back to `RECEIVER_EMAIL`; `JKRUMM_CONTACT_FROM_EMAIL` is the sender.
 - **`POST /shutterflow` carries one-time auth codes.** Own bearer
-  (`SHUTTERFLOW_SECRET_KEY`, never `SECRET_KEY`), no spam gate, synchronous send,
-  502 on a provider error. The subject leads with the code, so `sendMail` is
-  always called with `sensitiveSubject: true` there (logs say `[redacted]`);
-  never log the body or the rendered mail, and `send_log` records only the
-  recipient and template id.
+  (`SHUTTERFLOW_SECRET_KEY`, never `SECRET_KEY`), no spam gate, queued like every
+  send. The code lives in the job payload only until the job ends
+  (`wipePayloadOnFinish`), and a job unsent after `expiresInMinutes` is dropped,
+  never sent late. The subject leads with the code, so the job is enqueued with
+  `sensitiveSubject: true` (a failure is reduced to its error name before it
+  reaches `jobs.last_error`, a log or a span); never log the body or the rendered
+  mail, and `send_log` records only the recipient and template id.
 - **Live callers, contract frozen.** fpp-api (VPS, `/fpp`, 7 s abort), FPP
   v1 (Vercel, `/fpp`, 7 s), fpp-analytics (VPS, `/fpp-daily-analytics`, 30 s)
   and sy-serendipity (Netlify, 10 s) post to the send routes with the shared
   `SECRET_KEY`. Paths, body schemas and 2xx-on-suppressed stay. A non-2xx or a
-  timeout is a user-visible failure on those sites.
+  timeout is a user-visible failure on those sites. fpp-analytics fails on any
+  status but exactly 200, so `/fpp-daily-analytics` answers 200 while the other
+  send routes answer 202.
 - **The classifier deadline plus delivery fits the shortest caller timeout.**
-  `src/spam/gate.ts` waits 5 s, then delivers: both mails are sent inside the
-  request (about 0.4 s). At 8 s, fpp-api answered 502 for a delivered mail and
-  a retry would have sent it twice. Keep at least 2 s between the deadline and
-  the 7 s abort, and keep new work off the `/fpp` request path.
+  `src/spam/gate.ts` waits 5 s, then delivers, which means one SQLite
+  transaction that queues the mails: no send route calls SES in the request. At
+  8 s, fpp-api answered 502 for a delivered mail and a retry would have sent it
+  twice. Keep at least 2 s between the deadline and the 7 s abort, and keep new
+  work off the `/fpp` request path.
+- **Idempotency keys are per route and never read on `/jkrumm-contact`**: a
+  shared or anonymous key space would let a stranger suppress someone else's
+  mail.
 - **VPS callers use `http://email-gateway:3010`** on the container network,
   bypassing Traefik (and its health check, so a send during a rollout can fail).
   The public router admits exact paths only: `/health`, `/webhooks/ses`,
@@ -77,10 +85,10 @@
 - **Migrations are append-only**; `accounts.provider` has a CHECK constraint, so a
   new provider is a migration (it still allows `resend`; migration 5 deleted the
   Resend account's rows in Wave 15). Wave 18 added 7 (`send_log` bounce columns +
-  `send_events`), 8 (`send_bodies`) and 9 (`ses_account`).
+  `send_events`), 8 (`send_bodies`) and 9 (`ses_account`). Version 10 is `idempotency_keys`.
 - **Stored mail is redacted, 30-day, never logged** (Wave 18). `send_bodies`
   holds a dispatched send's html + text, written only through
-  `src/utils/send-body.ts`'s `storeSendBody` (both `sendMail` and the `send`
+  `src/utils/send-body.ts`'s `storeSendBody` (called by the `send`
   job), fail-open, after the template registry's `redact(props)` secrets
   (`shutterflow-code`'s auth code) became `[redacted]`; a template that names
   secrets is not stored without its props (or when `redact` yields no non-empty

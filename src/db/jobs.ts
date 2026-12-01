@@ -176,6 +176,17 @@ export interface JobRecord {
   finishedAt: string | null
 }
 
+// What a finished job's payload_json becomes once it must not be kept.
+export const WIPED_PAYLOAD = '{"wiped":true}'
+
+// A payload carrying `wipePayloadOnFinish` (a one-time code) is overwritten
+// when its job ends, done or failed. Branch order matters: json_extract throws
+// on a corrupt payload, which must still be failable.
+const FINISHED_PAYLOAD_SQL = `CASE
+  WHEN NOT json_valid(payload_json) THEN payload_json
+  WHEN json_extract(payload_json, '$.wipePayloadOnFinish') THEN '${WIPED_PAYLOAD}'
+  ELSE payload_json END`
+
 const JOBS_SCHEMA = `
   CREATE TABLE IF NOT EXISTS jobs (
     id TEXT PRIMARY KEY,
@@ -280,6 +291,9 @@ export interface JobQueue {
   // out from under this same process's own in-flight handler.
   reapOwnStaleClaims(): number
   counts(): JobCounts
+  // Overwrites the payload of every finished (done or failed) job of one kind
+  // that ended before `finishedBefore`. Returns how many.
+  wipeFinishedPayloads(input: { kind: string; finishedBefore: string }): number
   // Point lookup by id, for GET /api/jobs/:id — null when the id is unknown.
   getJob(id: string): JobRecord | null
 }
@@ -439,7 +453,8 @@ export function createJobQueue({ db, claimedBy }: { db: Database; claimedBy: str
          claimed_at = NULL,
          claimed_by = NULL,
          last_error = NULL,
-         finished_at = ?
+         finished_at = ?,
+         payload_json = ${FINISHED_PAYLOAD_SQL}
        WHERE id = ? AND claimed_at = ?`,
       [now.toISOString(), id, claimToken],
     )
@@ -510,7 +525,8 @@ export function createJobQueue({ db, claimedBy }: { db: Database; claimedBy: str
           `UPDATE jobs SET
              status = ?, attempts = ?, rate_limits = ?,
              next_attempt_at = ?, claimed_at = NULL, claimed_by = NULL,
-             last_error = ?, finished_at = ?
+             last_error = ?, finished_at = ?,
+             payload_json = CASE WHEN ? = 'failed' THEN ${FINISHED_PAYLOAD_SQL} ELSE payload_json END
            WHERE id = ? AND claimed_at = ?`,
           [
             status,
@@ -519,6 +535,7 @@ export function createJobQueue({ db, claimedBy }: { db: Database; claimedBy: str
             nextAttemptAt,
             error,
             status === 'failed' ? now.toISOString() : null,
+            status,
             id,
             claimToken,
           ],
@@ -584,6 +601,20 @@ export function createJobQueue({ db, claimedBy }: { db: Database; claimedBy: str
       .get()!
   }
 
+  function wipeFinishedPayloads({
+    kind,
+    finishedBefore,
+  }: {
+    kind: string
+    finishedBefore: string
+  }): number {
+    return db.run(
+      `UPDATE jobs SET payload_json = ?
+       WHERE kind = ? AND status != 'pending' AND finished_at < ? AND payload_json != ?`,
+      [WIPED_PAYLOAD, kind, finishedBefore, WIPED_PAYLOAD],
+    ).changes
+  }
+
   function getJob(id: string): JobRecord | null {
     const row = db
       .query<
@@ -628,6 +659,7 @@ export function createJobQueue({ db, claimedBy }: { db: Database; claimedBy: str
     fail,
     reapOwnStaleClaims,
     counts,
+    wipeFinishedPayloads,
     getJob,
   }
 }

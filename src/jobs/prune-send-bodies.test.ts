@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { createJobQueue } from '../db/jobs'
+import { createIdempotencyRepo } from '../db/idempotency'
+import { createJobQueue, WIPED_PAYLOAD } from '../db/jobs'
 import { openMailDatabase } from '../db/mail-client'
 import { createSendLogRepo } from '../db/send-log'
 import { createSendBodiesRepo, SEND_BODY_RETENTION_MS } from '../db/send-bodies'
@@ -72,6 +73,31 @@ describe('createPruneSendBodiesHandler', () => {
     })({})
 
     expect(sendLog.listSendEvents('row').map((e) => e.eventType)).toEqual(['Delivery'])
+  })
+
+  test('deletes idempotency keys and send job payloads older than 30 days', async () => {
+    const db = openMailDatabase(':memory:')
+    const idempotency = createIdempotencyRepo(db)
+    const jobs = createJobQueue({ db, claimedBy: 'test:1' })
+    const now = new Date()
+    const old = new Date(now.getTime() - SEND_BODY_RETENTION_MS - 60_000)
+    idempotency.claim('/fpp', 'old')
+    db.run('UPDATE idempotency_keys SET created_at = ?', [old.toISOString()])
+    idempotency.claim('/fpp', 'new')
+    jobs.enqueue({ kind: 'send', payload: { message: 'hi' } })
+    jobs.complete({ ...jobs.claimNext()!, now: old })
+
+    await createPruneSendBodiesHandler({
+      sendBodies: createSendBodiesRepo(db),
+      sendLog: createSendLogRepo(db),
+      idempotency,
+      jobs,
+      now: () => now,
+    })({})
+
+    expect(idempotency.find('/fpp', 'old')).toBeNull()
+    expect(idempotency.find('/fpp', 'new')).toEqual([])
+    expect(db.query('SELECT payload_json FROM jobs').get()).toEqual({ payload_json: WIPED_PAYLOAD })
   })
 
   test('running twice is harmless', async () => {

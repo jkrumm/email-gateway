@@ -1,8 +1,11 @@
 import { describe, expect, test } from 'bun:test'
+import { createJobQueue } from '../db/jobs'
 import { openMailDatabase } from '../db/mail-client'
 import { createSendBodiesRepo } from '../db/send-bodies'
 import { createSendLogRepo, SEND_CLAIM_STALE_MS } from '../db/send-log'
 import { createFakeSendProvider } from '../test/fake-send-provider'
+import { createJobRunner, startDrainLoop } from './runner'
+import type { SendProvider } from '../providers/send-port'
 import { createSendHandler, type SendJobPayload } from './send'
 
 function setup({ provider = 'fake' }: { provider?: string } = {}) {
@@ -304,5 +307,123 @@ describe('createSendHandler', () => {
     await handler({ ...payload, id: 'send-1' })
 
     expect(fake.sent[0]?.idempotencyKey).toBe('send-1')
+  })
+})
+
+describe('send jobs on the runner', () => {
+  const T0 = new Date()
+  const later = (ms: number) => new Date(T0.getTime() + ms)
+
+  function queued(extra: Partial<SendJobPayload> = {}) {
+    const db = openMailDatabase(':memory:')
+    const sendLog = createSendLogRepo(db)
+    sendLog.insertSendLog({
+      id: 'send-1',
+      recipients: ['guest@example.com'],
+      provider: 'fake',
+      requestedBy: 'route',
+    })
+    const queue = createJobQueue({ db, claimedBy: 'a:1' })
+    queue.enqueue({ kind: 'send', payload: { ...payload, ...extra }, now: T0 })
+    const runnerFor = (provider: SendProvider, claimedBy = 'a:1') => {
+      const runner = createJobRunner({ db, claimedBy, log: () => {} })
+      runner.register(
+        'send',
+        createSendHandler({
+          providerByName: () => provider,
+          sendLog,
+          sendBodies: createSendBodiesRepo(db),
+        }),
+      )
+      return runner
+    }
+    const status = () => db.query<{ status: string }, []>('SELECT status FROM jobs').get()!.status
+    return { db, queue, sendLog, runnerFor, status }
+  }
+
+  test('a failing provider is retried by the ladder and sends once when it recovers', async () => {
+    const fake = createFakeSendProvider({ id: 'fake' })
+    let down = true
+    const { runnerFor, status } = queued()
+    const runner = runnerFor({
+      id: 'fake',
+      send: async (message) => {
+        if (down) throw new Error('ses down')
+        return fake.send(message)
+      },
+    })
+
+    await runner.runOnce(later(0))
+    expect(status()).toBe('pending')
+    // Inside the first backoff nothing is due.
+    expect(await runner.runOnce(later(30_000))).toBe(false)
+
+    down = false
+    await runner.runOnce(later(5 * 60_000))
+    await runner.drain(later(60 * 60_000))
+
+    expect(status()).toBe('done')
+    expect(fake.sent).toHaveLength(1)
+  })
+
+  test('two runners over one table send once', async () => {
+    const fake = createFakeSendProvider({ id: 'fake' })
+    const { runnerFor, status } = queued()
+
+    await Promise.all([runnerFor(fake, 'a:1').drain(), runnerFor(fake, 'b:1').drain()])
+
+    expect(fake.sent).toHaveLength(1)
+    expect(status()).toBe('done')
+  })
+
+  test('an expired job sends nothing and is done', async () => {
+    const fake = createFakeSendProvider({ id: 'fake' })
+    const { runnerFor, status, sendLog } = queued({
+      expiresAt: new Date(T0.getTime() - 1).toISOString(),
+    })
+
+    await runnerFor(fake).drain()
+
+    expect(fake.sent).toHaveLength(0)
+    expect(status()).toBe('done')
+    expect(sendLog.getSendLog('send-1')).toMatchObject({ status: 'failed', lastEvent: 'expired' })
+  })
+
+  test('a sensitive rate limit still parks without spending an attempt', async () => {
+    const { db, runnerFor } = queued({ sensitiveSubject: true })
+    const throttled = Object.assign(new Error('slow down 482913'), {
+      name: 'TooManyRequestsException',
+    })
+
+    await runnerFor({
+      id: 'fake',
+      send: async () => {
+        throw throttled
+      },
+    }).runOnce()
+
+    expect(db.query('SELECT attempts, rate_limits, last_error FROM jobs').get()).toEqual({
+      attempts: 0,
+      rate_limits: 1,
+      last_error: 'send failed (rate limit)',
+    })
+  })
+
+  test('the send lane drains while another lane is stuck in a long job', async () => {
+    const fake = createFakeSendProvider({ id: 'fake' })
+    const { db, queue, runnerFor } = queued()
+    queue.enqueue({ kind: 'classify', payload: {}, now: new Date(T0.getTime() - 1000) })
+    const slow = createJobRunner({ db, claimedBy: 'a:1', log: () => {} })
+    let release = () => {}
+    slow.register('classify', () => new Promise<void>((resolve) => (release = resolve)))
+
+    const stopSlow = startDrainLoop(slow, 5)
+    const stopSend = startDrainLoop(runnerFor(fake), 5)
+    await Bun.sleep(50)
+    stopSlow()
+    stopSend()
+    release()
+
+    expect(fake.sent).toHaveLength(1)
   })
 })

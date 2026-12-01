@@ -145,10 +145,10 @@ status ∈ pending | done | failed        claimed_by = "<hostname>:<pid>"
   `src/sync/index.ts`, `src/enrich/worker.ts`, `src/jev/worker.ts` all move
   onto it. A sync tick is a job with a lease, so two containers cannot sync at
   once.
-- Sends become jobs: the route validates, records `send_log` + a `send` job,
-  and returns. The contact-form routes keep their synchronous behaviour
-  (caller deadline 7 s at FPP web) by running the first attempt inline and
-  falling back to the queue only on provider failure.
+- Sends are jobs: every send route validates, records `send_log` + a `send`
+  job and answers without calling SES (`src/services/route-send.ts`). A stored
+  job that is retried beats a synchronous provider call the visitor cannot
+  retry. Sends drain on their own lane so they never wait behind LLM jobs.
 - No wall-clock ceilings anywhere; the only liveness rule is the idle
   watchdog on LLM calls (`rules/agent-limits.md`). Research-gateway's
   `idle-watchdog.ts` is the pattern.
@@ -208,8 +208,9 @@ later wave doesn't rediscover them by surprise.
   windowed changedSince strategy (e.g. paging by UID range with `changedSince`
   applied per window), not a client-side slice.
 - **A `send` job that exhausts its nine attempts never writes back to
-  `send_log` (Wave 7).** `src/jobs/send.ts`'s handler only calls
-  `sendLog.recordProviderResult()` on success; a job the runner eventually
+  `send_log` (Wave 7).** `src/jobs/send.ts`'s handler calls
+  `sendLog.recordProviderResult()` only on success and for an expired job
+  (`failed`/`expired`); a job the runner eventually
   marks terminally `failed` leaves the row's `status` at whatever it was
   (`null` for a fresh row) forever — and no SES event can ever
   update it, since a send that never reached SES has no `provider_message_id`

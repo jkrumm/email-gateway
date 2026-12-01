@@ -246,3 +246,41 @@ describe('mail migrations 7-9 (Wave 18)', () => {
     expect(insert).toThrow()
   })
 })
+
+describe('mail migration 10 (idempotency keys)', () => {
+  const insert = (db: Database, route: string) =>
+    db.run(
+      `INSERT INTO idempotency_keys (route, key, send_ids, created_at)
+       VALUES (?, 'k', '[]', '2026-12-01T00:00:00.000Z')`,
+      [route],
+    )
+
+  function expectUniquePerRoute(db: Database) {
+    insert(db, '/fpp')
+    insert(db, '/shutterflow')
+    expect(() => insert(db, '/fpp')).toThrow()
+  }
+
+  test('applies on a fresh store', () => {
+    const db = new Database(':memory:')
+    runMailMigrations(db)
+
+    expectUniquePerRoute(db)
+  })
+
+  test('applies on a copy of an existing store and keeps its rows', () => {
+    const existing = new Database(':memory:')
+    runMailMigrations(existing, { targetVersion: 9 })
+    existing.run(
+      `INSERT INTO send_log (id, recipients, provider, requested_by, created_at, updated_at)
+       VALUES ('old', '[]', 'ses', 'route', 'now', 'now')`,
+    )
+    const copy = Database.deserialize(existing.serialize())
+
+    runMailMigrations(copy)
+
+    expect(copy.query('SELECT id FROM send_log').all()).toEqual([{ id: 'old' }])
+    expect(copy.query('PRAGMA user_version').get()).toEqual({ user_version: 10 })
+    expectUniquePerRoute(copy)
+  })
+})
