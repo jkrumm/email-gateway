@@ -5,8 +5,10 @@ import { createIdleWatchdog, type IdleTimers } from './idle-watchdog'
 // depends on how loaded the host is.
 function manualTimers() {
   const pending = new Map<ReturnType<IdleTimers['set']>, () => void>()
+  const windows: number[] = []
   const timers: IdleTimers = {
-    set: (fire) => {
+    set: (fire, ms) => {
+      windows.push(ms)
       const handle = { unref: () => {} }
       pending.set(handle, fire)
       return handle
@@ -15,7 +17,7 @@ function manualTimers() {
       pending.delete(handle)
     },
   }
-  return { timers, pending }
+  return { timers, pending, windows }
 }
 
 function onAbort(signal: AbortSignal): Promise<unknown> {
@@ -58,7 +60,7 @@ describe('createIdleWatchdog', () => {
   })
 
   test('arm() resets the clock, so steady progress never trips it', () => {
-    const { timers, pending } = manualTimers()
+    const { timers, pending, windows } = manualTimers()
     const watchdog = createIdleWatchdog(20, timers)
     let aborted = false
     watchdog.signal.addEventListener('abort', () => {
@@ -71,6 +73,8 @@ describe('createIdleWatchdog', () => {
       expect(pending.size).toBe(1)
     }
 
+    // Every window is the full idle span, not a shorter one.
+    expect(windows).toEqual([20, 20, 20, 20, 20, 20])
     expect(aborted).toBe(false)
     for (const fire of pending.values()) fire()
     expect(aborted).toBe(true)
