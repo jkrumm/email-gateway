@@ -1,10 +1,25 @@
+# JUnit only when the factory asks for it: `factory slot run` sets FACTORY_JUNIT_DIR for the command it runs.
+# Read by bun-test, which runs inside the slot that sets it (make expands variables before the slot starts).
+JUNIT = $(if $(FACTORY_JUNIT_DIR),--reporter=junit --reporter-outfile=$(FACTORY_JUNIT_DIR)/test.xml)
+
+# The test step runs in a factory test slot where there is one; in CI and a bare local run it runs directly.
+slot = $(if $(FACTORY_STEP_CORES),,$(if $(shell command -v factory 2>/dev/null),factory slot run --name "email-gateway $(1)" --,))
+
 .PHONY: dev
 dev: ## Run the dev server (secrets-run + bun --watch — see .env.tpl)
 	@bun run dev
 
 .PHONY: check
 check: ## frozen install + oxfmt --check + oxlint --type-aware (+ check-theme) + typecheck (server + client) + test
-	@bun install --frozen-lockfile && bun run format:check && bun run lint && bun run typecheck && bun test
+	@bun install --frozen-lockfile && bun run format:check && bun run lint && bun run typecheck && $(MAKE) --no-print-directory test
+
+.PHONY: test
+test: ## bun test in the factory test slot where there is one (JUnit into $FACTORY_JUNIT_DIR when the factory sets it)
+	@$(call slot,test) $(MAKE) --no-print-directory bun-test
+
+.PHONY: bun-test
+bun-test:
+	@bun test $(JUNIT)
 
 .PHONY: build
 build: ## Build the client SPA into client/dist

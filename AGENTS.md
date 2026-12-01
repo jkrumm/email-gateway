@@ -61,7 +61,7 @@ workspace. `lint` runs both basalt guard lanes over the client:
 `check-theme`; oxfmt is the formatter.
 
 `make check` is exactly `bun run format:check && bun run lint && bun run
-typecheck && bun test`. It does **not** cover the client bundle (`bun run
+typecheck && make test` (`make test` is `bun test`; JUnit goes to `$FACTORY_JUNIT_DIR` when the factory sets it). It does **not** cover the client bundle (`bun run
 build`, built by the Dockerfile's client stage) or the React Email preview
 (`bun run email`); neither runs in CI, since deploys have no test gate (§Deploy).
 
