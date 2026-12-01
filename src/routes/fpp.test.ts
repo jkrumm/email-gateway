@@ -225,11 +225,11 @@ describe('POST /fpp', () => {
 })
 
 describe('POST /fpp-daily-analytics', () => {
-  test('queues one mail, sends nothing in the request, answers 200 for its caller', async () => {
+  test('queues one mail, sends nothing in the request, answers 202 for its caller', async () => {
     const { postAnalytics, fake, jobRows, payloads, sendRows } = setup()
     const response = await postAnalytics()
 
-    expect(response.status).toBe(200)
+    expect(response.status).toBe(202)
     expect(await response.json()).toEqual({ message: 'Daily analytic emails queued' })
     expect(fake.sent).toHaveLength(0)
     expect(jobRows()).toHaveLength(1)

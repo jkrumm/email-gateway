@@ -101,7 +101,7 @@ export function createFppRoutes({
           log.info('Daily analytic emails queued', body)
         }
 
-        // 200, not 202: fpp-analytics treats any status but 200 as a failure.
+        set.status = 202
         return { message: 'Daily analytic emails queued' }
       },
       { body: fppDailyAnalyticsBody },

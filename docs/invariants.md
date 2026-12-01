@@ -20,9 +20,9 @@
   v1 (Vercel, `/fpp`, 7 s), fpp-analytics (VPS, `/fpp-daily-analytics`, 30 s)
   and sy-serendipity (Netlify, 10 s) post to the send routes with the shared
   `SECRET_KEY`. Paths, body schemas and 2xx-on-suppressed stay. A non-2xx or a
-  timeout is a user-visible failure on those sites. fpp-analytics fails on any
-  status but exactly 200, so `/fpp-daily-analytics` answers 200 while the other
-  send routes answer 202.
+  timeout is a user-visible failure on those sites. Every send route answers
+  202: fpp-analytics accepts any 2xx since its v1 change (free-planning-poker
+  Issue 4085).
 - **The classifier deadline plus delivery fits the shortest caller timeout.**
   `src/spam/gate.ts` waits 5 s, then delivers, which means one SQLite
   transaction that queues the mails: no send route calls SES in the request. At
