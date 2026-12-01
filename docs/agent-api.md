@@ -5,8 +5,9 @@ mail. Two doors onto the **same service layer** (`src/services/agent-api.ts`):
 a bearer JSON REST API at `/api/*` and an MCP endpoint at `/mcp`.
 
 Both are **bearer-only** — `Authorization: Bearer $API_KEY` (min 16 chars,
-`API_KEY` in the environment). Unset `API_KEY` 404s `/mcp`. `/api` 404s only
-when neither `API_KEY` nor an admin session secret is configured; with
+`API_KEY` in the environment; the topic reads also take `ARGO_READ_KEY`, see
+Topics). Unset `API_KEY` 404s `/mcp`. `/api` 404s only
+when neither `API_KEY`, `ARGO_READ_KEY` nor an admin session secret is configured; with
 `API_KEY` unset but `ADMIN_PASSWORD` set, bearer calls to `/api` get `401`
 and the `/app` session cookie still works. A wrong or missing token is `401`.
 The `/app` session cookie never opens `/api` to an agent, and never opens
@@ -78,6 +79,31 @@ curl -H "Authorization: Bearer $API_KEY" \
 # Messages the classifier flagged as needing action, newest first.
 curl -H "Authorization: Bearer $API_KEY" \
   "https://mail.<domain>/api/needs-action?limit=25"
+```
+
+### Topics
+
+A topic is one matter across subjects and senders, ranked 0–4 (0 is noise and
+hidden by default). These two reads also accept Argo's read-only key
+(`ARGO_READ_KEY`), which opens nothing else. Contract: README §Topics.
+
+```bash
+# Open topics first, then by importance and recency.
+curl -H "Authorization: Bearer $API_KEY" \
+  "https://mail.<domain>/api/topics?needs_me=1&state=open&limit=25"
+
+# One topic with its messages, oldest first, each with its summary.
+curl -H "Authorization: Bearer $API_KEY" \
+  "https://mail.<domain>/api/topics/<id>"
+
+# Corrections (API_KEY or the /app session only).
+curl -X POST -H "Authorization: Bearer $API_KEY" -H "Content-Type: application/json" \
+  -d '{"topicIds":["<other-id>"]}' "https://mail.<domain>/api/topics/<id>/merge"
+curl -X POST -H "Authorization: Bearer $API_KEY" -H "Content-Type: application/json" \
+  -d '{"messageKeys":["<key>"],"title":"Card"}' "https://mail.<domain>/api/topics/<id>/split"
+
+# The OpenAPI document of /api.
+curl -H "Authorization: Bearer $API_KEY" "https://mail.<domain>/api/openapi/json"
 ```
 
 ### Acting on mail

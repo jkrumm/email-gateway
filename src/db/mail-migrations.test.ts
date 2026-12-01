@@ -280,7 +280,7 @@ describe('mail migration 10 (idempotency keys)', () => {
     runMailMigrations(copy)
 
     expect(copy.query('SELECT id FROM send_log').all()).toEqual([{ id: 'old' }])
-    expect(copy.query('PRAGMA user_version').get()).toEqual({ user_version: 10 })
+    expect(copy.query('PRAGMA user_version').get()).toEqual({ user_version: 11 })
     expectUniquePerRoute(copy)
   })
 })

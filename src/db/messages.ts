@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite'
+import { linkThread, type ThreadingHeaders } from './threading'
 
 export type MessageDirection = 'inbound' | 'outbound'
 
@@ -337,7 +338,7 @@ export function createMessagesRepo(db: Database) {
            date = CASE WHEN ? IS NULL THEN messages.date ELSE ? END,
            size = excluded.size,
            has_attachments = excluded.has_attachments,
-           thread_key = excluded.thread_key,
+           thread_key = COALESCE(excluded.thread_key, messages.thread_key),
            flags = excluded.flags,
            updated_at = excluded.updated_at`,
         [
@@ -368,6 +369,12 @@ export function createMessagesRepo(db: Database) {
 
   function upsertMessage(envelope: MessageEnvelope, now: string = new Date().toISOString()): void {
     upsertMessageTx(envelope, now)
+  }
+
+  // Derives this message's thread from its headers (src/db/threading.ts); a
+  // no-op for a message the provider already threaded.
+  function linkHeaders(key: string, headers: ThreadingHeaders): void {
+    linkThread(db, key, headers)
   }
 
   function upsertLocation(key: string, location: MessageLocation): void {
@@ -706,6 +713,7 @@ export function createMessagesRepo(db: Database) {
 
   return {
     upsertMessage,
+    linkThread: linkHeaders,
     upsertLocation,
     removeLocation,
     getMessage,

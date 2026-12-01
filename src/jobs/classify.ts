@@ -23,13 +23,15 @@ export function createClassifyHandler({
   isLlmConfigured = () => getLlmConfig() !== null,
   isJevConfigured = () => getJevConfig() !== null,
   enqueueJevMessage = () => {},
+  enqueueAssignTopic = () => {},
 }: {
-  messages?: Pick<MessagesRepo, 'getMessage' | 'saveBody' | 'saveEnrichment'>
+  messages?: Pick<MessagesRepo, 'getMessage' | 'saveBody' | 'saveEnrichment' | 'linkThread'>
   providerFor?: (accountId: string) => MailProvider | null
   enrichEmail?: typeof defaultEnrichEmail
   isLlmConfigured?: () => boolean
   isJevConfigured?: () => boolean
   enqueueJevMessage?: (key: string) => void
+  enqueueAssignTopic?: (key: string) => void
 } = {}): JobHandler {
   return async (payload) => {
     const { key } = payload as ClassifyJobPayload
@@ -61,6 +63,9 @@ export function createClassifyHandler({
 
     const full = await provider.read(location.providerRef as MessageRef)
     messages.saveBody(key, { html: full.html, text: full.text })
+    // The full source carries the threading headers; a no-op for a message the
+    // provider already threaded.
+    if (!message.threadKey) messages.linkThread(key, full)
 
     const forEnrichment: EmailForEnrichment = {
       direction: message.direction,
@@ -92,6 +97,16 @@ export function createClassifyHandler({
       model: outcome.result.model,
       error: null,
     })
+
+    // Topic assignment runs as its own job, so a failed model call there never
+    // repeats the IMAP read and the enrichment above.
+    if (message.direction === 'inbound') {
+      try {
+        enqueueAssignTopic(key)
+      } catch (error) {
+        log.error(`[classify] failed to enqueue assign_topic for ${key}`, { error })
+      }
+    }
 
     // Jev only judges inbound emails already enriched: src/db/emails.ts sets
     // jev_status='pending' only for inbound rows at insert time — replicate

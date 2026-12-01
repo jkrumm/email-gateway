@@ -8,6 +8,7 @@ import { createSendBodiesRepo } from './send-bodies'
 import { createSesAccountRepo } from './ses-account'
 import { createIdempotencyRepo } from './idempotency'
 import { createThreadSummariesRepo } from './thread-summaries'
+import { createTopicsRepo } from './topics'
 
 // Singletons bound to the lazily-opened mail.sqlite database, for production
 // call sites (jobs, sync, gate, send routes). Tests build their own repos via
@@ -22,6 +23,7 @@ export const sendBodiesRepo = createSendBodiesRepo(mailDb)
 export const sesAccountRepo = createSesAccountRepo(mailDb)
 export const idempotencyRepo = createIdempotencyRepo(mailDb)
 export const threadSummariesRepo = createThreadSummariesRepo(mailDb)
+export const topicsRepo = createTopicsRepo(mailDb)
 
 export { mailDb, openMailDatabase } from './mail-client'
 export * from './accounts'
@@ -33,3 +35,4 @@ export * from './send-bodies'
 export * from './ses-account'
 export * from './idempotency'
 export * from './thread-summaries'
+export * from './topics'

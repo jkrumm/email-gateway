@@ -169,6 +169,13 @@
   (`adapter.ts`'s `createIdleClient`, no `disableAutoIdle`) with
   reconnect/backoff, kept entirely separate from the pool.
   `ProviderId` is `proton | gmail`.
+- Topics (Wave 21): `src/db/threading.ts` (headers → `thread_key` for
+  providers without a thread id), `src/db/topics.ts` (the repo: candidates,
+  assign, aggregates, list, merge, split), `src/enrich/importance.ts` (the one
+  rank rule) and `sender-organisation.ts`, `src/llm/assign-topic.ts` (the one
+  model call), `src/jobs/topics.ts` (`assign_topic`, `topic_summary`,
+  `topic_backfill`), `src/api/topics.ts` (routes; auth stays in
+  `api/plugin.ts`), `src/test/mail-fixture.ts`.
 - `src/db/` (the old `email-gateway.sqlite` store, kept only for
   `scripts/import-legacy.ts`) `client.ts` (`openDatabase`: pragmas, migrations),
   `migrations.ts`, `submissions.ts` + `jev-queue.ts` (the queue module

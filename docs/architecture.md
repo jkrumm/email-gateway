@@ -108,6 +108,8 @@ keyed by the stable message key. What each table is allowed to hold:
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------ | -------------------------- |
 | `messages`          | key, account, direction, envelope (from, to, cc, subject, date, size, has_attachments), thread key, flags snapshot       | yes                        |
 | `message_locations` | key → provider ref (mailbox, uidvalidity, uid / gmail id), last seen at                                                  | yes                        |
+| `topics`            | one matter across threads: title, summary, rank, first/last date; messages point at it                                   | no (derived, costs tokens) |
+| `message_refs`      | ids named by Message-ID / In-Reply-To / References, for providers without a thread id                                    | yes                        |
 | `classifications`   | key → category, priority, action_required, summary, suggested_action, language, facts, model, plus the Jev columns       | no (derived, costs tokens) |
 | `body_cache`        | key → html, text, fetched_at; bounded by row count and age, evicted LRU; the reading view's cache, never the truth       | yes                        |
 | `send_log`          | one row per outbound send: template id, recipients, provider, provider message id, status/last event, requested by       | no                         |
@@ -169,15 +171,15 @@ later wave doesn't rediscover them by surprise.
 
 - **Message identity doesn't survive a mailbox move.** §Provider port's
   "Identity across mailboxes" design keys a message by its RFC Message-ID,
-  scoped per account. `src/sync/ingest.ts`'s envelope-only sync can't do that
-  yet — envelope `list()` calls carry no Message-ID (only a full body
-  `read()` does) — so its message key is scoped per **mailbox**
+  scoped per account. `src/sync/ingest.ts` doesn't do that yet — envelope
+  `list()` reports the Message-ID, which only threads mail
+  (`src/db/threading.ts`) — so its message key is scoped per **mailbox**
   (`sha256(account:provider:mailbox:uidValidity:uid)`). A `POST
   /messages/:key/move` (`src/api/plugin.ts`) updates the location row
   correctly, but the _next_ sync tick still ingests the moved message under
   its new mailbox+uid as a brand-new key — a second `messages` row (and a
   second `classifications` row) for one physical email. Real fix: re-key by
-  the Message-ID once it's known, at classify/read time.
+  the Message-ID.
 - **Backfill never resumes once "done."** `src/sync/ingest.ts` runs a
   one-page head pass every tick (always the newest page) plus a bounded
   backfill pass that walks backward once and then stops permanently. If a

@@ -331,6 +331,44 @@ const MAIL_MIGRATIONS: Migration[] = [
       CREATE INDEX idx_idempotency_keys_created_at ON idempotency_keys (created_at);
     `,
   },
+  {
+    // Wave 21: threads for providers without a thread id (message_refs holds
+    // every id a message names, src/db/threading.ts), and topics above threads
+    // (src/db/topics.ts). `organisation` is the sender organisation the topic
+    // candidates are picked by.
+    version: 11,
+    up: `
+      CREATE TABLE topics (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        organisation TEXT,
+        category TEXT,
+        importance INTEGER NOT NULL DEFAULT 1,
+        needs_me INTEGER NOT NULL DEFAULT 0,
+        first_at TEXT NOT NULL,
+        last_at TEXT NOT NULL,
+        message_count INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX idx_topics_rank ON topics (importance, last_at);
+
+      ALTER TABLE messages ADD COLUMN message_id TEXT;
+      ALTER TABLE messages ADD COLUMN organisation TEXT;
+      ALTER TABLE messages ADD COLUMN topic_id TEXT REFERENCES topics(id) ON DELETE SET NULL;
+      CREATE INDEX idx_messages_topic_id ON messages (topic_id);
+      CREATE INDEX idx_messages_organisation ON messages (organisation);
+
+      CREATE TABLE message_refs (
+        account TEXT NOT NULL,
+        ref TEXT NOT NULL,
+        key TEXT NOT NULL REFERENCES messages(key) ON DELETE CASCADE,
+        PRIMARY KEY (account, ref, key)
+      );
+      CREATE INDEX idx_message_refs_key ON message_refs (key);
+    `,
+  },
 ]
 
 export function runMailMigrations(db: Database, opts?: { targetVersion?: number }): void {

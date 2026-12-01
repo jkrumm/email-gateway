@@ -101,12 +101,16 @@ export const envSchema = z
     // Directory for the SQLite database file. Defaults to ./data so local dev
     // doesn't need any setup; ops sets it to a mounted volume path in prod.
     DATA_DIR: z.string().default('./data'),
-    // Bearer key for /api/*. Unset -> every /api route 404s.
+    // Bearer key for /api/*. Unset -> bearer calls to /api are refused (404
+    // when ARGO_READ_KEY and ADMIN_PASSWORD are unset too).
     API_KEY: z.string().min(16).optional(),
     // Read-only bearer key for GET /sy-serendipity/requests (the SY Serendipity
     // admin panel). Opens nothing else: not /api, not the send routes. Unset ->
     // the route 404s.
     SY_SERENDIPITY_READ_KEY: z.string().min(32).optional(),
+    // Argo's read-only bearer for GET /api/topics and GET /api/topics/:id.
+    // Opens nothing else; unset -> only API_KEY and the session read them.
+    ARGO_READ_KEY: z.string().min(32).optional(),
     // POST /shutterflow: Shutterflow's auth-code mails. Its own bearer, never
     // SECRET_KEY; unset -> the route 404s. FROM falls back to the default sender.
     SHUTTERFLOW_SECRET_KEY: z.string().min(32).optional(),

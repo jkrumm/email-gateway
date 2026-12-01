@@ -40,6 +40,10 @@ ADMIN_PASSWORD=local-dev-password
 # /api/* + /mcp bearer key; both 404 when unset.
 API_KEY=local-dev-api-key
 
+# Argo's read-only key for GET /api/topics(/:id), min 32 chars; unset -> only
+# API_KEY and the /app session read them. Prod: op://vps/email-gateway/ARGO_READ_KEY.
+ARGO_READ_KEY=local-dev-argo-read-key-0123456789
+
 # GET /sy-serendipity/requests bearer key (read-only SY Serendipity admin feed);
 # 404 when unset, min 32 chars. Prod: op://vps/email-gateway/SY_SERENDIPITY_READ_KEY.
 SY_SERENDIPITY_READ_KEY=local-dev-sy-serendipity-read-key-0123

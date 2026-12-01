@@ -34,15 +34,11 @@ const DEFAULT_MAX_PAGES_PER_RUN = 20
 //     detecting new mail.
 const backfillKey = (mailbox: string) => `${mailbox}#backfill`
 
-// A stable per-account message key. IMAP's list() is envelope-only: it
-// carries no Message-ID (that only exists in the full RFC822 source
-// postal-mime parses on read(), see src/providers/imap/adapter.ts's
-// parseImapSource) — so the key is derived from mailbox+uidValidity+uid. This cannot unify the same physical message across
-// two mailboxes (e.g. an archive move mints a new row instead of a new
-// location on the existing one) the way src/sync/imap-sync.ts's Message-ID-
-// based stableId could. That is an accepted gap of envelope-only sync for
-// this wave, not a bug: a later wave can re-key a message once its body (and
-// therefore its real Message-ID) has been fetched at classify time.
+// A stable per-account message key, derived from mailbox+uidValidity+uid. This
+// cannot unify the same physical message across two mailboxes (e.g. an archive
+// move mints a new row instead of a new location on the existing one). An
+// accepted gap: list() now reports the Message-ID (it threads mail,
+// src/db/threading.ts), but re-keying stored rows by it is not done.
 function messageKey(accountId: string, envelope: Envelope): string {
   const ref = envelope.ref
   const identity = `${ref.provider}:${ref.mailbox}:${ref.uidValidity}:${ref.uid}`
@@ -140,6 +136,18 @@ async function ingestMailboxPages({
         },
         nowIso,
       )
+
+      // A provider thread id wins; without one (Proton) the headers thread it.
+      // Re-sights run this too, which backfills rows stored before it existed.
+      if (!envelope.threadKey) {
+        try {
+          messages.linkThread(key, envelope)
+        } catch (error) {
+          // The row is stored: failing here would leave it without a location
+          // and never classified. `classify` threads it again from the source.
+          log.error(`[ingest] failed to thread ${key}`, { error })
+        }
+      }
 
       messages.upsertLocation(key, {
         mailbox,

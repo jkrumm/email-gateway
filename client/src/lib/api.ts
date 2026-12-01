@@ -1,4 +1,5 @@
 import { api } from './eden'
+import type { CATEGORIES } from '../../../src/enrich/categories'
 import type {
   AccountInfo,
   MessageDetail,
@@ -7,7 +8,11 @@ import type {
   Stats,
   SubmissionList,
   TemplateList,
+  Topic,
+  TopicMessage,
 } from './types'
+
+type Category = (typeof CATEGORIES)[number]
 
 function toError(error: unknown): Error {
   if (error instanceof Error) return error
@@ -67,6 +72,29 @@ export async function getStats(): Promise<Stats> {
   const { data, error } = await api.api.stats.get()
   if (error) throw toError(error)
   return data as unknown as Stats
+}
+
+export interface TopicFilters {
+  account?: string
+  category?: Category
+  needs_me?: '1'
+  state?: 'open' | 'closed'
+  min_importance?: number
+  cursor?: string
+}
+
+export async function listTopics(
+  filters: TopicFilters = {},
+): Promise<{ rows: Topic[]; nextCursor: string | null }> {
+  const { data, error } = await api.api.topics.get({ query: filters })
+  if (error) throw toError(error)
+  return data as unknown as { rows: Topic[]; nextCursor: string | null }
+}
+
+export async function getTopic(id: string): Promise<{ topic: Topic; messages: TopicMessage[] }> {
+  const { data, error } = await api.api.topics({ id }).get()
+  if (error) throw toError(error)
+  return data as unknown as { topic: Topic; messages: TopicMessage[] }
 }
 
 export async function listAccounts(): Promise<AccountInfo[]> {

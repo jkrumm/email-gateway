@@ -711,7 +711,7 @@ describe('createImapflowPort', () => {
     expect(record.fetchAllCalls[0]?.[1]).toMatchObject({ threadId: true })
   })
 
-  test('without X-GM-EXT-1 (Bridge) no threadId is requested — the fetch is byte-identical', async () => {
+  test('without X-GM-EXT-1 (Bridge) no threadId is requested, the References header is', async () => {
     const { record, createClient } = createFakeClient({
       mailbox: { uidValidity: 1n, uidNext: 10 },
       fetched: [{ uid: 5 }],
@@ -731,6 +731,7 @@ describe('createImapflowPort', () => {
       envelope: true,
       flags: true,
       bodyStructure: true,
+      headers: ['references'],
     })
   })
 
@@ -769,6 +770,7 @@ describe('createImapflowPort', () => {
           envelope: true,
           flags: true,
           bodyStructure: true,
+          headers: ['references'],
         },
         { uid: true, changedSince: 440n },
       ],

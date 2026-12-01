@@ -1698,9 +1698,18 @@ The owner reviews this one deeply: great UX, condensed.
 
 **Left behind:**
 
-## Wave 21 — Reading the owner's mail <!-- status: pending -->
+## Wave 21 — Reading the owner's mail <!-- status: active -->
 
 After the outgoing side is done (owner, 2026-10-14): back to reading Proton
-and Gmail (and further addresses) through the existing provider ports. Shape
-with the owner first — what is already ingested (`docs/vps-cutover.md`: Gmail
-app password still missing) and what the client should do with it.
+and Gmail (and further addresses) through the existing provider ports.
+
+Shaped with the owner 2026-12-01: group mail into topics across subjects and
+senders, show what matters, hide the rest.
+
+- [x] Part 1, topics: threads for every provider, topics above them, an
+      importance rule, `/api/topics`, Argo's read key, the `/app` Topics view,
+      a 90-day backfill (README §Topics).
+- [ ] Part 2: Argo's mail page over these routes (repo argo).
+- [ ] Gmail ingest: waits for the app password (production held Proton INBOX
+      and Spam only on 2026-12-01).
+- [ ] Further Proton folders in `IMAP_MAILBOXES`: archived mail is not seen.

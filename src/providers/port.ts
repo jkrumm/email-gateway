@@ -46,6 +46,11 @@ export interface Envelope {
   hasAttachments: boolean
   flags: string[]
   threadKey?: string
+  // RFC 5322 threading headers, ids without angle brackets. Only what the
+  // store needs to derive a thread when the provider has no thread id.
+  messageId?: string
+  inReplyTo?: string
+  references?: string[]
 }
 
 export interface MessageAttachment {

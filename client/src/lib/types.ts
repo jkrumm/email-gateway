@@ -29,6 +29,8 @@ export interface MessageList {
   nextCursor: string | null
 }
 
+export type { Topic, TopicMessage } from '../../../src/db/topics'
+
 export interface Submission {
   id: string
   receivedAt: string

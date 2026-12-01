@@ -1,5 +1,6 @@
 import PostalMime, { type Email } from 'postal-mime'
 import { addressList } from './address'
+import { messageIds, threadingHeaders } from './message-ids'
 import { validDate } from '../../utils/date'
 import type {
   Capabilities,
@@ -288,6 +289,9 @@ function toEnvelope(
     flags: info.flags,
     // X-GM-THRID (Gmail) when the server advertised it; absent for Bridge.
     ...(info.threadKey ? { threadKey: info.threadKey } : {}),
+    ...(info.messageId ? { messageId: info.messageId } : {}),
+    ...(info.inReplyTo ? { inReplyTo: info.inReplyTo } : {}),
+    ...(info.references ? { references: info.references } : {}),
   }
 }
 
@@ -548,6 +552,11 @@ async function parseImapSource(ref: MessageRef, raw: Uint8Array): Promise<Messag
     // FETCH ... FLAGS already happens there); read() would need its own
     // FETCH ... FLAGS to fill this in, not yet wired.
     flags: [],
+    ...threadingHeaders({
+      messageId: parsed.messageId,
+      inReplyTo: parsed.inReplyTo,
+      references: messageIds(parsed.references),
+    }),
     html: parsed.html ?? null,
     text: parsed.text ?? null,
     attachments,

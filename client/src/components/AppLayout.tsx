@@ -8,6 +8,12 @@ const NAV = defineNav({
   groups: [
     navGroup({ id: 'mail', label: 'Mail' }, [
       {
+        id: 'topics',
+        label: 'Topics',
+        mobile: 'tab',
+        link: linkOptions({ to: '/topics' }),
+      },
+      {
         id: 'inbox',
         label: 'Inbox',
         mobile: 'tab',

@@ -9,6 +9,13 @@ import { registerSendJob } from './send'
 import { createPruneSendBodiesHandler, enqueuePruneSendBodies } from './prune-send-bodies'
 import { createSesAccountHandler, enqueueSesAccount } from './ses-account'
 import { discardResendJobs } from './discard-resend'
+import {
+  createAssignTopicHandler,
+  createTopicBackfillHandler,
+  createTopicSummaryHandler,
+  enqueueAssignTopic,
+  ensureTopicBackfill,
+} from './topics'
 import { createSyncTickHandler, defaultMailboxesFor } from '../sync/composition'
 import { configuredProviders } from '../providers/from-env'
 import type { MailProvider, Unsubscribe } from '../providers/port'
@@ -59,7 +66,16 @@ export function startJobSystem(): void {
   const tick = (): void => enqueueSyncTick(queue)
 
   runner.register('sync_tick', createSyncTickHandler({ enqueueClassify }))
-  runner.register('classify', createClassifyHandler({ enqueueJevMessage }))
+  runner.register(
+    'classify',
+    createClassifyHandler({
+      enqueueJevMessage,
+      enqueueAssignTopic: (key) => enqueueAssignTopic(queue, { key }),
+    }),
+  )
+  runner.register('assign_topic', createAssignTopicHandler())
+  runner.register('topic_summary', createTopicSummaryHandler())
+  runner.register('topic_backfill', createTopicBackfillHandler({ queue, enqueueClassify }))
   runner.register('jev_message', createJevMessageHandler())
   runner.register('jev_submission', createJevSubmissionHandler())
   runner.register('prune_send_bodies', createPruneSendBodiesHandler())
@@ -69,6 +85,14 @@ export function startJobSystem(): void {
   // first, so a mail behind a backlog of LLM jobs would wait for all of them.
   const sendRunner = createJobRunner({ db: mailDb, claimedBy, queue })
   registerSendJob(sendRunner)
+
+  // Guarded like the housekeeping below: a busy database at boot must not stop
+  // the process, and the next boot tries again.
+  try {
+    ensureTopicBackfill(mailDb, queue)
+  } catch (error) {
+    log.error('[jobs] failed to enqueue topic_backfill', { error })
+  }
 
   startDrainLoop(runner, POLL_INTERVAL_MS)
   startDrainLoop(sendRunner, SEND_POLL_INTERVAL_MS)

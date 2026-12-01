@@ -5,6 +5,7 @@ import type { Capabilities, FlagChange, Mailbox, SearchQuery } from '../port'
 import { validDate } from '../../utils/date'
 import { normalizePem } from '../../utils/pem'
 import { addressList } from './address'
+import { referencesHeader, threadingHeaders } from './message-ids'
 import { log } from '../../telemetry/log'
 
 // Low-level session/mailbox shape the sync algorithm (src/sync/imap-sync.ts)
@@ -35,6 +36,9 @@ export interface ImapEnvelopeInfo extends ImapMessageInfo {
   flags: string[]
   // X-GM-THRID when the server advertises X-GM-EXT-1 (Gmail), else undefined.
   threadKey?: string
+  messageId?: string
+  inReplyTo?: string
+  references?: string[]
 }
 
 export interface ImapEnvelopeListing {
@@ -254,7 +258,8 @@ function hasCondstore(client: ImapClient): boolean {
 }
 
 // The envelope fetch every list path shares, plus the Gmail thread id when the
-// server can provide it.
+// server can provide it, else the References header the store threads by
+// (Message-ID and In-Reply-To are already part of the envelope).
 function envelopeFetchQuery(client: ImapClient) {
   return {
     uid: true,
@@ -263,7 +268,7 @@ function envelopeFetchQuery(client: ImapClient) {
     envelope: true,
     flags: true,
     bodyStructure: true,
-    ...(hasGmailExtensions(client) ? { threadId: true } : {}),
+    ...(hasGmailExtensions(client) ? { threadId: true } : { headers: ['references'] }),
   }
 }
 
@@ -324,6 +329,11 @@ function toImapEnvelopeInfo(message: FetchedMessage): ImapEnvelopeInfo {
     hasAttachments: hasAttachment(message.bodyStructure),
     flags: message.flags ? Array.from(message.flags) : [],
     ...(message.threadId ? { threadKey: message.threadId } : {}),
+    ...threadingHeaders({
+      messageId: envelope?.messageId,
+      inReplyTo: envelope?.inReplyTo,
+      references: referencesHeader(message.headers),
+    }),
   }
 }
 

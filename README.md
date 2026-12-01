@@ -100,6 +100,7 @@ Usage tracking: email-gateway reports no usage. Its model spend (the decision la
 
 `GET /app` — the React SPA (Vite + React 19 + basalt-ui) served by the same Elysia process from `client/dist` (built by the Dockerfile's client stage, never a dev server). It replaces the retired SSR admin; `/admin` now 302s to `/app`. Pages:
 
+- **Topics** — mail grouped by matter (§Topics), ranked, with needs-me / open / show-hidden / category / account filters; a topic page lists its messages oldest first with their summaries.
 - **Inbox** — messages across every account, sorted by "needs me" first, with an account chip per row and category / priority / unread / action-required filters.
 - **Message view** — live read through the provider (`GET /api/messages/:key?include=body`), the HTML body rendered in a sandboxed `<iframe sandbox="">`, the classification panel, and mark read/unread, star, archive, spam and trash via the flag/move endpoints.
 - **Submissions** — the spam-filter decisions (`getJevComparison` verdicts beside the LLM's), ported from the old SSR page.
@@ -178,13 +179,13 @@ The resource also carries `deployment.environment.name` (`prod` when `NODE_ENV=p
 
 Spans (all attributes are names, outcomes and counts — never an address, subject, body, auth code, message id, header, query string or prompt; a failed span's status text and its `exception` event carry the error name only, never the message or stack):
 
-| Span                                                                                 | Kind   | Attributes                                                                                                                                                                      |
-| ------------------------------------------------------------------------------------ | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `<METHOD> <route pattern>`                                                           | server | `http.request.method`, `http.route` (pattern, omitted when unmatched), `http.response.status_code`; 5xx → error status, 4xx unset; `/health` is skipped                         |
-| `job.<kind>`                                                                         | root   | `job.kind`, `job.attempt`, `outcome` = `ok` / `retry` / `error` (out of attempts) / `rate_limited`; error status on any handler failure; trace id = the job id when UUID-shaped |
-| `ses.send`                                                                           | client | `email.template`, `email.source`, `outcome`; on failure the error name only                                                                                                     |
-| `imap.sync`                                                                          | client | `mail.provider`, `mail.mailbox` (role: `inbox`, `spam`, `sent`, ... else `other`), `outcome`, `sync.fetched`, `sync.ingested`                                                   |
-| `llm.classify` / `llm.enrich` / `llm.jev` / `llm.thread-summary` / `llm.draft-reply` | client | `llm.model`, `outcome`, `llm.latency_ms`, `llm.input_tokens`, `llm.output_tokens`, `llm.cache_read_tokens`; on failure the error name only                                      |
+| Span                                                                                               | Kind   | Attributes                                                                                                                                                                      |
+| -------------------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `<METHOD> <route pattern>`                                                                         | server | `http.request.method`, `http.route` (pattern, omitted when unmatched), `http.response.status_code`; 5xx → error status, 4xx unset; `/health` is skipped                         |
+| `job.<kind>`                                                                                       | root   | `job.kind`, `job.attempt`, `outcome` = `ok` / `retry` / `error` (out of attempts) / `rate_limited`; error status on any handler failure; trace id = the job id when UUID-shaped |
+| `ses.send`                                                                                         | client | `email.template`, `email.source`, `outcome`; on failure the error name only                                                                                                     |
+| `imap.sync`                                                                                        | client | `mail.provider`, `mail.mailbox` (role: `inbox`, `spam`, `sent`, ... else `other`), `outcome`, `sync.fetched`, `sync.ingested`                                                   |
+| `llm.classify` / `llm.enrich` / `llm.jev` / `llm.thread-summary` / `llm.draft-reply` / `llm.topic` | client | `llm.model`, `outcome`, `llm.latency_ms`, `llm.input_tokens`, `llm.output_tokens`, `llm.cache_read_tokens`; on failure the error name only                                      |
 
 Log events (OTLP log records, body = name, no stdout line; stamped with the active trace and span id):
 
@@ -207,6 +208,7 @@ Two SQLite databases, both opened with `bun:sqlite`, live side by side in `$DATA
 - `${DATA_DIR}/mail.sqlite` — the live store (`src/db/mail-client.ts`, migrations in `src/db/mail-migrations.ts`, tracked via its own `PRAGMA user_version`, independent of the counter below). Tables (full shapes: `docs/architecture.md` §Lean store):
   - `accounts` — one row per configured provider account: address, per-mailbox sync cursors (JSON), last success/error/warning. Providers are `proton` and `gmail`; the `provider` CHECK still allows `resend`, and migration 5 deleted the old Resend account's rows (messages and dependents; `send_log` history stays).
   - `messages` + `message_locations` — envelope-only per message (`direction`, addresses, subject, thread key, flags snapshot) plus every mailbox it's currently seen in (provider ref, last seen). Bodies are never stored here — only a cache.
+  - `topics` — one row per matter: title, summary and the ranked aggregates; `messages.topic_id` points at it. `message_refs` holds the ids headers thread by (migration 11).
   - `classifications` — LLM category/priority/summary/facts **and** the Jev shadow columns (`jev_*`), one row per message, filled in by the `classify`/`jev_message` jobs.
   - `body_cache` — `html`/`text` keyed by message, filled on a live read or a `body_prefetch` job; bounded and evicted LRU by `fetched_at` — the reading view's cache, never the source of truth.
   - `send_log` — one row per outbound send (template id, recipients, provider id, `provider_message_id`, status/last event, requested by). The `send` job writes `provider_message_id` and status `sent` when it completes; a job that expires or spends every attempt writes `failed` (`last_event` `expired` / `attempts_exhausted`). Migration 7 added `bounce_type`, `bounce_subtype` and `diagnostic_code` (set by a bounce event, never an address).
@@ -239,6 +241,9 @@ Everything asynchronous — sync, classification, Jev, sends — is a row in `ma
 | `classify` | `src/jobs/classify.ts` | `sync_tick`, for every newly-ingested message |
 | `jev_message` | `src/jobs/jev.ts` | `classify`, for inbound messages once Jev is configured |
 | `jev_submission` | `src/jobs/jev.ts` | `src/spam/gate.ts`, after recording a submission, once Jev is configured |
+| `assign_topic` | `src/jobs/topics.ts` | `classify`, for inbound messages; `topic_backfill` |
+| `topic_summary` | `src/jobs/topics.ts` | `POST /api/topics/:id/merge` and `/split` |
+| `topic_backfill` | `src/jobs/topics.ts` | Boot, once ever (§Topics) |
 | `send` | `src/jobs/send.ts` | Every send route; `POST /api/sends`; `POST /api/templates/:id/test-send` |
 | `prune_send_bodies` | `src/jobs/prune-send-bodies.ts` | A daily schedule (first run shortly after boot); deletes `send_bodies`, `send_events` and `idempotency_keys` rows older than 30 days and wipes the payloads of `send` jobs finished before that |
 | `ses_account` | `src/jobs/ses-account.ts` | An hourly schedule (first run shortly after boot); snapshots SES `GetAccount` into `ses_account` |
@@ -285,9 +290,30 @@ Every newly-ingested message is enriched once by the LLM (`src/enrich/`, run fro
 
 `LLM_*` env vars are read once at process start — changing them requires a restart to take effect.
 
+## Topics
+
+Above threads sit **topics**: one matter, whatever the subjects and senders (a credit with its offer, document requests, signatures and confirmations is one topic).
+
+- **Threads for every provider.** Gmail supplies a thread id (`X-GM-THRID`). Without one (Proton) `src/db/threading.ts` derives `thread_key` from `Message-ID`, `In-Reply-To` and `References`, in any arrival order.
+- **Assignment.** After `classify`, an `assign_topic` job files each inbound message. Candidates are topics holding mail of the same sender organisation (registrable domain; the whole address at private mail providers) within 30 days either side of the message, the 12 newest. The configured LLM picks one or none and rewrites the topic's title and summary in the same call (`src/llm/assign-topic.ts`). A message whose thread already has a topic joins it. By thread and by organisation alike, newsletter, marketing and spam mail only joins topics made of such mail, and other mail never joins those.
+- **Importance** is a pure rule over the classification (`src/enrich/importance.ts`, no model call), 0–4: newsletter, marketing and spam are 0; a notification is 0 unless it needs action or is high priority; a person writing, a customer or an inquiry rank above invoices and support. A topic takes its highest message's rank and needs you when any visible message does. 0 is hidden by default.
+- **State.** `closed` once the last message is 60 days old.
+- **Corrections** (`merge`, `split`) are data fixes; nothing learns from them. A `topic_summary` job then rebuilds the summary.
+- **Backfill.** The first boot with topics queues `topic_backfill` once (the `jobs` table is its record): the last 90 days of stored inbound mail, oldest first, one message per job step so new mail is handled in between, with a `[topics] backfill n/total` log line per filed message (an unclassified one is classified first and logs none).
+
+| Method & path                | Query / body                                                                                                                                                       | Notes                                                                                                                                                                                                   |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/topics`            | `min_importance` (0–4, default 1), `category`, `needs_me` (`0`/`1`), `account` (comma-separated), `state` (`open`/`closed`), `limit` (1–100, default 25), `cursor` | `{ rows, nextCursor }`, open before closed, then importance, then newest. A row: `{ id, title, summary, organisation, category, importance, needsMe, state, firstAt, lastAt, messageCount, accounts }`. |
+| `GET /api/topics/:id`        | —                                                                                                                                                                  | `{ topic, messages }`, messages oldest first with `summary`, `category`, `priority`, `actionRequired`, `importance`. `404` if unknown.                                                                  |
+| `POST /api/topics/:id/merge` | `{ topicIds }`                                                                                                                                                     | Moves every message of those topics into this one; `404` if any is unknown.                                                                                                                             |
+| `POST /api/topics/:id/split` | `{ messageKeys, title? }`                                                                                                                                          | Moves those messages into a new topic; `400 invalid_messages` unless all belong to this topic and one stays.                                                                                            |
+| `GET /api/openapi/json`      | —                                                                                                                                                                  | The OpenAPI document of `/api`.                                                                                                                                                                         |
+
+`ARGO_READ_KEY` (optional, min 32 chars) is Argo's bearer: it opens `GET /api/topics` and `GET /api/topics/:id` only. Its 1Password home is `op://vps/email-gateway/ARGO_READ_KEY`. The `/app` Topics page reads the same routes.
+
 ## API
 
-`GET`/`POST /api/*` — bearer-authenticated JSON API, now backed by the lean `mail.sqlite` tables (`src/db/messages.ts`, `src/db/mail-submissions.ts`, `src/db/accounts.ts`, `src/db/jobs.ts`) instead of the old `emails`/`submissions`/`imap_sync_state` store. Unset `API_KEY` → `/api/*` 404s unless an admin session secret is configured (then bearer calls get `401`); a wrong/missing bearer token → `401 { "error": "unauthorized" }`.
+`GET`/`POST /api/*` — bearer-authenticated JSON API, now backed by the lean `mail.sqlite` tables (`src/db/messages.ts`, `src/db/mail-submissions.ts`, `src/db/accounts.ts`, `src/db/jobs.ts`) instead of the old `emails`/`submissions`/`imap_sync_state` store. Unset `API_KEY` → `/api/*` 404s unless an admin session secret or `ARGO_READ_KEY` is configured (then other bearer calls get `401`); a wrong/missing bearer token → `401 { "error": "unauthorized" }`.
 
 | Method & path                         | Query / body                                                                                                                                                            | Notes                                                                                                                                                                                                                                                                                                                          |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -326,10 +352,11 @@ curl -H "Authorization: Bearer $API_KEY" "https://<host>/api/messages?needs_me=1
 
 New env var:
 
-- `API_KEY` — bearer key for `/api/*`, min 16 chars. Unset → `/api/*` 404s when no admin session secret is set either; with `ADMIN_PASSWORD` set, bearer calls get `401`.
+- `API_KEY` — bearer key for `/api/*`, min 16 chars. Unset → `/api/*` 404s when neither an admin session secret nor `ARGO_READ_KEY` is set; otherwise bearer calls get `401`.
 - `JKRUMM_CONTACT_ORIGINS` — comma-separated browser Origins allowed to call `POST /jkrumm-contact`. Unset → that route 404s.
 - `JKRUMM_CONTACT_FROM_EMAIL` — optional sender for the `/jkrumm-contact` receiver mail; falls back to the default sender.
 - `JKRUMM_CONTACT_RECEIVER_EMAIL` — optional recipient of the `/jkrumm-contact` receiver mail (e.g. `hello@<your-domain>`); falls back to `RECEIVER_EMAIL`.
 - `SHUTTERFLOW_SECRET_KEY` — bearer for `POST /shutterflow` (≥32 chars). Unset → that route 404s.
 - `SHUTTERFLOW_FROM_EMAIL` — optional sender for the Shutterflow code mails (a verified SES identity); falls back to the default sender.
 - `SY_SERENDIPITY_READ_KEY` — bearer key for `GET /sy-serendipity/requests` only, min 32 chars. Unset → that route 404s.
+- `ARGO_READ_KEY` — read-only bearer for `GET /api/topics` and `GET /api/topics/:id`, min 32 chars (§Topics).

@@ -8,6 +8,7 @@ export type LlmSubTool =
   | 'enrich'
   | 'draft-reply'
   | 'thread-summary'
+  | 'topic'
   | 'decision-email'
   | 'decision-submission'
 
