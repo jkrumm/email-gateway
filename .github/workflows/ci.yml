@@ -11,16 +11,14 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels its stale run; every master commit keeps its verdict.
 concurrency:
-  group: ci-${{ github.head_ref || github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
     name: make check
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
-      - run: make check
+    # basalt-server's reusable check workflow, pinned at 2b4967d (a commit on its master). Its defaults:
+    # hosted ubuntu runner, 15 minutes, bun from packageManager, `make check`.
+    uses: jkrumm/basalt-server/.github/workflows/check.yml@2b4967d2bc7930d065376ba8b0ec74fa48ddce83
