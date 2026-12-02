@@ -45,6 +45,8 @@ export type SyncDeps = {
 
 /** How long one pass may spend on bodies before the next header pass. */
 const BODY_BUDGET_MS = 45_000
+/** A pass Google rate-limited is not tried again for this long: retries inside a quota window extend it. */
+const RATE_LIMIT_COOLOFF_MS = 5 * 60_000
 const HEADER_BATCH = 200
 const HEADER_BUDGET = 4_000
 
@@ -194,6 +196,7 @@ export function startSync(options: SyncDeps): SyncLoop {
     const tick = async () => {
       if (stopped) return
       const started = Date.now()
+      let wait = deps.intervalMs
       try {
         const report = await runPass(deps, account)
         failing.delete(label)
@@ -204,6 +207,9 @@ export function startSync(options: SyncDeps): SyncLoop {
         }
       } catch (error) {
         failing.add(label)
+        if (error instanceof GoogleError && error.code === 'rate_limited') {
+          wait = Math.max(wait, RATE_LIMIT_COOLOFF_MS)
+        }
         const code = errorCode(error)
         deps.log(`[sync] ${label}: pass failed (${code})`)
         await deps.sql`
@@ -217,7 +223,7 @@ export function startSync(options: SyncDeps): SyncLoop {
           timers.delete(timer)
           track(tick())
         },
-        Math.max(1_000, deps.intervalMs - (Date.now() - started)),
+        Math.max(1_000, wait - (Date.now() - started)),
       )
       timers.add(timer)
     }

@@ -28,8 +28,8 @@ export type GmailReport = {
   readonly resynced: boolean
 }
 
-/** Source fetches in flight at once; Gmail's per-user limit is far above this. */
-const CONCURRENCY = 6
+/** Source fetches in flight at once; a bigger drain runs into Gmail's per-user rate limit, which is shared with the label writes. */
+const CONCURRENCY = 3
 const PICK = 24
 const INSERT_CHUNK = 2_000
 /** A message that fails this often is set aside (it stays in the table) so it cannot block the ones behind it. */
