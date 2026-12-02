@@ -26,9 +26,8 @@ lane "Jev" runs `pplx-decider-v1-27b` on IU's native decision API
 (`POST <ue-origin>/decisions/v1/systemone`) through the official
 `@ai-sdk/typesafe-ai` provider and `experimental_decide`, OpenRouter's
 Decisions API via `@openrouter/ai-sdk-provider` as the
-`DECISION_PROVIDER=openrouter` alternative) · SDK-free OpenTelemetry (hand-rolled OTLP/HTTP JSON over `fetch`, no
-`@opentelemetry/*` and no `@elysiajs/opentelemetry`; `AsyncLocalStorage` for
-context) · a Vite 8 + React 19 + basalt-ui SPA in `client/`
+`DECISION_PROVIDER=openrouter` alternative) · OpenTelemetry through `basalt-server/telemetry` (no
+`@opentelemetry/*` import; `src/telemetry/` adds the redaction, `AsyncLocalStorage` for context) · a Vite 8 + React 19 + basalt-ui SPA in `client/`
 (TanStack Router + Query, Eden Treaty typed against `src/app.ts`'s `App`) served
 by Elysia at `/app` from `client/dist` · zod 4 · TypeScript strict,
 `verbatimModuleSyntax`. One small build step now: the client is built into
@@ -43,25 +42,19 @@ bun run dev            # watch mode (secrets-run + .env.tpl — dev secrets, see
 bun run typecheck      # tsc --noEmit for the server, then the client workspace
 bun test               # bun test, preload src/test/setup.ts (in-memory DB, dummy env)
 bun run build          # build the client SPA into client/dist (cd client && vite build)
-bun run client:dev     # Vite dev server, proxies /api and the /app session routes
 bun run format:check   # oxfmt — the gate runs this, run `bun run format` before committing
 bun run lint           # oxlint --type-aware --deny-warnings (.oxlintrc.json: basalt-ui 2.29 preset + basalt-config base) + basalt-ui check-theme
 bun run pins           # basalt-config pin compare: oxlint, oxfmt, oxlint-tsgolint, typescript at the exact versions the base names
-bun run email          # react-email preview of src/emails
-bun run seed:demo      # fake submissions into the old email-gateway.sqlite (refuses NODE_ENV=production)
-bun run import-legacy  # one-shot: copy the old store's submissions into mail.sqlite
 make check             # the VPS app's chain, then make core-check (apps/mail-core); `make help` lists every target
 ```
 
 Gate for every change: `/check` (format:check, typecheck, `bun test`, fallow),
 then `/review` on code. `typecheck` now covers both the server and the client
-workspace. `lint` runs both basalt guard lanes over the client:
-`oxlint --type-aware --deny-warnings` over server and client (root `.oxlintrc.json`) and
-`check-theme`; oxfmt is the formatter.
+workspace. `lint` runs `oxlint --type-aware --deny-warnings` (server lane in the root `.oxlintrc.json`, client lane in `client/.oxlintrc.json`) and `check-theme`; oxfmt is the formatter.
 
-Lint, format and tsconfig come from `basalt-config` (exact version in `devDependencies`, the four tool versions pinned to the base's): `.oxlintrc.json` extends the base after the basalt-ui 2.29 preset (the client keeps that preset), `oxfmt.config.ts` spreads its format keys (width 100), `tsconfig.json` extends `basalt-config/tsconfig.base.json`. Rules and tools change in basalt-config, not here; each check turned off for volume in `.oxlintrc.json` and `tsconfig.json` names its finding count. `bunfig.toml` exempts `basalt-config` and `basalt-server` alone from the release-age hold.
+The VPS server is on `basalt-server` 1.0.0 (lifecycle, telemetry, lint preset, doctor in `make check`); the Elysia 1.4 pin is allowed until row be-e2-move-email-gateway. Lint, format and tsconfig come from `basalt-config` (exact version in `devDependencies`, the four tool versions pinned to the base's): the root `.oxlintrc.json` extends the base and the basalt-server preset, the client keeps the basalt-ui 2.29 preset, `oxfmt.config.ts` spreads its format keys (width 100), `tsconfig.json` extends `basalt-config/tsconfig.base.json`. Rules and tools change in basalt-config, not here; each check turned off for volume in `.oxlintrc.json` and `tsconfig.json` names its finding count. `bunfig.toml` exempts `basalt-config` and `basalt-server` alone from the release-age hold.
 
-`make check` is `bun install --frozen-lockfile && bun run pins && bun run format:check && bun run lint && bun run
+`make check` is `bun install --frozen-lockfile && bun run pins && basalt-server doctor && bun run format:check && bun run lint && bun run
 typecheck && make test && make core-check` (`make test` is `bun test` without `apps/`; JUnit goes to `$FACTORY_JUNIT_DIR` when the factory sets it). It does **not** cover the client bundle (`bun run
 build`, built by the Dockerfile's client stage) or the React Email preview
 (`bun run email`); neither runs in CI, since deploys have no test gate (§Deploy).
@@ -114,19 +107,17 @@ Gmail joins as soon as its `GMAIL_IMAP_*` secrets exist in 1Password.
 ## Verify & Monitor
 
 - **Health URL (full):** `https://email-gateway.<your-domain>/health` — `GET`
-  returns `{"ok":true}`; it is public (Cloudflare Tunnel → Traefik) and
-  deliberately never lists real mail addresses. The host is a placeholder
+  returns the lifecycle body `{"status":"ok","version":"<GIT_SHA>","reasons":[]}` (503 `draining` during a
+  stop); public (Cloudflare Tunnel → Traefik), never lists real mail addresses. The host is a placeholder
   because this repo is public (`rules/security.md`).
-- **Uptime Kuma monitor:** `EmailGateway - HTTP` — a keyword monitor on that URL
-  (keyword `{"ok":true}`) in the Kuma `VPS` group.
-- **OTel `service.name`:** `email-gateway` — SDK-free OTLP/HTTP JSON traces and
-  trace-linked logs to the ClickStack collector (`src/telemetry/`), off unless
-  `OTEL_EXPORTER_OTLP_ENDPOINT` is set. Resource: `deployment.environment.name`
-  (`prod|dev`) and `service.version` (short `GIT_SHA`, build arg from
-  `deploy.yml`) per the vps telemetry contract. Span and event names:
-  README.md §Observability. Telemetry never carries an address, subject, body,
-  auth code or message id (the exporter drops sensitive keys and scrubs
-  address-shaped text).
+- **Uptime Kuma monitor:** `EmailGateway - HTTP` — a keyword monitor on that URL in the Kuma `VPS` group;
+  its keyword must be `"status":"ok"` (it was `{"ok":true}`).
+- **OTel `service.name`:** `email-gateway` — traces and trace-linked logs (and basalt-server's `process.uptime`
+  gauge) to the ClickStack collector, off unless `OTEL_EXPORTER_OTLP_ENDPOINT` is set. Resource:
+  `service.namespace`, `deployment.environment.name` (`APP_ENV`, else `prod` under `NODE_ENV=production`),
+  `service.version` (short `GIT_SHA`), `host.name`. Span and event names: README.md §Observability.
+  Telemetry never carries an address, subject, body, auth code or message id (`src/telemetry/` drops sensitive
+  keys and scrubs address-shaped text).
 - `make verify` runs `verify-vps` (the container's `/health` over ssh; `HEALTH_URL=<public-url>` probes the
   public URL) and `verify-mini` (the mail core: loaded, healthy on the recorded sha, `/accounts` refuses no token,
   the CLI linked). `make logs` / `make logs-mini` print the last lines, then exit.

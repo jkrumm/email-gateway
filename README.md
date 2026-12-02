@@ -174,16 +174,17 @@ The hourly `ses_account` job stores SES's `GetAccount` (sending enabled, enforce
 
 ## Observability
 
-OpenTelemetry traces and trace-linked logs for `service.name` `email-gateway`, exported to the ClickStack collector as OTLP/HTTP JSON (`<endpoint>/v1/traces`, `/v1/logs`). SDK-free (`src/telemetry/`, plain `fetch`, batched every 2 s, flushed on SIGTERM/SIGINT); there is no metrics exporter, so counters are structured log events that ClickStack tiles and alerts query. Off — no network at all — unless the endpoint is set.
+OpenTelemetry traces and trace-linked logs for `service.name` `email-gateway`, exported to the ClickStack collector by basalt-server's telemetry bootstrap (OTLP over HTTP, protobuf, `<endpoint>/v1/traces` and `/v1/logs`; flushed last in the drain on SIGTERM/SIGINT). `src/telemetry/` is the span and log vocabulary over its API plus the redaction. The only metric is the package's `process.uptime` gauge; counters are structured log events that ClickStack tiles and alerts query. Off — no network at all — unless the endpoint is set.
 
 | Env var                       | Meaning                                                                                 |
 | ----------------------------- | --------------------------------------------------------------------------------------- |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Collector base URL (e.g. `http://<collector>:4319`). Unset → exporter off (dev, tests). |
 | `OTEL_EXPORTER_OTLP_HEADERS`  | Optional `key=value,key=value` headers (a bearer for a public ingest).                  |
 | `OTEL_SERVICE_NAME`           | Default `email-gateway`.                                                                |
-| `OTEL_RESOURCE_ATTRIBUTES`    | Optional `key=value,key=value` extra resource attributes (e.g. `host.name=...`).        |
+| `APP_ENV`                     | `prod` or `dev`; unset → `prod` when `NODE_ENV=production`, else `dev`.                 |
+| `GIT_SHA`                     | The commit sha baked into the image by CI; required in prod, reported by `/health`.     |
 
-The resource also carries `deployment.environment.name` (`prod` when `NODE_ENV=production`, else `dev`) and `service.version` (the short `GIT_SHA` baked into the image by CI; omitted in dev). `OTEL_RESOURCE_ATTRIBUTES` overrides either.
+The resource carries `service.name`, `service.namespace` (`email-gateway`), `deployment.environment.name` (`APP_ENV`), `service.version` (the short `GIT_SHA`; omitted in dev) and `host.name`. There is no way to add resource attributes by environment.
 
 Spans (all attributes are names, outcomes and counts — never an address, subject, body, auth code, message id, header, query string or prompt; a failed span's status text and its `exception` event carry the error name only, never the message or stack):
 
@@ -207,7 +208,7 @@ Log events (OTLP log records, body = name, no stdout line; stamped with the acti
 | `llm.call`         | `lane`, `outcome`, `latency_ms`                                                                               |
 | `ses.account`      | `sending_enabled`, `sent_24h`, `max_24h_send`, `headroom_pct`                                                 |
 
-Mailboxes appear in spans, events and the IMAP log lines by role only. Every `log.info/warn/error` line in `src/` keeps its stdout output byte for byte and additionally ships one log record (message as body, fields as attributes). The OTLP copy is sanitised at the exporter: sensitive attribute names (`to`, `from`, `subject`, `body`, `code`, `*messageId`, ...) are dropped and address-shaped text is replaced with `[redacted-email]` in every attribute, status message and body. The AI SDK's `experimental_telemetry` is deliberately not used (it records prompts and outputs).
+Mailboxes appear in spans, events and the IMAP log lines by role only. Every `log.info/warn/error` line in `src/` keeps its stdout output byte for byte and additionally ships one log record (message as body, fields as attributes). The OTLP copy is sanitised before it reaches the OpenTelemetry API (`src/telemetry/otel.ts`): sensitive attribute names (`to`, `from`, `subject`, `body`, `code`, `*messageId`, ...) are dropped and address-shaped text is replaced with `[redacted-email]` in every attribute, status message and body. The AI SDK's `experimental_telemetry` is deliberately not used (it records prompts and outputs).
 
 ## Storage
 
@@ -294,7 +295,7 @@ IDLE watches at most two mailboxes per account (each holds a connection): INBOX 
 
 The Proton connection is `STARTTLS` (login is refused if the upgrade fails); Gmail is implicit TLS to `imap.gmail.com:993` with the system trust store. Both have plain network timeouts (30 s connect, 15 s greeting, 60 s socket inactivity), after which the client is closed, so a stalled server fails the tick instead of holding the job's claim.
 
-`GET /health` stays a plain `{ "ok": true }` liveness check (unauthenticated, on the public tunnel, watched by Uptime Kuma) — it never lists real mail addresses. `GET /api/accounts` (bearer, see §Agent API) lists every configured account (`id`, `provider`, `address`) without connecting to any of them, for both env-configured-but-never-synced accounts and ones already in the store.
+`GET /health` answers basalt-server's lifecycle body, `{ "status": "ok", "version": "<GIT_SHA>", "reasons": [] }` (503 with `"status": "draining"` once a stop began), a memory-only liveness check (unauthenticated, on the public tunnel, watched by Uptime Kuma) — it never lists real mail addresses. `GET /api/accounts` (bearer, see §Agent API) lists every configured account (`id`, `provider`, `address`) without connecting to any of them, for both env-configured-but-never-synced accounts and ones already in the store.
 
 A CONDSTORE server (Gmail) bookmarks its mailbox's modseq per `mailbox:UIDVALIDITY` pair, process-local — a mailbox recreation (a new UIDVALIDITY, e.g. a Gmail label rebuild) looks like a fresh mailbox instead of reusing a bookmark the server's reset counter would otherwise answer "nothing changed" to.
 

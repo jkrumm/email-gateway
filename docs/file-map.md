@@ -1,17 +1,16 @@
 # File map
 
-- `src/telemetry/` (the one OTel module): `otel.ts` span model on
-  `AsyncLocalStorage` (`withSpan`, `withRootSpan`, `startSpan`/`activateSpan`),
-  batched OTLP exporter and `flushOtel()`, `_test.capture()` to inspect the built
-  records without a collector; `otel-format.ts` the pure parts (env parsing,
-  `severityFor`, and the redaction: `isSensitiveKey`, `scrubText`);
+- `src/telemetry/` (the one OTel module; the exporter is basalt-server's, started in `src/index.ts`): `otel.ts` span model on
+  `AsyncLocalStorage` over the OpenTelemetry API (`withSpan`, `withRootSpan`, `startSpan`/`activateSpan`),
+  `_test.capture()` to inspect the built records without a provider;
+  `otel-format.ts` the pure parts (header parsing,
+  `severityFor`, and the redaction: `isSensitiveKey`, `scrubText`); `wire.test.ts` reads the bytes a real exporter sends;
   `log.ts` the `log.info/warn/error` wrapper every `src/` console call goes
   through (stdout unchanged, OTLP record additive) plus `log.event(name, attrs)`
   for the metric-style events; `http.ts` the Elysia hook plugin behind each
-  request's server span. Call sites never touch the exporter. New code logs via
+  request's server span. Call sites never touch the API directly. New code logs via
   `log`, never `console.*`, and puts only names/outcomes/counts on a span.
-- `src/index.ts` boot: listen, then `startJobSystem` (`src/jobs/register.ts`),
-  flushes telemetry on SIGTERM/SIGINT;
+- `src/index.ts` boot and drain as basalt-server lifecycle steps (environment, telemetry, migrations, composition, listener, schedules: `startJobSystem` in `src/jobs/register.ts`); `src/drain.ts` the listener's drain; `src/index.test.ts` boots the real process;
   `src/app.ts` mounts routes; `src/env.ts` zod env (parsed at import — modules
   that import it are untestable by design, factor pure logic out)
 - `src/routes/{fpp,sy-serendipity}.ts` + `src/auth.ts` — the public send routes
