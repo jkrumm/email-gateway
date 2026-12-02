@@ -53,5 +53,12 @@
     "oxlint-tsgolint": "7.0.2008",
     "typescript": "7.0.2"
   },
+  "basaltServer": {
+    "doctor": {
+      "allow": {
+        "pin": "Elysia 2 move pending"
+      }
+    }
+  },
   "packageManager": "bun@1.4.3"
 }
