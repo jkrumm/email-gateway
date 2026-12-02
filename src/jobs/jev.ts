@@ -9,7 +9,8 @@ import { getJevConfig } from '../llm/jev'
 import { judgeSubmissionWithJev as defaultJudgeSubmission } from '../spam/jev-judge'
 import { judgeEmailWithJev as defaultJudgeEmail } from '../enrich/jev-email'
 import { buildEmailPayload } from '../enrich/enrich-email'
-import type { MailProvider, MessageRef } from '../providers/port'
+import type { MailProvider } from '../providers/port'
+import { readFromAnyLocation } from './read-message'
 import type { JobHandler } from './runner'
 import { log } from '../telemetry/log'
 
@@ -114,7 +115,11 @@ export function createJevMessageHandler({
       if (!provider) {
         throw new Error(`jev_message: no configured provider for account "${message.account}"`)
       }
-      const full = await provider.read(location.providerRef as MessageRef)
+      const full = await readFromAnyLocation({ provider, locations: message.locations })
+      if (!full) {
+        log.info(`[jev_message] message ${key} is gone from every location — skipping`)
+        return
+      }
       html = full.html
       text = full.text
     }

@@ -17,7 +17,7 @@ import type {
   SearchQuery,
   Unsubscribe,
 } from '../port'
-import { unsupported } from '../port'
+import { MessageGoneError, unsupported } from '../port'
 import {
   createIdleClient as createIdleClientFromAdapter,
   createImapflowPort,
@@ -256,7 +256,7 @@ function assertOwnProvider(id: ImapProviderId, account: string, ref: MessageRef)
 // name an unrelated message — never silently act on it.
 function assertFreshRef(ref: MessageRef, currentUidValidity: string): void {
   if (ref.uidValidity !== currentUidValidity) {
-    throw new Error(
+    throw new MessageGoneError(
       `stale ref: ${ref.mailbox} uid ${ref.uid} was issued for UIDVALIDITY ` +
         `${ref.uidValidity}, mailbox is now at ${currentUidValidity}`,
     )
@@ -572,7 +572,7 @@ async function imapRead(
     assertFreshRef(ref, mailbox.uidValidity)
     const sources = await mailbox.fetchSources([ref.uid])
     const raw = sources.get(ref.uid)
-    if (!raw) throw new Error(`uid ${ref.uid} not found in ${ref.mailbox}`)
+    if (!raw) throw new MessageGoneError(`uid ${ref.uid} not found in ${ref.mailbox}`)
     return parseImapSource(ref, raw)
   })
 }

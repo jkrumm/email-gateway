@@ -8,7 +8,7 @@ import type {
   ImapPort,
   ImapSession,
 } from './adapter'
-import type { Capabilities } from '../port'
+import { MessageGoneError, type Capabilities } from '../port'
 
 const config = {
   host: 'h',
@@ -561,6 +561,7 @@ describe('createImapProvider', () => {
     })
 
     await expect(provider.read(freshRef())).rejects.toThrow('not found in INBOX')
+    await expect(provider.read(freshRef())).rejects.toBeInstanceOf(MessageGoneError)
   })
 
   test('move() throws when the low-level move() resolves null', async () => {

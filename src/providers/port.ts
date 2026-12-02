@@ -104,6 +104,14 @@ export interface ListOptions {
   skipFastPath?: boolean
 }
 
+// The ref no longer addresses a message: the uid left its mailbox (deleted,
+// expunged, moved) or the mailbox's UIDVALIDITY changed. Permanent for that
+// ref — retrying the same read cannot succeed — so a caller skips or tries
+// another location instead of spending its retry budget.
+export class MessageGoneError extends Error {
+  override readonly name = 'MessageGoneError'
+}
+
 export interface MailProvider {
   readonly id: ProviderId
   // hello@…, me@gmail.com.

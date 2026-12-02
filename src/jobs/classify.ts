@@ -4,7 +4,8 @@ import { providerForAccountId as defaultProviderFor } from '../providers/from-en
 import { enrichEmail as defaultEnrichEmail, type EmailForEnrichment } from '../enrich/enrich-email'
 import { getLlmConfig } from '../llm/model'
 import { getJevConfig } from '../llm/jev'
-import type { MailProvider, MessageRef } from '../providers/port'
+import type { MailProvider } from '../providers/port'
+import { readFromAnyLocation } from './read-message'
 import type { JobHandler } from './runner'
 import { log } from '../telemetry/log'
 
@@ -61,7 +62,11 @@ export function createClassifyHandler({
       throw new Error(`classify: no configured provider for account "${message.account}"`)
     }
 
-    const full = await provider.read(location.providerRef as MessageRef)
+    const full = await readFromAnyLocation({ provider, locations: message.locations })
+    if (!full) {
+      log.info(`[classify] message ${key} is gone from every location — skipping`)
+      return
+    }
     messages.saveBody(key, { html: full.html, text: full.text })
     // The full source carries the threading headers; a no-op for a message the
     // provider already threaded.
