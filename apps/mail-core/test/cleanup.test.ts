@@ -62,6 +62,10 @@ test.each([
   'fd00::1',
   'fe80::1',
   '::ffff:10.0.0.1',
+  '::ffff:a00:1',
+  '::ffff:7f00:1',
+  '64:ff9b::a00:1',
+  '2002:7f00:1::',
 ])('%s is not public', (address) => {
   expect(isPrivateAddress(address)).toBe(true)
 })

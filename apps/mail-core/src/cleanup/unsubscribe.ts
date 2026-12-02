@@ -26,10 +26,25 @@ export function oneClickUrl(header: string): URL | undefined {
   return undefined
 }
 
-/** Private, loopback, link-local, carrier-grade (the tailnet) and other non-public IPv4 and IPv6 addresses. */
+/** An IPv4-mapped IPv6 address in either spelling (::ffff:10.0.0.1 or ::ffff:a00:1) as its dotted IPv4. */
+function mappedV4(address: string): string | undefined {
+  const dotted = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address)?.[1]
+  if (dotted) return dotted
+  const hex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(address)
+  if (!hex) return undefined
+  const high = Number.parseInt(hex[1] ?? '0', 16)
+  const low = Number.parseInt(hex[2] ?? '0', 16)
+  return [high >> 8, high & 255, low >> 8, low & 255].join('.')
+}
+
+/**
+ * Private, loopback, link-local, carrier-grade (the tailnet) and other non-public IPv4 and IPv6 addresses, the
+ * translation prefixes (NAT64 64:ff9b::/96, 6to4 2002::/16) included. The name is resolved here and again by fetch; a
+ * rebinding answer cannot complete the TLS handshake for the sender's own host name, which is why the connection is not
+ * pinned.
+ */
 export function isPrivateAddress(address: string): boolean {
-  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address)?.[1]
-  const value = mapped ?? address
+  const value = mappedV4(address) ?? address
   if (isIP(value) === 4) {
     const [a = 0, b = 0] = value.split('.').map(Number)
     return (
@@ -50,6 +65,8 @@ export function isPrivateAddress(address: string): boolean {
     lower === '::1' ||
     lower.startsWith('fc') ||
     lower.startsWith('fd') ||
+    lower.startsWith('64:ff9b:') ||
+    lower.startsWith('2002:') ||
     /^fe[89ab]/.test(lower)
   )
 }
