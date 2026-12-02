@@ -262,7 +262,7 @@ export function createMessagesRepo(db: Database) {
   // per call, same as upsertMessageTx above, so importing this module never
   // touches db.transaction on the lazy mailDb Proxy.
   function syncFtsRow(key: string): void {
-    db.transaction((key: string) => {
+    db.transaction(() => {
       const row = db
         .query<
           {
@@ -297,7 +297,7 @@ export function createMessagesRepo(db: Database) {
          VALUES (?, ?, ?, ?)`,
         [row.subject ?? '', addresses, row.summary ?? '', key],
       )
-    })(key)
+    })()
   }
 
   // Built lazily, per call, rather than once at factory-construction time:
@@ -319,7 +319,7 @@ export function createMessagesRepo(db: Database) {
   // the time ON CONFLICT evaluates it), which can't express "keep the old
   // value".
   function upsertMessageTx(envelope: MessageEnvelope, now: string): void {
-    db.transaction((envelope: MessageEnvelope, now: string) => {
+    db.transaction(() => {
       db.run(
         `INSERT INTO messages (
            key, account, direction, from_address, to_addresses, cc, bcc,
@@ -364,7 +364,7 @@ export function createMessagesRepo(db: Database) {
         ],
       )
       syncFtsRow(envelope.key)
-    })(envelope, now)
+    })()
   }
 
   function upsertMessage(envelope: MessageEnvelope, now: string = new Date().toISOString()): void {

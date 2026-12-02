@@ -1,9 +1,9 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  // The basalt-ui 2.29 preset serves client/; the basalt-config base comes last so its error levels win.
+  // The server lane: the basalt-config base, then the basalt-server preset. The client has its own lane (client/.oxlintrc.json).
   "extends": [
-    "./node_modules/basalt-ui/configs/oxlint.json",
-    "./node_modules/basalt-config/oxlint.json"
+    "./node_modules/basalt-config/oxlint.json",
+    "./node_modules/basalt-server/oxlint.json"
   ],
   "ignorePatterns": ["client/dist/**", "client/src/routeTree.gen.ts", "docs/**", "apps/**"],
   "rules": {
@@ -12,9 +12,7 @@
     // Off: 117 findings at basalt-config 1.0.0 (test fakes and typed Eden responses); filed on basalt-server.
     "typescript/no-unsafe-type-assertion": "off",
     // Off: 41 findings at basalt-config 1.0.0 (test helpers and handlers); filed on basalt-server.
-    "unicorn/consistent-function-scoping": "off",
-    // Off: 44 findings at basalt-config 1.0.0 (the logger and scripts write to the console); filed on basalt-server.
-    "no-console": "off"
+    "unicorn/consistent-function-scoping": "off"
   },
   "overrides": [
     {
@@ -23,8 +21,40 @@
       "rules": {
         "typescript/await-thenable": "off",
         "typescript/no-misused-spread": "off",
-        "unicorn/no-useless-fallback-in-spread": "off"
+        "unicorn/no-useless-fallback-in-spread": "off",
+        "no-console": "off"
       }
+    },
+    {
+      // Edge folders that are not src/http: the routes, the /api and /app plugins, the guards that read a request, and
+      // the tests built on Elysia. Row mail-retire-vps removes most of them; the telemetry ban holds as in the preset.
+      "files": [
+        "src/routes/**",
+        "src/api/**",
+        "src/web/**",
+        "src/auth.ts",
+        "src/session.ts",
+        "src/telemetry/http.ts",
+        "**/*.test.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^@opentelemetry/",
+                "message": "Telemetry comes from basalt-server: import trace, metrics and logs from basalt-server/telemetry, not an @opentelemetry/* package."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      // The logger prints the console line the telemetry record accompanies.
+      "files": ["src/telemetry/log.ts", "src/telemetry/otel.ts"],
+      "rules": { "no-console": "off" }
     },
     {
       // Email templates render to static HTML on the server: no fast refresh, impure date reads, no labels on layout cells.

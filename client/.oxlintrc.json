@@ -1,0 +1,26 @@
+{
+  "$schema": "../node_modules/oxlint/configuration_schema.json",
+  // The client keeps the basalt-ui 2.29 preset: its own no-restricted-imports override would replace basalt-server's
+  // import rule, so the server lane (../.oxlintrc.json) and this lane do not share a config.
+  "extends": [
+    "../node_modules/basalt-ui/configs/oxlint.json",
+    "../node_modules/basalt-config/oxlint.json"
+  ],
+  "rules": {
+    // Off: findings at basalt-config 1.0.0 (typed Eden responses); filed on basalt-server.
+    "typescript/no-unsafe-type-assertion": "off",
+    "unicorn/consistent-function-scoping": "off",
+    "no-console": "off"
+  },
+  "overrides": [
+    {
+      // Tests await mocks, spread fakes and use inline fallbacks on purpose.
+      "files": ["**/*.test.ts", "**/*.test.tsx"],
+      "rules": {
+        "typescript/await-thenable": "off",
+        "typescript/no-misused-spread": "off",
+        "unicorn/no-useless-fallback-in-spread": "off"
+      }
+    }
+  ]
+}

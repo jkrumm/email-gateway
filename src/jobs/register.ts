@@ -145,7 +145,7 @@ export function startJobSystem(): void {
 // imapflow's own connect timeout first).
 async function wireProviderIdle(
   provider: MailProvider,
-  enqueueSyncTick: () => void,
+  enqueueTick: () => void,
 ): Promise<Unsubscribe[]> {
   if (!provider.watch) return []
 
@@ -174,7 +174,7 @@ async function wireProviderIdle(
     let debounceTimer: ReturnType<typeof setTimeout> | null = null
     const onChange = (): void => {
       if (debounceTimer) clearTimeout(debounceTimer)
-      debounceTimer = setTimeout(enqueueSyncTick, IDLE_DEBOUNCE_MS)
+      debounceTimer = setTimeout(enqueueTick, IDLE_DEBOUNCE_MS)
       debounceTimer.unref()
     }
 
@@ -193,10 +193,10 @@ async function wireProviderIdle(
   return unsubscribes
 }
 
-async function wireImapIdle(enqueueSyncTick: () => void): Promise<void> {
+async function wireImapIdle(enqueueTick: () => void): Promise<void> {
   const providers = configuredProviders()
   const results = await Promise.allSettled(
-    providers.map((provider) => wireProviderIdle(provider, enqueueSyncTick)),
+    providers.map((provider) => wireProviderIdle(provider, enqueueTick)),
   )
   // wireProviderIdle already catches/logs every failure it can attribute to
   // a specific provider's capabilities()/watch() call — this only catches
