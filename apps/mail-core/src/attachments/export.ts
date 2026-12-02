@@ -126,6 +126,7 @@ export type ExportOutcome =
     }
   | { readonly status: 'not_found' }
   | { readonly status: 'provider_missing' }
+  | { readonly status: 'fetch_failed' }
   | { readonly status: 'too_large' }
 
 /** The attachments among `items` written (or recognised as written before), in one share call. */
@@ -170,6 +171,7 @@ export async function exportItems(
       staged.push({ key, reason: item.reason, meta: row, sha256: fetched.file.sha256 })
     } catch (error) {
       await recordFailure(sql, item, item.reason, errorCode(error))
+      outcomes.set(key, { status: 'fetch_failed' })
     }
   }
 

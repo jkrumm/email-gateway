@@ -67,7 +67,7 @@ Bytes stay on the provider. A download is fetched once, hashed and kept in the c
 recorded on the attachment. A background worker reads PDFs and plain text (newest first, a few a second at most, bytes not
 kept): unpdf for the text layer, OCRmyPDF for pages without one when the binary is on the host (`brew install ocrmypdf`), else
 the status is `scan` and the documents filer reads the exported PDF itself. The text and the file name join the full-text
-index: `/search` finds a message by its body or by any attachment, and shows the attachment's passage as the snippet.
+index: `/search` finds a message by its body or by any attachment (each matched on its own, so `foo -bar` also returns a message whose body has `bar` when a PDF has `foo` but not `bar`), and shows the attachment's passage as the snippet.
 
 **Documents inbox.** A non-inline PDF is a document when the triage called its message an invoice (tier not noise), or its
 file name or the subject names a kind of document (invoice, statement, contract, tax letter, receipt, reminder, in German and

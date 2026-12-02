@@ -448,6 +448,48 @@ describe('documents inbox', () => {
     expect(done?.status).toBe('exported')
   })
 
+  test('a provider that cannot be read is a 502 on request, recorded as a failed export', async () => {
+    imap.add(
+      'INBOX',
+      pdfMessage(
+        'down-1@example.com',
+        'Rechnung offline',
+        'down.pdf',
+        buildPdf(['The provider is down for this one']),
+      ),
+    )
+    await sync()
+    const down: AttachmentFiles = {
+      pathOf: (sha256) => files.pathOf(sha256),
+      fetch: async () => {
+        throw new Error('connection refused')
+      },
+    }
+    const app = createApp({
+      health: createHealth('abc1234'),
+      tokens: parseTokens(`agent:${token}`, 'MAIL_CORE_TOKENS'),
+      report: () => {},
+      mail: {
+        sql: db.sql,
+        live: createLiveMail([account], imap.connect),
+        files: down,
+        exportOne: (target) => exportOne({ ...exporter, files: down }, target),
+      },
+    })
+    const id = ids['down-1@example.com'] ?? 0
+    const response = await app.handle(
+      new Request(`http://localhost/messages/${id}/attachments/1/export`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}` },
+      }),
+    )
+    expect(response.status).toBe(502)
+    const [row] = await db.sql<{ status: string; reason: string }[]>`
+      SELECT status, reason FROM attachment_exports WHERE message_id = ${id}
+    `
+    expect(row).toEqual({ status: 'failed', reason: 'request' })
+  })
+
   test('without a configured inbox the export route is 503', async () => {
     const app = createApp({
       health: createHealth('abc1234'),

@@ -419,6 +419,8 @@ export function mailRoutes(ports: MailPorts) {
             'Bad Gateway',
             'The provider no longer has this attachment.',
           )
+        if (outcome.status === 'fetch_failed')
+          return problem(502, 'provider_failed', 'Bad Gateway', 'The provider could not be read.')
         return { status: outcome.status, sha256: outcome.sha256, name: outcome.name }
       },
     )

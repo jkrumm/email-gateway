@@ -1,6 +1,7 @@
 import { resolve } from 'node:path'
 import { choiceFlag, numberFlag, wholeArg, type OptionSpec, type ParsedArgs } from './args.ts'
 import { createHash } from 'node:crypto'
+import { isPdf } from '../attachments/kinds.ts'
 import { connect, type MailApi, type Query } from './api.ts'
 import { attachmentFileName } from './download.ts'
 import { CliError, type CliPorts } from './ports.ts'
@@ -290,7 +291,7 @@ const exportDocument: Verb = {
     const api = await connect(ports)
     const ordinals =
       args.positionals[1] === undefined
-        ? await fileOrdinals(api, id, (item) => item.contentType === 'application/pdf')
+        ? await fileOrdinals(api, id, isPdf)
         : [wholeArg('attachment ordinal', args.positionals[1])]
     const results: { ordinal: string; status: string; sha256: string; name: string | null }[] = []
     for (const ordinal of ordinals) {
