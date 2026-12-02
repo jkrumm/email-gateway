@@ -99,24 +99,24 @@ into the documents inbox. `MAIL_URL` (default the loopback port) and `MAIL_TOKEN
 
 ## Environment
 
-| Variable                                                                              | Default                      | What                                                                               |
-| ------------------------------------------------------------------------------------- | ---------------------------- | ---------------------------------------------------------------------------------- |
-| `DATABASE_URL`                                                                        | required                     | the launch script sets the socket URL of database `mail`                           |
-| `MAIL_CORE_TOKENS`                                                                    | required                     | `name:token` pairs, 32+ characters each; the entry named `session` is the owner's app (§Cleanup)                                            |
-| `IMAP_HOST`, `IMAP_PORT`                                                              | unset, 1143                  | Bridge; unset skips Proton                                                         |
-| `IMAP_USER`, `IMAP_PASSWORD`, `IMAP_USER_<n>`, `IMAP_PASSWORD_<n>`                    |                              | one pair per Proton address, any number                                            |
-| `IMAP_TLS_INSECURE`, `IMAP_TLS_CERT`                                                  |                              | Bridge's self-signed certificate: accept it on the tailnet, or pin it (PEM)        |
-| `GMAIL_IMAP_USER`, `GMAIL_IMAP_APP_PASSWORD` (`_<n>`)                                 |                              | one pair per Gmail account                                                         |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URL`, `GOOGLE_TOKEN_KEY` | unset                        | the OAuth client and the 32-byte base64 key for the stored token; all four or none |
-| `GOOGLE_ACCOUNT`                                                                      | first Gmail IMAP user        | the Gmail address the consent must belong to; needs no app password                |
-| `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`                                            | unset                        | classification and topics; unset leaves them off                                   |
-| `SYNC_INTERVAL_MS`, `CLASSIFY_WINDOW_DAYS`                                            | 60000, 30                    |                                                                                    |
-| `ATTACHMENT_CACHE_DIR`                                                                | `~/.mail-core/attachments`   | content-addressed attachment cache, `<aa>/<sha256>`                                |
-| `DOCUMENTS_DIR`                                                                       | unset                        | the Dokumente share root; unset turns the documents export off                     |
-| `EXPORT_HORIZON_MONTHS`                                                               | 24                           | how far back the export reaches                                                    |
-| `HC_BIN`, `OCR_BIN`, `OCR_LANGUAGES`                                                  | `hc`, `ocrmypdf`, `deu+eng`  | the herdr core client the share is written through; OCRmyPDF (`off` disables)      |
-| `PORT`, `HOST`, `APP_ENV`, `GIT_SHA`                                                  | 7742, loopback, dev, unknown | `APP_ENV=prod` needs a commit sha                                                  |
-| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `HOST_LABEL`             | unset                        | telemetry through basalt-server                                                    |
+| Variable                                                                              | Default                      | What                                                                                             |
+| ------------------------------------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------ |
+| `DATABASE_URL`                                                                        | required                     | the launch script sets the socket URL of database `mail`                                         |
+| `MAIL_CORE_TOKENS`                                                                    | required                     | `name:token` pairs, 32+ characters each; the entry named `session` is the owner's app (§Cleanup) |
+| `IMAP_HOST`, `IMAP_PORT`                                                              | unset, 1143                  | Bridge; unset skips Proton                                                                       |
+| `IMAP_USER`, `IMAP_PASSWORD`, `IMAP_USER_<n>`, `IMAP_PASSWORD_<n>`                    |                              | one pair per Proton address, any number                                                          |
+| `IMAP_TLS_INSECURE`, `IMAP_TLS_CERT`                                                  |                              | Bridge's self-signed certificate: accept it on the tailnet, or pin it (PEM)                      |
+| `GMAIL_IMAP_USER`, `GMAIL_IMAP_APP_PASSWORD` (`_<n>`)                                 |                              | one pair per Gmail account                                                                       |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URL`, `GOOGLE_TOKEN_KEY` | unset                        | the OAuth client and the 32-byte base64 key for the stored token; all four or none               |
+| `GOOGLE_ACCOUNT`                                                                      | first Gmail IMAP user        | the Gmail address the consent must belong to; needs no app password                              |
+| `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`                                            | unset                        | classification and topics; unset leaves them off                                                 |
+| `SYNC_INTERVAL_MS`, `CLASSIFY_WINDOW_DAYS`                                            | 60000, 30                    |                                                                                                  |
+| `ATTACHMENT_CACHE_DIR`                                                                | `~/.mail-core/attachments`   | content-addressed attachment cache, `<aa>/<sha256>`                                              |
+| `DOCUMENTS_DIR`                                                                       | unset                        | the Dokumente share root; unset turns the documents export off                                   |
+| `EXPORT_HORIZON_MONTHS`                                                               | 24                           | how far back the export reaches                                                                  |
+| `HC_BIN`, `OCR_BIN`, `OCR_LANGUAGES`                                                  | `hc`, `ocrmypdf`, `deu+eng`  | the herdr core client the share is written through; OCRmyPDF (`off` disables)                    |
+| `PORT`, `HOST`, `APP_ENV`, `GIT_SHA`                                                  | 7742, loopback, dev, unknown | `APP_ENV=prod` needs a commit sha                                                                |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `HOST_LABEL`             | unset                        | telemetry through basalt-server                                                                  |
 
 ## Attachments
 

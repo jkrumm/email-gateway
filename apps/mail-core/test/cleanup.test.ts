@@ -139,9 +139,8 @@ test('a non-2xx answer and a failing request are reported, not thrown', async ()
   expect(await broken('<https://news.example/u>')).toEqual({ ok: false, status: 'request_failed' })
 })
 
-test('the mail core has no way to send mail or delete it', async () => {
-  const forbidden =
-    /nodemailer|createTransport|smtp|sendmail|messageDelete|\bEXPUNGE\b|drafts\.send|messages\.send/i
+test('the mail core has no mail transport and no delete call (the Gmail send calls: test/no-send.test.ts)', async () => {
+  const forbidden = /nodemailer|createTransport|smtp|sendmail|\.messageDelete\(|\bEXPUNGE\b/i
   const offenders: string[] = []
   for await (const path of new Glob('src/**/*.ts').scan('.')) {
     const text = await Bun.file(path).text()

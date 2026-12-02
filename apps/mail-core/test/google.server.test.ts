@@ -19,6 +19,7 @@ import { createGmailApi } from '../src/sync/gmail/api.ts'
 import { decimalId } from '../src/sync/gmail/message.ts'
 import { createGmailTransport } from '../src/sync/gmail/transport.ts'
 import { registerAccounts, runPass, type SyncDeps } from '../src/sync/scheduler.ts'
+import { cleanupPorts } from './support/cleanup-ports.ts'
 import { migratedDatabase, truncate, type TestDb } from './support/database.ts'
 import { FakeGoogle, rawMail } from './support/fake-google.ts'
 import { fakeMessage, FakeImap } from './support/fake-imap.ts'
@@ -90,6 +91,7 @@ function world(account: AccountConfig = apiOnly) {
       files: createAttachmentFiles({ sql: db.sql, live, blobs: createBlobStore(blobDir) }),
       exportOne: undefined,
     },
+    cleanup: cleanupPorts({ sql: db.sql, accounts: [account], imap }),
     google: {
       auth,
       calendar: createCalendar({
