@@ -13,6 +13,8 @@ type Options = {
   readonly templateExists?: boolean
   readonly files?: Map<string, Uint8Array>
   readonly directories?: readonly string[]
+  readonly texts?: Readonly<Record<string, string>>
+  readonly stdin?: string
 }
 
 type Call = {
@@ -27,6 +29,7 @@ async function cli(argv: readonly string[], options: Options = {}) {
   const out: string[] = []
   const err: string[] = []
   const runs: (readonly string[])[] = []
+  const reads: string[] = []
   const files = options.files ?? new Map<string, Uint8Array>()
   const ports: CliPorts = {
     env: options.env ?? ENV,
@@ -42,6 +45,12 @@ async function cli(argv: readonly string[], options: Options = {}) {
     },
     exists: async () => options.templateExists ?? false,
     isDirectory: async (path) => options.directories?.includes(path) ?? false,
+    readText: async (path) => {
+      reads.push(path)
+      const text = path === '-' ? options.stdin : options.texts?.[path]
+      if (text === undefined) throw new Error(`no such file ${path}`)
+      return text
+    },
     writeFile: async (path, bytes, overwrite) => {
       if (files.has(path) && !overwrite) return false
       files.set(path, bytes)
@@ -63,6 +72,7 @@ async function cli(argv: readonly string[], options: Options = {}) {
     urls: calls.map((call) => call.url),
     runs,
     files,
+    reads,
   }
 }
 
@@ -757,5 +767,479 @@ describe('cleanup', () => {
     const one = await cli(['batches', '9'], { env: ENV, respond: () => json(batch) })
     expect(one.urls[0]).toBe(`${BASE}/cleanup/batches/9`)
     expect(one.stdout).toContain('5  2026-11-30  Weekly')
+  })
+})
+
+const NO_TOKEN: Options = {
+  env: { MAIL_URL: BASE, MAIL_CORE_HOME: '/example/mail-core' },
+  templateExists: true,
+}
+
+const draftRow = {
+  id: 5,
+  account: 'acc-1',
+  createdBy: 'agent',
+  state: 'active',
+  version: 1,
+  replyTo: 42,
+  createdAt: '2026-12-01T09:00:00.000Z',
+  updatedAt: '2026-12-01T09:00:00.000Z',
+}
+
+const eventRow = {
+  id: 'ev-1',
+  calendarId: 'cal-1',
+  calendarName: 'Work',
+  title: 'Standup',
+  description: null,
+  location: null,
+  start: '2026-12-02T09:00:00+01:00',
+  end: '2026-12-02T09:15:00+01:00',
+  allDay: false,
+  status: 'confirmed',
+  recurring: true,
+  htmlLink: null,
+}
+
+describe('draft', () => {
+  test('create posts the draft with its lists split and trimmed, and prints its line', async () => {
+    const result = await cli(
+      [
+        'draft',
+        'create',
+        '--account',
+        'acc-1',
+        '--reply-to',
+        '42',
+        '--to',
+        'a@example.com, b@example.com',
+        '--cc',
+        'c@example.com',
+        '--subject',
+        'Hello',
+        '--body',
+        'Hi there',
+      ],
+      { env: ENV, respond: () => json({ draft: draftRow, previousRemains: false }) },
+    )
+    expect(result.code).toBe(0)
+    expect(result.urls).toEqual([`${BASE}/drafts`])
+    expect(result.calls[0]?.method).toBe('POST')
+    expect(JSON.parse(result.calls[0]?.body ?? '{}')).toEqual({
+      account: 'acc-1',
+      replyTo: 42,
+      to: ['a@example.com', 'b@example.com'],
+      cc: ['c@example.com'],
+      subject: 'Hello',
+      body: 'Hi there',
+    })
+    expect(result.stdout).toBe('5  active  v1  acc-1  by agent  reply-to 42\n')
+  })
+
+  test('create reads --body-file from the working directory, or stdin with -', async () => {
+    const fromFile = await cli(
+      ['draft', 'create', '--account', 'acc-1', '--body-file', 'notes.txt'],
+      {
+        env: ENV,
+        texts: { '/example/work/notes.txt': 'From the file' },
+        respond: () => json({ draft: draftRow, previousRemains: false }),
+      },
+    )
+    expect(fromFile.code).toBe(0)
+    expect(fromFile.reads).toEqual(['/example/work/notes.txt'])
+    expect(JSON.parse(fromFile.calls[0]?.body ?? '{}').body).toBe('From the file')
+    const fromStdin = await cli(['draft', 'create', '--account', 'acc-1', '--body-file', '-'], {
+      env: ENV,
+      stdin: 'Piped text',
+      respond: () => json({ draft: draftRow, previousRemains: false }),
+    })
+    expect(fromStdin.reads).toEqual(['-'])
+    expect(JSON.parse(fromStdin.calls[0]?.body ?? '{}').body).toBe('Piped text')
+  })
+
+  test('a body file that cannot be read is exit 2, with no request and no token lookup', async () => {
+    const result = await cli(
+      ['draft', 'create', '--account', 'acc-1', '--body-file', 'missing.txt'],
+      NO_TOKEN,
+    )
+    expect(result.code).toBe(2)
+    expect(result.stderr).toBe('error: cannot read /example/work/missing.txt\n')
+    expect(result.calls).toHaveLength(0)
+    expect(result.runs).toHaveLength(0)
+  })
+
+  test('update sends the whole content, and warns when the previous version stayed', async () => {
+    const result = await cli(['draft', 'update', '5', '--subject', 'Second', '--body', 'Changed'], {
+      env: ENV,
+      respond: () => json({ draft: { ...draftRow, version: 2 }, previousRemains: true }),
+    })
+    expect(result.code).toBe(0)
+    expect(result.calls[0]?.method).toBe('PUT')
+    expect(result.urls).toEqual([`${BASE}/drafts/5`])
+    expect(JSON.parse(result.calls[0]?.body ?? '{}')).toEqual({
+      subject: 'Second',
+      body: 'Changed',
+    })
+    expect(result.stdout).toBe(
+      '5  active  v2  acc-1  by agent  reply-to 42\nwarning: the previous version could not be removed from the provider\n',
+    )
+  })
+
+  test('discard posts with no body and prints the draft as discarded', async () => {
+    const result = await cli(['draft', 'discard', '5'], {
+      env: ENV,
+      respond: () => json({ draft: { ...draftRow, state: 'discarded' }, previousRemains: false }),
+    })
+    expect(result.calls[0]?.method).toBe('POST')
+    expect(result.urls).toEqual([`${BASE}/drafts/5/discard`])
+    expect(result.calls[0]?.body).toBeUndefined()
+    expect(result.stdout).toBe('5  discarded  v1  acc-1  by agent  reply-to 42\n')
+  })
+
+  test('list filters by state and limit, and shows an empty list', async () => {
+    const result = await cli(['draft', 'list', '--state', 'discarded', '--limit', '5'], {
+      env: ENV,
+      respond: () => json({ drafts: [{ ...draftRow, state: 'discarded' }] }),
+    })
+    expect(result.urls).toEqual([`${BASE}/drafts?state=discarded&limit=5`])
+    expect(result.stdout).toBe('5  discarded  v1  acc-1  by agent  reply-to 42\n')
+    const empty = await cli(['draft', 'list'], { env: ENV, respond: () => json({ drafts: [] }) })
+    expect(empty.urls).toEqual([`${BASE}/drafts`])
+    expect(empty.stdout).toBe('(no drafts)\n')
+  })
+
+  test('show gets one draft, and --format json prints the body unchanged', async () => {
+    const shown = await cli(['draft', 'show', '5'], { env: ENV, respond: () => json(draftRow) })
+    expect(shown.urls).toEqual([`${BASE}/drafts/5`])
+    expect(shown.stdout).toBe('5  active  v1  acc-1  by agent  reply-to 42\n')
+    const body = { draft: draftRow, previousRemains: false }
+    const created = await cli(
+      ['draft', 'create', '--account', 'acc-1', '--body', 'x', '--format', 'json'],
+      {
+        env: ENV,
+        respond: () => json(body),
+      },
+    )
+    expect(JSON.parse(created.stdout)).toEqual(body)
+  })
+
+  test('usage errors name the action and send nothing, not even a token lookup', async () => {
+    const cases: [string[], string][] = [
+      [['draft'], 'wrong number of arguments'],
+      [['draft', 'fly'], 'unknown action "fly"'],
+      [
+        ['draft', 'create', '--body', 'x'],
+        'mail draft create: --account or --reply-to is required',
+      ],
+      [['draft', 'create', '--account', 'acc-1'], 'mail draft create: needs --body or --body-file'],
+      [
+        ['draft', 'create', '--account', 'acc-1', '--body', 'x', '--body-file', 'y.txt'],
+        'mail draft create: give --body or --body-file, not both',
+      ],
+      [
+        ['draft', 'create', '5', '--account', 'acc-1', '--body', 'x'],
+        'mail draft create: wrong number',
+      ],
+      [
+        ['draft', 'create', '--account', 'a', '--reply-to', 'ten', '--body', 'x'],
+        '--reply-to must be a whole number',
+      ],
+      [['draft', 'update', '--body', 'x'], 'mail draft update: wrong number'],
+      [['draft', 'update', 'abc', '--body', 'x'], 'draft id must be a whole number'],
+      [['draft', 'update', '5'], 'mail draft update: needs --body or --body-file'],
+      [['draft', 'list', '--body', 'x'], 'mail draft list: --body does not apply to list'],
+      [['draft', 'list', '--state', 'sideways'], '--state must be one of active, discarded'],
+      [['draft', 'discard', '5', '--subject', 'x'], 'mail draft discard: --subject does not apply'],
+      [['draft', 'show'], 'mail draft show: wrong number'],
+    ]
+    for (const [argv, expected] of cases) {
+      const result = await cli(argv, NO_TOKEN)
+      expect(result.code).toBe(2)
+      expect(result.stderr).toContain(expected)
+      expect(result.calls).toHaveLength(0)
+      expect(result.runs).toHaveLength(0)
+    }
+  })
+})
+
+describe('label', () => {
+  test('add posts the names and prints what was added', async () => {
+    const result = await cli(['label', 'add', '42', 'Important', 'Work'], {
+      env: ENV,
+      respond: () => json({ added: ['Important', 'Work'], removed: [], absent: [] }),
+    })
+    expect(result.code).toBe(0)
+    expect(result.urls).toEqual([`${BASE}/messages/42/labels`])
+    expect(result.calls[0]?.method).toBe('POST')
+    expect(JSON.parse(result.calls[0]?.body ?? '{}')).toEqual({ add: ['Important', 'Work'] })
+    expect(result.stdout).toBe('added: Important, Work\n')
+  })
+
+  test('remove posts the names and lists what was absent', async () => {
+    const result = await cli(['label', 'remove', '42', 'Work', 'Nope'], {
+      env: ENV,
+      respond: () => json({ added: [], removed: ['Work'], absent: ['Nope'] }),
+    })
+    expect(JSON.parse(result.calls[0]?.body ?? '{}')).toEqual({ remove: ['Work', 'Nope'] })
+    expect(result.stdout).toBe('removed: Work\nabsent: Nope\n')
+  })
+
+  test('nothing changed says so, and --format json prints the body', async () => {
+    const body = { added: [], removed: [], absent: [] }
+    const none = await cli(['label', 'add', '42', 'Work'], { env: ENV, respond: () => json(body) })
+    expect(none.stdout).toBe('nothing changed\n')
+    const asJson = await cli(['label', 'add', '42', 'Work', '--format', 'json'], {
+      env: ENV,
+      respond: () => json(body),
+    })
+    expect(JSON.parse(asJson.stdout)).toEqual(body)
+  })
+
+  test('usage errors are exit 2 with no request and no token lookup', async () => {
+    const cases: [string[], string][] = [
+      [['label'], 'wrong number of arguments'],
+      [['label', 'add', '42'], 'wrong number of arguments'],
+      [['label', 'move', '42', 'Work'], 'unknown action "move"'],
+      [['label', 'add', 'abc', 'Work'], 'message id must be a whole number'],
+    ]
+    for (const [argv, expected] of cases) {
+      const result = await cli(argv, NO_TOKEN)
+      expect(result.code).toBe(2)
+      expect(result.stderr).toContain(expected)
+      expect(result.calls).toHaveLength(0)
+      expect(result.runs).toHaveLength(0)
+    }
+  })
+})
+
+describe('flag', () => {
+  test('sends only the chosen fields and prints ok', async () => {
+    const both = await cli(['flag', '42', '--seen', '--star'], {
+      env: ENV,
+      respond: () => json({ ok: true }),
+    })
+    expect(both.calls[0]?.method).toBe('POST')
+    expect(both.urls).toEqual([`${BASE}/messages/42/flags`])
+    expect(JSON.parse(both.calls[0]?.body ?? '{}')).toEqual({ seen: true, starred: true })
+    expect(both.stdout).toBe('ok\n')
+    const unread = await cli(['flag', '42', '--unseen'], {
+      env: ENV,
+      respond: () => json({ ok: true }),
+    })
+    expect(JSON.parse(unread.calls[0]?.body ?? '{}')).toEqual({ seen: false })
+  })
+
+  test('--format json prints the response body', async () => {
+    const result = await cli(['flag', '42', '--unstar', '--format', 'json'], {
+      env: ENV,
+      respond: () => json({ ok: true }),
+    })
+    expect(JSON.parse(result.calls[0]?.body ?? '{}')).toEqual({ starred: false })
+    expect(JSON.parse(result.stdout)).toEqual({ ok: true })
+  })
+
+  test('usage errors are exit 2 with no request and no token lookup', async () => {
+    const cases: [string[], string][] = [
+      [['flag'], 'wrong number of arguments'],
+      [['flag', '42'], 'give at least one of --seen, --unseen, --star, --unstar'],
+      [['flag', '42', '--seen', '--unseen'], '--seen and --unseen contradict each other'],
+      [['flag', '42', '--star', '--unstar'], '--star and --unstar contradict each other'],
+      [['flag', 'abc', '--seen'], 'message id must be a whole number'],
+    ]
+    for (const [argv, expected] of cases) {
+      const result = await cli(argv, NO_TOKEN)
+      expect(result.code).toBe(2)
+      expect(result.stderr).toContain(expected)
+      expect(result.calls).toHaveLength(0)
+      expect(result.runs).toHaveLength(0)
+    }
+  })
+})
+
+describe('calendar', () => {
+  test('list sends the window and the calendars, and prints one line per event', async () => {
+    const result = await cli(
+      [
+        'calendar',
+        'list',
+        '--from',
+        '2026-12-01',
+        '--to',
+        '2026-12-08',
+        '--calendars',
+        'cal-1, cal-2',
+        '--limit',
+        '5',
+      ],
+      { env: ENV, respond: () => json({ untrusted: true, events: [eventRow] }) },
+    )
+    expect(result.calls[0]?.method).toBeUndefined()
+    const params = paramsOf(result)
+    expect(new URL(result.urls[0] ?? '').pathname).toBe('/api/calendar/events')
+    expect(params.get('from')).toBe('2026-12-01')
+    expect(params.get('to')).toBe('2026-12-08')
+    expect(params.get('calendars')).toBe('cal-1,cal-2')
+    expect(params.get('limit')).toBe('5')
+    expect(result.stdout).toBe(
+      'ev-1  cal-1  2026-12-02T09:00:00+01:00 -> 2026-12-02T09:15:00+01:00  Standup  [Work]\n',
+    )
+    const empty = await cli(['calendar', 'list'], {
+      env: ENV,
+      respond: () => json({ untrusted: true, events: [] }),
+    })
+    expect(empty.stdout).toBe('(no events)\n')
+  })
+
+  test('create posts the event with its fields, and the calendar only when named', async () => {
+    const created = await cli(
+      [
+        'calendar',
+        'create',
+        '--title',
+        'Dentist',
+        '--start',
+        '2026-12-03T10:00:00+01:00',
+        '--end',
+        '2026-12-03T11:00:00+01:00',
+        '--calendar',
+        'cal-1',
+        '--time-zone',
+        'Europe/Berlin',
+        '--description',
+        'Checkup',
+        '--location',
+        'Clinic',
+        '--attendees',
+        'a@example.com,b@example.com',
+        '--send-updates',
+        'externalOnly',
+      ],
+      { env: ENV, respond: () => json({ event: eventRow }) },
+    )
+    expect(created.calls[0]?.method).toBe('POST')
+    expect(created.urls).toEqual([`${BASE}/api/calendar/events`])
+    expect(JSON.parse(created.calls[0]?.body ?? '{}')).toEqual({
+      calendarId: 'cal-1',
+      title: 'Dentist',
+      start: '2026-12-03T10:00:00+01:00',
+      end: '2026-12-03T11:00:00+01:00',
+      timeZone: 'Europe/Berlin',
+      description: 'Checkup',
+      location: 'Clinic',
+      attendees: ['a@example.com', 'b@example.com'],
+      sendUpdates: 'externalOnly',
+    })
+    expect(created.stdout).toBe(
+      'ev-1  cal-1  2026-12-02T09:00:00+01:00 -> 2026-12-02T09:15:00+01:00  Standup  [Work]\n',
+    )
+    const bare = await cli(
+      ['calendar', 'create', '--title', 'T', '--start', 'a', '--end', 'b', '--format', 'json'],
+      {
+        env: ENV,
+        respond: () => json({ event: eventRow }),
+      },
+    )
+    expect('calendarId' in JSON.parse(bare.calls[0]?.body ?? '{}')).toBe(false)
+    expect(JSON.parse(bare.stdout)).toEqual({ event: eventRow })
+  })
+
+  test('update patches the given fields, with both ids encoded in the path', async () => {
+    const result = await cli(['calendar', 'update', 'cal/1', 'ev#2', '--title', 'Renamed'], {
+      env: ENV,
+      respond: () => json({ event: { ...eventRow, title: 'Renamed' } }),
+    })
+    expect(result.calls[0]?.method).toBe('PATCH')
+    expect(result.urls).toEqual([`${BASE}/api/calendar/events/cal%2F1/ev%232`])
+    expect(JSON.parse(result.calls[0]?.body ?? '{}')).toEqual({ title: 'Renamed' })
+    expect(result.stdout).toBe(
+      'ev-1  cal-1  2026-12-02T09:00:00+01:00 -> 2026-12-02T09:15:00+01:00  Renamed  [Work]\n',
+    )
+  })
+
+  test('delete sends DELETE with no body and prints ok', async () => {
+    const result = await cli(['calendar', 'delete', 'cal-1', 'ev-1'], {
+      env: ENV,
+      respond: () => json({ ok: true }),
+    })
+    expect(result.calls[0]?.method).toBe('DELETE')
+    expect(result.urls).toEqual([`${BASE}/api/calendar/events/cal-1/ev-1`])
+    expect(result.calls[0]?.body).toBeUndefined()
+    expect(result.stdout).toBe('ok\n')
+  })
+
+  test('usage errors are exit 2 with no request and no token lookup', async () => {
+    const cases: [string[], string][] = [
+      [['calendar'], 'wrong number of arguments'],
+      [['calendar', 'sync'], 'unknown action "sync"'],
+      [['calendar', 'list', 'extra'], 'mail calendar list: wrong number of arguments'],
+      [
+        ['calendar', 'list', '--calendar', 'cal-1'],
+        'mail calendar list: --calendar does not apply',
+      ],
+      [
+        ['calendar', 'create', '--title', 'Dentist', '--start', 'x'],
+        '--title, --start and --end are required',
+      ],
+      [
+        [
+          'calendar',
+          'create',
+          '--title',
+          'x',
+          '--start',
+          'y',
+          '--end',
+          'z',
+          '--send-updates',
+          'maybe',
+        ],
+        '--send-updates must be one of none, all, externalOnly',
+      ],
+      [
+        ['calendar', 'create', '--title', 'x', '--start', 'y', '--end', 'z', '--attendees', ','],
+        '--attendees needs at least one value',
+      ],
+      [
+        ['calendar', 'update', 'cal-1', 'ev-1'],
+        'mail calendar update: give at least one field to change',
+      ],
+      [['calendar', 'update', 'cal-1'], 'mail calendar update: wrong number of arguments'],
+      [
+        ['calendar', 'delete', 'cal-1', 'ev-1', '--title', 'x'],
+        'mail calendar delete: --title does not apply',
+      ],
+    ]
+    for (const [argv, expected] of cases) {
+      const result = await cli(argv, NO_TOKEN)
+      expect(result.code).toBe(2)
+      expect(result.stderr).toContain(expected)
+      expect(result.calls).toHaveLength(0)
+      expect(result.runs).toHaveLength(0)
+    }
+  })
+})
+
+describe('write verbs, shared', () => {
+  test('a read-only key is refused: the server problem, exit 1', async () => {
+    for (const argv of [
+      ['draft', 'create', '--account', 'acc-1', '--body', 'x'],
+      ['label', 'add', '42', 'Important'],
+      ['flag', '42', '--seen'],
+      ['calendar', 'delete', 'cal-1', 'ev-1'],
+    ]) {
+      const result = await cli(argv, {
+        env: ENV,
+        respond: () => problem(403, 'Forbidden', 'this key is read-only'),
+      })
+      expect(result.code).toBe(1)
+      expect(result.stderr).toBe('error: Forbidden: this key is read-only\n')
+    }
+  })
+
+  test('mail help lists the write verbs', async () => {
+    const result = await cli(['help'])
+    for (const name of ['draft', 'label', 'flag', 'calendar']) {
+      expect(result.stdout).toMatch(new RegExp(`^  ${name} `, 'm'))
+    }
   })
 })

@@ -8,10 +8,12 @@ the Elysia 2 candidate that `basalt-server/versions.json` names. The two never s
 
 ## Hold these
 
-- **Sync is read-only.** EXAMINE and PEEK only (`src/sync/imap.ts`); the Gmail client (`src/sync/gmail/api.ts`) sends GETs and one POST, `messages.batchModify`, from an
-  allowlist and nothing in `src/` names Gmail's send calls (`test/no-send.test.ts`). Mail is never sent from here. Every
-  write to a provider goes through `src/write/mail-writer.ts` on a connection of its own, never in the sync: trash and
-  archive today (cleanup; a Gmail row without `locations` moves by label through `batchModify`), drafts and labels with row mail-writes.
+- **Sync is read-only.** EXAMINE and PEEK only (`src/sync/imap.ts`); the Gmail client (`src/sync/gmail/api.ts`) sends only
+  what its allowlist names (the GETs, `messages.batchModify`, `labels.create`, the three draft calls) and nothing in `src/`
+  names Gmail's send calls (`test/no-send.test.ts`, which also bans an SMTP import). **Mail is never sent from here.** Every
+  write to a provider goes through `src/write/` on a connection of its own, never in the sync: trash and archive
+  (`mail-writer.ts`, cleanup), drafts, labels and flags (`provider.ts`, `imap-edits.ts`; row mail-writes) and calendar
+  events (`src/calendar/google.ts`, its own path allowlist).
 - **One row per message per account.** Identity is `gm:<X-GM-MSGID>` for Gmail, `mid:<Message-ID>` for Proton,
   a hash of date, size, sender and subject otherwise (`src/sync/identity.ts`). Copies in several folders and every
   `Labels/*` folder are locations of that row; `message_labels` is derived from locations plus X-GM-LABELS
@@ -30,8 +32,15 @@ the Elysia 2 candidate that `basalt-server/versions.json` names. The two never s
   owner's: proposing a cleanup batch is open to every token; executing or dismissing one and changing a rule need the
   caller named `session`, which only the owner's signed-in app holds (`src/http/cleanup.ts`), and a batch moves the frozen
   ids of its preview, never a fresh query. One bearer per consumer (`MAIL_CORE_TOKENS`, built by `scripts/launch.sh` from
-  `MAIL_CORE_TOKEN_<NAME>` refs in the host's `~/.mail-core/env.tpl`). Any other route that writes to a provider needs its
-  own key scope (row mail-writes).
+  `MAIL_CORE_TOKEN_<NAME>` refs in the host's `~/.mail-core/env.tpl`).
+- **Writes need a write key** (`MAIL_CORE_WRITE_KEYS`, names from the tokens; `session` always): drafts, labels, flags and
+  calendar events (`src/http/writes.ts`). The default agent key stays read-only: a new write route checks `mayWrite` first and
+  gets a read-key 403 test. Labels exist only as `gw/<name>` (Gmail) and `Labels/gw-<name>` (Proton is flat over Bridge),
+  made by `src/write/names.ts` alone. A draft is changed only by the key that made it (`drafts` table); a calendar event is
+  deleted only if `calendar_events` says the core made it; agents' event writes pass `sendUpdates=none`. Every write
+  ends in one `audit` row through `recordWrite` (ids and names, never a subject, address or body); the table refuses
+  UPDATE and DELETE. What Bridge does for each call is measured in `docs/spikes/mail-writes.md`: read it before changing
+  `imap-edits.ts`.
 - **The share is written through `hc exec` only** (`src/attachments/share.ts`): the LaunchAgent can stat the Dokumente share
   but not read or write it. Never open the share from the core process, never create the share root, never overwrite a
   name in `Eingang/Mail`; a hash is exported once (`attachment_exports`, not a listing of the share, since the filer moves
@@ -60,17 +69,17 @@ LaunchAgent plist and the host env files come from dotfiles (`make mail-core-set
 
 ## Where things are
 
-| Path               | Holds                                                                                                                               |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `src/index.ts`     | boot order: env, telemetry, migrate, compose, listen, schedules; the drain                                                          |
-| `src/sync/`        | IMAP port and adapter, folder choice, per-account pass, ingest, bodies, the loop; `gmail/` the API client, message mapping and pass |
-| `src/google/`      | OAuth (consent, token store, refresh), token encryption, the errors the Google adapters throw                                       |
-| `src/calendar/`    | the Calendar read adapter                                                                                                           |
-| `src/classify/`    | the model port (prompts shared with `../../src/enrich`, `../../src/llm`) and the window worker                                      |
-| `src/read/`        | the read queries and the live provider fetch (raw source, attachments)                                                              |
-| `src/attachments/` | the blob cache, text and OCR, the text worker, document rules and export, the share writer                                          |
-| `src/cleanup/`     | report, rules, batches, execution, the one-click unsubscribe, the archive sweep                                                     |
-| `src/write/`       | the provider write port (`mail-writer.ts`: IMAP leg plus the Gmail label route) and the IMAP adapter (`imap-writer.ts`)             |
-| `src/http/`        | routes with `t` schemas per status, problem documents, the OpenAPI route                                                            |
-| `src/cli/`         | the `mail` CLI over the API                                                                                                         |
-| `migrations/`      | the schema, the `messages_v` / `attachments_v` views granted to `mail_read`                                                         |
+| Path               | Holds                                                                                                                                                                           |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/index.ts`     | boot order: env, telemetry, migrate, compose, listen, schedules; the drain                                                                                                      |
+| `src/sync/`        | IMAP port and adapter, folder choice, per-account pass, ingest, bodies, the loop; `gmail/` the API client, message mapping and pass                                             |
+| `src/google/`      | OAuth (consent, token store, refresh), token encryption, the errors the Google adapters throw                                                                                   |
+| `src/calendar/`    | the Calendar adapter: reads, and event create, update and delete behind a path allowlist                                                                                        |
+| `src/classify/`    | the model port (prompts shared with `../../src/enrich`, `../../src/llm`) and the window worker                                                                                  |
+| `src/read/`        | the read queries and the live provider fetch (raw source, attachments)                                                                                                          |
+| `src/attachments/` | the blob cache, text and OCR, the text worker, document rules and export, the share writer                                                                                      |
+| `src/cleanup/`     | report, rules, batches, execution, the one-click unsubscribe, the archive sweep                                                                                                 |
+| `src/write/`       | cleanup moves (`mail-writer.ts`, `imap-writer.ts`); drafts, labels, flags (`drafts.ts`, `labels.ts`, `provider.ts`, `imap-edits.ts`, `names.ts`, `mime.ts`); events; `audit.ts` |
+| `src/http/`        | routes with `t` schemas per status, problem documents, the OpenAPI route                                                                                                        |
+| `src/cli/`         | the `mail` CLI over the API                                                                                                                                                     |
+| `migrations/`      | the schema, the `messages_v` / `attachments_v` views granted to `mail_read`                                                                                                     |

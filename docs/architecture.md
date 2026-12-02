@@ -525,7 +525,7 @@ What they settle, replacing §Lean store and D1's reading side:
   left (the filer's default after the owner's cleanup comment): the cleanup decides on cheap data, and the model
   never reads the junk.
 - **Read-only in the first row.** Every route was GET, one bearer per consumer; writes came later with their own
-  keys and an audit row: D7 adds trash and archive, drafts and labels follow with row mail-writes.
+  keys and an audit row: D7 adds trash and archive, D8 drafts, labels, flags and calendar events.
 
 ### D7 — Cleanup: the owner approves, the core carries it out (2026-12-02)
 
@@ -543,6 +543,24 @@ shield us against such and the accumulation of that"). What it settles:
 - **A rule per decided sender**: new mail is tiered noise without a model call; archiving on arrival is a per-rule
   switch and off by default (decision 4 of the concept).
 - **Every provider write is audited** (`audit`: who, what, which message, the answer), one row per message.
+
+### D8 — Writes: drafts, labels, flags and events, behind write keys (2026-12-02)
+
+Row mail-writes, from the owner's decision that agents may create and update drafts and labels but never send or delete.
+Spike: `docs/spikes/mail-writes.md`.
+
+- **A write key is a separate token.** `MAIL_CORE_WRITE_KEYS` names which entries of `MAIL_CORE_TOKENS` may write (and the
+  owner's `session` always may); the default agent key stays read-only and gets 403 on every write route.
+- **A draft is replaced, not edited in place, on Proton.** APPEND the new version, expunge the old in Drafts: Bridge
+  leaves no copy in Trash. Gmail keeps the draft id through `drafts.update`. A key changes only the drafts it created
+  (`drafts` table); the content is never stored here.
+- **Labels in one namespace.** Gmail `gw/<name>`, Proton `Labels/gw-<name>`: Bridge refuses nested labels. The caller sends
+  a name, never a path, so a write cannot reach the owner's own labels.
+- **Events: create and change anywhere, delete only what the core made, never invite.** Agents' writes pass
+  `sendUpdates=none`; only the owner's own call may ask Google to mail an attendee.
+- **No send path.** No SMTP client and no Gmail send call; the draft is plain text built by the core. The no-send test
+  covers the new Gmail paths and bans an SMTP import.
+- **One audit row per write**, failures included, ids and names only; the table is append-only (trigger).
 
 ## Constraints the design honours
 

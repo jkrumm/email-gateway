@@ -18,6 +18,7 @@ const ports: CliPorts = {
     return { exitCode: await proc.exited, stdout }
   },
   exists: (path) => Bun.file(path).exists(),
+  readText: (path) => (path === '-' ? Bun.stdin.text() : Bun.file(path).text()),
   isDirectory: (path) =>
     stat(path).then(
       (entry) => entry.isDirectory(),

@@ -147,3 +147,46 @@ export type CleanupBatch = {
   readonly failed: number
   readonly error: string | null
 }
+
+export type Draft = {
+  readonly id: number
+  readonly account: string
+  readonly createdBy: string
+  readonly state: string
+  readonly version: number
+  readonly replyTo: number | null
+  readonly createdAt: string
+  readonly updatedAt: string
+}
+
+export type DraftChange = { readonly draft: Draft; readonly previousRemains: boolean }
+
+export type DraftList = { readonly drafts: readonly Draft[] }
+
+export type LabelChange = {
+  readonly added: readonly string[]
+  readonly removed: readonly string[]
+  readonly absent: readonly string[]
+}
+
+export type CalendarEvent = {
+  readonly id: string
+  readonly calendarId: string
+  readonly calendarName: string
+  readonly title: string
+  readonly description: string | null
+  readonly location: string | null
+  readonly start: string
+  readonly end: string
+  readonly allDay: boolean
+  readonly status: string
+  readonly recurring: boolean
+  readonly htmlLink: string | null
+}
+
+export type EventChange = { readonly event: CalendarEvent }
+
+/** Event titles and calendar names are other people's text. */
+export type EventList = { readonly untrusted: true; readonly events: readonly CalendarEvent[] }
+
+export type Ok = { readonly ok: true }

@@ -1,9 +1,9 @@
 /**
  * The Gmail REST client the sync and the cleanup need, and nothing more. Every request goes through one allowlist of
- * method and path: the read endpoints (GET) and one write, messages.batchModify (POST, labels only). Anything outside
- * it throws before a request leaves, so no code in this core can send or delete mail (neither of Gmail's two send calls
- * is on it, and test/no-send.test.ts fails when either is named anywhere in src/). Row mail-writes widens the list for
- * drafts and labels, never for sending.
+ * method and path: the read endpoints (GET), messages.batchModify and labels.create (POST), and the three draft calls
+ * (create, update, delete, on a draft id that is not "send"). Anything outside it throws before a request leaves, so no
+ * code in this core can send or delete mail: neither of Gmail's two send calls is on it, `DELETE /messages/{id}` is not
+ * either, and test/no-send.test.ts fails when a send is named anywhere in src/.
  */
 import type { FetchLike } from '../../google/auth.ts'
 import { GoogleError } from '../../google/errors.ts'
@@ -16,10 +16,15 @@ const unanswered = (): never => {
 
 const BASE = 'https://gmail.googleapis.com/gmail/v1/users/me'
 
+/** One draft: its id is Gmail's, and never the one word that would turn the path into Gmail's send call. */
+const DRAFT_PATH = /^\/drafts\/(?!send$)[A-Za-z0-9_-]+$/
+
 /** The only paths (after the user) a request may name, by method. */
 const ALLOWED = {
   GET: [/^\/profile$/, /^\/labels$/, /^\/messages$/, /^\/messages\/[0-9a-f]+$/, /^\/history$/],
-  POST: [/^\/messages\/batchModify$/],
+  POST: [/^\/messages\/batchModify$/, /^\/labels$/, /^\/drafts$/],
+  PUT: [DRAFT_PATH],
+  DELETE: [DRAFT_PATH],
 } as const
 
 /** Gmail's limit of ids in one batchModify call. */
@@ -74,6 +79,17 @@ export interface GmailApi {
     readonly addLabelIds?: readonly string[]
     readonly removeLabelIds?: readonly string[]
   }): Promise<void>
+  /** Saves a draft from an RFC 822 source and returns its id; `threadId` puts a reply into its thread. */
+  createDraft(input: { readonly raw: string; readonly threadId?: string }): Promise<string>
+  /** Replaces the content of a draft; its id stays. False when the draft no longer exists. */
+  updateDraft(
+    id: string,
+    input: { readonly raw: string; readonly threadId?: string },
+  ): Promise<boolean>
+  /** Discards a draft (the draft only, never a sent message). False when it no longer exists. */
+  deleteDraft(id: string): Promise<boolean>
+  /** The id of the user label with this name, created when there is none. */
+  ensureLabel(name: string): Promise<string>
 }
 
 export type GmailApiDeps = {
@@ -81,6 +97,12 @@ export type GmailApiDeps = {
   readonly accessToken: (options?: { fresh?: boolean }) => Promise<string>
   readonly fetch?: FetchLike
 }
+
+/** The message resource a draft call takes: the RFC 822 source, base64url, in its thread when it replies. */
+const draftMessage = (raw: string, threadId: string | undefined) => ({
+  raw: Buffer.from(raw).toString('base64url'),
+  ...(threadId === undefined ? {} : { threadId }),
+})
 
 const messageIds = (entries: unknown): string[] =>
   list(entries)
@@ -92,7 +114,7 @@ export function createGmailApi(deps: GmailApiDeps): GmailApi {
 
   /** One request to an allowed method and path; `undefined` for a 404. The caller reads the body. */
   const request = async (
-    method: 'GET' | 'POST',
+    method: keyof typeof ALLOWED,
     path: string,
     query: Record<string, string | string[] | undefined> = {},
     body?: unknown,
@@ -118,10 +140,25 @@ export function createGmailApi(deps: GmailApiDeps): GmailApi {
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       }).catch(unanswered)
       if (response.status === 401 && attempt === 0) continue
-      if (response.status === 404 && method === 'GET') return undefined
+      if (response.status === 404 && method !== 'POST') return undefined
       if (!response.ok) throw new GoogleError(response.status)
       return response
     }
+  }
+
+  /** Label id to name for the user's own labels; system labels keep their ids. */
+  const userLabels = async (): Promise<Map<string, string>> => {
+    const body = await get('/labels')
+    const names = new Map<string, string>()
+    for (const entry of list(body?.['labels'])) {
+      const label = asJson(entry)
+      const id = label['id']
+      const name = label['name']
+      if (typeof id === 'string' && typeof name === 'string' && label['type'] === 'user') {
+        names.set(id, name)
+      }
+    }
+    return names
   }
 
   /** GET one allowed path as JSON; `undefined` for a 404. */
@@ -136,25 +173,57 @@ export function createGmailApi(deps: GmailApiDeps): GmailApi {
       if (ids.length > BATCH_MODIFY_LIMIT) throw new Error('gmail_batch_too_large')
       await request('POST', '/messages/batchModify', {}, { ids, addLabelIds, removeLabelIds })
     },
+    async createDraft({ raw, threadId }) {
+      const response = await request(
+        'POST',
+        '/drafts',
+        {},
+        { message: draftMessage(raw, threadId) },
+      )
+      const id = asJson(await response?.json().catch(unanswered))['id']
+      if (typeof id !== 'string') throw new GoogleError(502)
+      return id
+    },
+    async updateDraft(id, { raw, threadId }) {
+      const response = await request(
+        'PUT',
+        `/drafts/${id}`,
+        {},
+        { id, message: draftMessage(raw, threadId) },
+      )
+      return response !== undefined
+    },
+    async deleteDraft(id) {
+      return (await request('DELETE', `/drafts/${id}`)) !== undefined
+    },
+    async ensureLabel(name) {
+      const existing = [...(await userLabels())].find(([, label]) => label === name)
+      if (existing) return existing[0]
+      try {
+        const response = await request(
+          'POST',
+          '/labels',
+          {},
+          { name, labelListVisibility: 'labelShow', messageListVisibility: 'show' },
+        )
+        const id = asJson(await response?.json().catch(unanswered))['id']
+        if (typeof id !== 'string') throw new GoogleError(502)
+        return id
+      } catch (error) {
+        // A label made in between (409): read it back instead of failing.
+        if (!(error instanceof GoogleError) || error.status !== 409) throw error
+        const again = [...(await userLabels())].find(([, label]) => label === name)
+        if (again) return again[0]
+        throw error
+      }
+    },
     async profile() {
       const body = await get('/profile')
       const historyId = body?.['historyId']
       if (typeof historyId !== 'string') throw new GoogleError(502)
       return { historyId }
     },
-    async labels() {
-      const body = await get('/labels')
-      const names = new Map<string, string>()
-      for (const entry of list(body?.['labels'])) {
-        const label = asJson(entry)
-        const id = label['id']
-        const name = label['name']
-        if (typeof id === 'string' && typeof name === 'string' && label['type'] === 'user') {
-          names.set(id, name)
-        }
-      }
-      return names
-    },
+    labels: userLabels,
     async list(pageToken) {
       const body = await get('/messages', {
         maxResults: '500',

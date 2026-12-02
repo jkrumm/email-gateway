@@ -2,6 +2,8 @@
 import { expect, test } from 'bun:test'
 import type { FetchMessageObject } from 'imapflow'
 import { accountId, parseEnv } from '../src/env.ts'
+import { buildMime, isAddress, isHeaderSafe } from '../src/write/mime.ts'
+import { gmailLabelName, isLabelName, protonLabelFolder } from '../src/write/names.ts'
 import { selectFolders } from '../src/sync/folders.ts'
 import { identityOf } from '../src/sync/identity.ts'
 import { attachmentsOf, headerValue, toHeaderRecord } from '../src/sync/imap.ts'
@@ -215,4 +217,77 @@ test('small helpers', () => {
   expect(errorCode(new TypeError('x'))).toBe('TypeError')
   expect(errorCode('x')).toBe('unknown')
   expect(containsPattern('50%_off\\')).toBe('%50\\%\\_off\\\\%')
+})
+
+test('MAIL_CORE_WRITE_KEYS names the keys that may write, and a name without a token stops the boot', () => {
+  const tokens = `agent:${'a'.repeat(32)},writer:${'w'.repeat(32)}`
+  expect(parseEnv({ ...base, MAIL_CORE_TOKENS: tokens }).writeKeys.size).toBe(0)
+  expect([
+    ...parseEnv({ ...base, MAIL_CORE_TOKENS: tokens, MAIL_CORE_WRITE_KEYS: ' writer, ' }).writeKeys,
+  ]).toEqual(['writer'])
+  expect(() =>
+    parseEnv({ ...base, MAIL_CORE_TOKENS: tokens, MAIL_CORE_WRITE_KEYS: 'writer,typo' }),
+  ).toThrow('MAIL_CORE_WRITE_KEYS')
+})
+
+test('label names are lower case words, and each provider gets its own spelling of the gw namespace', () => {
+  for (const name of ['needs-me', 'a', '2026', 'x'.repeat(40)]) expect(isLabelName(name)).toBe(true)
+  for (const name of ['', 'Needs', 'a/b', '-x', 'a b', '..', 'x'.repeat(41), 'gw/x', 'ä']) {
+    expect(isLabelName(name)).toBe(false)
+  }
+  expect(protonLabelFolder('needs-me')).toBe('Labels/gw-needs-me')
+  expect(gmailLabelName('needs-me')).toBe('gw/needs-me')
+})
+
+test('a draft source has CRLF headers, an encoded subject, a base64 body and the reply headers', () => {
+  const raw = buildMime({
+    from: 'me@example.com',
+    to: ['a@example.com', 'b@example.com'],
+    cc: ['c@example.com'],
+    subject: 'Grüße aus Köln, ein sehr langer Betreff mit vielen Wörtern darin',
+    body: 'Zeile 1\nZeile 2 — ünïcode',
+    messageId: '<gw-1@example.com>',
+    inReplyTo: '<p@example.com>',
+    references: Array.from({ length: 12 }, (_, n) => `<ref-number-${n}@example.com>`),
+    date: new Date('2026-12-02T12:00:00Z'),
+  })
+  const [head, body] = raw.split('\r\n\r\n') as [string, string]
+  expect(head).toContain('To: a@example.com, b@example.com\r\nCc: c@example.com')
+  expect(head).toContain('Date: Wed, 02 Dec 2026 12:00:00 +0000')
+  expect(head).toContain('In-Reply-To: <p@example.com>')
+  expect(head).not.toMatch(/[^\r]\n/)
+  expect(head.split('\r\n').every((line) => line.length <= 78)).toBe(true)
+  const subject = /Subject: ((?:.|\r\n )*)/.exec(head)![1]!.replaceAll('\r\n ', ' ')
+  expect(subject.split(' ').every((word) => /^=\?UTF-8\?B\?[A-Za-z0-9+/=]+\?=$/.test(word))).toBe(
+    true,
+  )
+  expect(
+    Buffer.from(
+      subject
+        .split(' ')
+        .map((word) => Buffer.from(word.slice(10, -2), 'base64').toString())
+        .join(''),
+    ).toString(),
+  ).toBe('Grüße aus Köln, ein sehr langer Betreff mit vielen Wörtern darin')
+  expect(Buffer.from(body.replaceAll('\r\n', ''), 'base64').toString()).toBe(
+    'Zeile 1\r\nZeile 2 — ünïcode',
+  )
+})
+
+test('what can sit in a header or a recipient list is checked, so a value cannot add a header', () => {
+  expect(isHeaderSafe('a subject')).toBe(true)
+  for (const value of ['a\r\nBcc: x@example.com', 'a\nb', 'a\rb', 'a\u0000b']) {
+    expect(isHeaderSafe(value)).toBe(false)
+  }
+  expect(isAddress('a.b+c@sub.example.com')).toBe(true)
+  for (const value of [
+    'a@b',
+    'a b@example.com',
+    'a@example.com, b@example.com',
+    '"x"@example.com',
+    '<a@example.com>',
+    'a@@example.com',
+  ]) {
+    expect(isAddress(value)).toBe(false)
+  }
 })

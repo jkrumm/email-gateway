@@ -37,13 +37,14 @@ public (no bearer); a one-shot state with PKCE guards the return.
 | Credential refused  | `invalid_grant` marks it invalid once: `/accounts` shows `reauth_required`, nothing retries, IMAP takes over if its app password is set. A new consent clears it             |
 
 Raw source and attachments of an API account are read with `messages.get` (attachments are cut from the source in MIME
-order). The sync is read-only: the Gmail client has an allowlist of GET endpoints and `test/no-send.test.ts` fails when
-either of Gmail's send calls is named anywhere in `src/`.
+order). The sync is read-only. The Gmail client has an allowlist of endpoints (the GETs, `messages.batchModify`,
+`labels.create` and the three draft calls, §Writes), and `test/no-send.test.ts` fails when either of Gmail's send calls is
+named anywhere in `src/`.
 
 ## Calendar
 
 Live reads from Google Calendar with the same credential; nothing is stored. Titles, descriptions and locations are
-written by other people, so the answer carries `untrusted: true`.
+written by other people, so the answer carries `untrusted: true`. Writes are in §Writes.
 
 | Route                         | Answer                                                                                                                                                                  |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -68,6 +69,42 @@ Bearer on every route but `/health`; errors are problem documents. `openapi.json
 | `POST /messages/:id/attachments/:ordinal/export`     | hands the attachment to the documents inbox now (any age, any kind); `503` while `DOCUMENTS_DIR` is unset                                                                                                                                                                   |
 | `GET /threads/:id`, `GET /topics`, `GET /topics/:id` | a thread or topic with its messages                                                                                                                                                                                                                                         |
 
+## Writes
+
+Drafts, labels, flags and calendar events, on the provider, behind a write key and an audit row. **Nothing here sends mail**:
+no SMTP client, no Gmail send call; a draft is saved in the mailbox and the owner sends it from their own client. A
+write needs a key named in `MAIL_CORE_WRITE_KEYS` (names from `MAIL_CORE_TOKENS`) or the owner's `session`; every other
+key, the default agent key included, gets 403 on each route below. A malformed body answers 422 before the key is
+checked, since validation runs first.
+
+| Route                                              | Does                                                                                                                                                                                                                                                                         |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /drafts`                                     | `{account?, replyTo?, to?, cc?, subject?, body}`: a new draft, or a reply to a mirrored message (`replyTo` is its id; the account, recipient, `Re:` subject, `In-Reply-To` and `References` come from it, and a Gmail reply goes into the message's thread). Plain text only |
+| `PUT /drafts/:id`                                  | `{to?, cc?, subject?, body}`: replaces the whole content. Gmail keeps the draft id; Proton saves the new version and removes the old (docs/spikes/mail-writes.md). `previousRemains: true` when the old version could not be removed                                         |
+| `POST /drafts/:id/discard`                         | removes the draft from the provider                                                                                                                                                                                                                                          |
+| `GET /drafts`, `GET /drafts/:id`                   | the drafts the core made (id, account, key, state, version); open to every token, content is never kept here                                                                                                                                                                 |
+| `POST /messages/:id/labels`                        | `{add?, remove?}`: names `[a-z0-9-]{1,40}`; Proton `Labels/gw-<name>` (COPY in, expunge the copy out), Gmail `gw/<name>`, created on first use. `absent` lists removals the message did not carry                                                                            |
+| `POST /messages/:id/flags`                         | `{seen?, starred?}`                                                                                                                                                                                                                                                          |
+| `POST /api/calendar/events`                        | `{calendarId?, title, start, end, timeZone?, description?, location?, attendees?, sendUpdates?}` on any of the owner's calendars (default `primary`); a time is an RFC 3339 date-time, or a date for an all-day event                                                        |
+| `PATCH /api/calendar/events/:calendarId/:eventId`  | the same fields, all optional; any event                                                                                                                                                                                                                                     |
+| `DELETE /api/calendar/events/:calendarId/:eventId` | only an event this core created (`calendar_events`); any other is 409 `not_ours` and no request leaves                                                                                                                                                                       |
+
+**Whose.** A key updates and discards only the drafts it created (403 otherwise); `session` any. A write key labels
+only inside `gw/` (the name is never a path) and cannot touch the owner's labels. A draft the owner sent or
+deleted in their own client is marked discarded on the next update (409 `draft_gone`).
+
+**Invitations.** Agents' calendar writes always send `sendUpdates=none`: asking for `all` or `externalOnly` is 403 unless the
+call is `session`'s, so only the owner's own call can make Google mail an attendee.
+
+**Audit.** One `audit` row per write, failures included: the key (`actor`), the action (`draft.create`, `draft.update`,
+`draft.discard`, `label.add`, `label.remove`, `flag.set`, `event.create`, `event.update`, `event.delete`), the account and
+message, and `detail.result` (`ok`, or the provider's error class). Ids and label names only; never a subject, address or
+body. A trigger refuses `UPDATE` and `DELETE` on the table.
+
+**Mirror.** A write does not touch the mirror: the next sync shows the label or the flag. A provider refusal is 502
+`provider_error` with the error class; 409 `reauth_required` when Google's consent is gone; 409 `no_location` for a message
+only in Trash or not synced.
+
 ## Cleanup
 
 Senders and mailing lists ranked from the header mirror, trash and one-click unsubscribe on the owner's approval, and rules that keep a decided sender out of the inbox.
@@ -87,11 +124,11 @@ Senders and mailing lists ranked from the header mirror, trash and one-click uns
 
 **Rules.** New mail from a ruled sender is stored with tier `noise` (model `rule:cleanup`) and never reaches the classifier. With a rule's `archive` switch on, the pass that ingested it moves it out of the inbox (Proton to Archive, Gmail drops the Inbox label; for a message only the API knows, `batchModify` removes `INBOX`), once per message (the `archive` audit row is the mark).
 
-**Limits.** A batch holds at most 20,000 messages. A batch that was running when the process stopped is marked failed (`interrupted`); its moves are audited, and a new proposal skips what is already in Trash. The IMAP adapter (`src/write/imap-writer.ts`) is exercised against the providers, not in tests; the Gmail API leg (`src/write/mail-writer.ts`) runs in tests on a fake Google. **A Gmail account read only through the API** (no app password) needs the stored credential to carry `gmail.modify` (the consent asks for it); Google's refusal (`forbidden`) fails the batch with that reason and changes no label, and a new consent fixes it. The only write the Gmail client can make is `messages.batchModify`: no send, no delete, no drafts.
+**Limits.** A batch holds at most 20,000 messages. A batch that was running when the process stopped is marked failed (`interrupted`); its moves are audited, and a new proposal skips what is already in Trash. The IMAP adapter (`src/write/imap-writer.ts`) is exercised against the providers, not in tests; the Gmail API leg (`src/write/mail-writer.ts`) runs in tests on a fake Google. **A Gmail account read only through the API** (no app password) needs the stored credential to carry `gmail.modify` (the consent asks for it); Google's refusal (`forbidden`) fails the batch with that reason and changes no label, and a new consent fixes it. The cleanup's only Gmail write is `messages.batchModify`; the rest of the client's writes are §Writes.
 
 ## CLI
 
-`mail search`, `read`, `raw`, `thread`, `topic`, `attachments`, `attachment`, `export`, `accounts`, `cleanup` (the report, `--new` for the weekly view), `propose`, `batches`; `mail <verb> --help`,
+`mail search`, `read`, `raw`, `thread`, `topic`, `attachments`, `attachment`, `export`, `accounts`, `cleanup` (the report, `--new` for the weekly view), `propose`, `batches`; the write verbs `draft` (`create`, `update`, `discard`, `list`, `show`; the body from `--body` or `--body-file`, `-` for stdin), `label` (`add`, `remove`), `flag` and `calendar` (`list`, `create`, `update`, `delete`), which need a write key; `mail <verb> --help`,
 `--format json` on every verb. `mail attachment <id> --out <dir>` saves every file attachment of a message (`<id> <ordinal>` one;
 `--text` prints the text read from it) and checks the bytes against the hash the core sent; `mail export <id> [<ordinal>]` files a PDF
 into the documents inbox. `MAIL_URL` (default the loopback port) and `MAIL_TOKEN`, else the token reference in
@@ -99,24 +136,25 @@ into the documents inbox. `MAIL_URL` (default the loopback port) and `MAIL_TOKEN
 
 ## Environment
 
-| Variable                                                                              | Default                      | What                                                                                             |
-| ------------------------------------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------ |
-| `DATABASE_URL`                                                                        | required                     | the launch script sets the socket URL of database `mail`                                         |
-| `MAIL_CORE_TOKENS`                                                                    | required                     | `name:token` pairs, 32+ characters each; the entry named `session` is the owner's app (§Cleanup) |
-| `IMAP_HOST`, `IMAP_PORT`                                                              | unset, 1143                  | Bridge; unset skips Proton                                                                       |
-| `IMAP_USER`, `IMAP_PASSWORD`, `IMAP_USER_<n>`, `IMAP_PASSWORD_<n>`                    |                              | one pair per Proton address, any number                                                          |
-| `IMAP_TLS_INSECURE`, `IMAP_TLS_CERT`                                                  |                              | Bridge's self-signed certificate: accept it on the tailnet, or pin it (PEM)                      |
-| `GMAIL_IMAP_USER`, `GMAIL_IMAP_APP_PASSWORD` (`_<n>`)                                 |                              | one pair per Gmail account                                                                       |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URL`, `GOOGLE_TOKEN_KEY` | unset                        | the OAuth client and the 32-byte base64 key for the stored token; all four or none               |
-| `GOOGLE_ACCOUNT`                                                                      | first Gmail IMAP user        | the Gmail address the consent must belong to; needs no app password                              |
-| `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`                                            | unset                        | classification and topics; unset leaves them off                                                 |
-| `SYNC_INTERVAL_MS`, `CLASSIFY_WINDOW_DAYS`                                            | 60000, 30                    |                                                                                                  |
-| `ATTACHMENT_CACHE_DIR`                                                                | `~/.mail-core/attachments`   | content-addressed attachment cache, `<aa>/<sha256>`                                              |
-| `DOCUMENTS_DIR`                                                                       | unset                        | the Dokumente share root; unset turns the documents export off                                   |
-| `EXPORT_HORIZON_MONTHS`                                                               | 24                           | how far back the export reaches                                                                  |
-| `HC_BIN`, `OCR_BIN`, `OCR_LANGUAGES`                                                  | `hc`, `ocrmypdf`, `deu+eng`  | the herdr core client the share is written through; OCRmyPDF (`off` disables)                    |
-| `PORT`, `HOST`, `APP_ENV`, `GIT_SHA`                                                  | 7742, loopback, dev, unknown | `APP_ENV=prod` needs a commit sha                                                                |
-| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `HOST_LABEL`             | unset                        | telemetry through basalt-server                                                                  |
+| Variable                                                                              | Default                      | What                                                                                                   |
+| ------------------------------------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `DATABASE_URL`                                                                        | required                     | the launch script sets the socket URL of database `mail`                                               |
+| `MAIL_CORE_TOKENS`                                                                    | required                     | `name:token` pairs, 32+ characters each; the entry named `session` is the owner's app (§Cleanup)       |
+| `MAIL_CORE_WRITE_KEYS`                                                                | unset                        | comma list of names from `MAIL_CORE_TOKENS` that may write (§Writes); unset leaves every key read-only |
+| `IMAP_HOST`, `IMAP_PORT`                                                              | unset, 1143                  | Bridge; unset skips Proton                                                                             |
+| `IMAP_USER`, `IMAP_PASSWORD`, `IMAP_USER_<n>`, `IMAP_PASSWORD_<n>`                    |                              | one pair per Proton address, any number                                                                |
+| `IMAP_TLS_INSECURE`, `IMAP_TLS_CERT`                                                  |                              | Bridge's self-signed certificate: accept it on the tailnet, or pin it (PEM)                            |
+| `GMAIL_IMAP_USER`, `GMAIL_IMAP_APP_PASSWORD` (`_<n>`)                                 |                              | one pair per Gmail account                                                                             |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URL`, `GOOGLE_TOKEN_KEY` | unset                        | the OAuth client and the 32-byte base64 key for the stored token; all four or none                     |
+| `GOOGLE_ACCOUNT`                                                                      | first Gmail IMAP user        | the Gmail address the consent must belong to; needs no app password                                    |
+| `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`                                            | unset                        | classification and topics; unset leaves them off                                                       |
+| `SYNC_INTERVAL_MS`, `CLASSIFY_WINDOW_DAYS`                                            | 60000, 30                    |                                                                                                        |
+| `ATTACHMENT_CACHE_DIR`                                                                | `~/.mail-core/attachments`   | content-addressed attachment cache, `<aa>/<sha256>`                                                    |
+| `DOCUMENTS_DIR`                                                                       | unset                        | the Dokumente share root; unset turns the documents export off                                         |
+| `EXPORT_HORIZON_MONTHS`                                                               | 24                           | how far back the export reaches                                                                        |
+| `HC_BIN`, `OCR_BIN`, `OCR_LANGUAGES`                                                  | `hc`, `ocrmypdf`, `deu+eng`  | the herdr core client the share is written through; OCRmyPDF (`off` disables)                          |
+| `PORT`, `HOST`, `APP_ENV`, `GIT_SHA`                                                  | 7742, loopback, dev, unknown | `APP_ENV=prod` needs a commit sha                                                                      |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `HOST_LABEL`             | unset                        | telemetry through basalt-server                                                                        |
 
 ## Attachments
 

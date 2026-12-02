@@ -1,4 +1,4 @@
-import { CliError, type CliPorts } from './ports.ts'
+import { CliError, type CliPorts, type WriteMethod } from './ports.ts'
 import { resolveToken } from './token.ts'
 
 export type Query = Readonly<Record<string, string | undefined>>
@@ -6,6 +6,9 @@ export type Query = Readonly<Record<string, string | undefined>>
 export type MailApi = {
   readonly get: (path: string, query?: Query) => Promise<Response>
   readonly post: (path: string, body?: unknown) => Promise<Response>
+  readonly put: (path: string, body?: unknown) => Promise<Response>
+  readonly patch: (path: string, body?: unknown) => Promise<Response>
+  readonly del: (path: string) => Promise<Response>
 }
 
 const DEFAULT_BASE_URL = 'http://127.0.0.1:7742'
@@ -21,7 +24,10 @@ export async function connect(ports: CliPorts): Promise<MailApi> {
       1,
     )
   const baseUrl = (ports.env.MAIL_URL || DEFAULT_BASE_URL).replace(/\/+$/, '')
-  const send = async (path: string, init?: { readonly method: 'POST'; readonly body?: string }) => {
+  const send = async (
+    path: string,
+    init?: { readonly method: WriteMethod; readonly body?: string },
+  ) => {
     let response: Response
     try {
       response = await ports.fetch(`${baseUrl}${path}`, { Authorization: `Bearer ${token}` }, init)
@@ -31,10 +37,14 @@ export async function connect(ports: CliPorts): Promise<MailApi> {
     if (!response.ok) throw await failure(response)
     return response
   }
+  const write = (method: WriteMethod) => (path: string, body?: unknown) =>
+    send(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
   return {
     get: (path, query = {}) => send(`${path}${queryString(query)}`),
-    post: (path, body) =>
-      send(path, { method: 'POST', ...(body === undefined ? {} : { body: JSON.stringify(body) }) }),
+    post: write('POST'),
+    put: write('PUT'),
+    patch: write('PATCH'),
+    del: write('DELETE'),
   }
 }
 

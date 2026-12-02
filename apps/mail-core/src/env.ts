@@ -45,6 +45,8 @@ export type Env = {
   readonly version: string
   readonly databaseUrl: string
   readonly tokens: readonly NamedToken[]
+  /** Names from the tokens that may write drafts, labels, flags and calendar events; every other key is read-only. */
+  readonly writeKeys: ReadonlySet<string>
   readonly hostLabel: string | undefined
   readonly otlpEndpoint: string | undefined
   readonly otlpHeaders: string | undefined
@@ -77,6 +79,7 @@ const schema = z.object({
   GIT_SHA: z.string().default('unknown'),
   DATABASE_URL: z.string().min(1),
   MAIL_CORE_TOKENS: z.string().min(1),
+  MAIL_CORE_WRITE_KEYS: z.string().optional(),
   HOST_LABEL: z.string().optional(),
   OTEL_EXPORTER_OTLP_ENDPOINT: z.url().optional(),
   OTEL_EXPORTER_OTLP_HEADERS: z.string().optional(),
@@ -192,6 +195,28 @@ function googleFrom(
   }
 }
 
+/**
+ * MAIL_CORE_WRITE_KEYS: comma-separated names of keys in MAIL_CORE_TOKENS that may write. A name with no token is a
+ * mistake worth stopping the boot for: a typo would otherwise leave the writer silently read-only.
+ */
+function writeKeysFrom(
+  value: string | undefined,
+  tokens: readonly NamedToken[],
+): ReadonlySet<string> {
+  const names = (value ?? '')
+    .split(',')
+    .map((name) => name.trim())
+    .filter((name) => name !== '')
+  const known = new Set(tokens.map((token) => token.name))
+  const unknown = names.filter((name) => !known.has(name))
+  if (unknown.length > 0) {
+    throw new Error(
+      `MAIL_CORE_WRITE_KEYS: ${unknown.length} name(s) have no entry in MAIL_CORE_TOKENS`,
+    )
+  }
+  return new Set(names)
+}
+
 function llmFrom(parsed: z.infer<typeof schema>): LlmConfig | undefined {
   const { LLM_BASE_URL: baseUrl, LLM_API_KEY: apiKey, LLM_MODEL: model } = parsed
   return baseUrl && apiKey && model ? { baseUrl, apiKey, model } : undefined
@@ -224,6 +249,7 @@ export function parseEnv(source: Readonly<Record<string, string | undefined>>): 
     )
   }
   const env = parsed.data
+  const tokens = parseTokens(env.MAIL_CORE_TOKENS, 'MAIL_CORE_TOKENS')
   const imapAccounts = accountsFrom(set, env)
   const google = googleFrom(env, imapAccounts)
   // The Google account is a Gmail account even when it has no app password: the API reads it.
@@ -241,7 +267,8 @@ export function parseEnv(source: Readonly<Record<string, string | undefined>>): 
     appEnv: env.APP_ENV,
     version: env.GIT_SHA,
     databaseUrl: env.DATABASE_URL,
-    tokens: parseTokens(env.MAIL_CORE_TOKENS, 'MAIL_CORE_TOKENS'),
+    tokens,
+    writeKeys: writeKeysFrom(env.MAIL_CORE_WRITE_KEYS, tokens),
     hostLabel: env.HOST_LABEL,
     otlpEndpoint: env.OTEL_EXPORTER_OTLP_ENDPOINT,
     otlpHeaders: env.OTEL_EXPORTER_OTLP_HEADERS,

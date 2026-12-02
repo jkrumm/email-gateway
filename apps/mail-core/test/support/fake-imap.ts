@@ -164,6 +164,24 @@ export class FakeImap {
     for (const message of messages) this.add(path, message)
   }
 
+  /** The message under a UID, for a test that checks what a write left on the provider. */
+  messageAt(path: string, uid: number): FakeMessage | undefined {
+    return this.folders.get(path)?.messages.get(uid)
+  }
+
+  /** The UIDs and messages of a folder, oldest first. */
+  entries(path: string): [number, FakeMessage][] {
+    return [...(this.folders.get(path)?.messages.entries() ?? [])]
+  }
+
+  setFlags(path: string, uid: number, flags: string[]): void {
+    const folder = this.get(path)
+    const message = folder.messages.get(uid)
+    if (!message) throw new Error('no such message')
+    folder.modseq += 1
+    folder.messages.set(uid, { ...message, flags, modseq: folder.modseq })
+  }
+
   private get(path: string): Folder {
     const folder = this.folders.get(path)
     if (!folder) throw new Error(`no folder ${path}`)

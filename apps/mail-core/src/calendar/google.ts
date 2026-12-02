@@ -11,6 +11,14 @@ const unanswered = (): never => {
 }
 
 const BASE = 'https://www.googleapis.com/calendar/v3'
+
+/** The only paths a request may name: the calendar list and one calendar's events (no import, move, watch or quickAdd). */
+const ALLOWED = {
+  GET: [/^\/users\/me\/calendarList$/, /^\/calendars\/[^/]+\/events$/],
+  POST: [/^\/calendars\/[^/]+\/events$/],
+  PATCH: [/^\/calendars\/[^/]+\/events\/[A-Za-z0-9_-]+$/],
+  DELETE: [/^\/calendars\/[^/]+\/events\/[A-Za-z0-9_-]+$/],
+} as const
 const PAGE_SIZE = 250
 
 export type CalendarInfo = {
@@ -48,14 +56,79 @@ export type EventQuery = {
   readonly limit: number
 }
 
+/** Whether Google mails the attendees about a change. The core's own writes use 'none' unless the owner's call says otherwise. */
+export type SendUpdates = 'none' | 'all' | 'externalOnly'
+
+/** What an event write sets. A time is an RFC 3339 date-time, or a date (2026-12-07) for an all-day event. */
+export type EventFields = {
+  readonly title?: string | undefined
+  readonly description?: string | undefined
+  readonly location?: string | undefined
+  readonly start?: string | undefined
+  readonly end?: string | undefined
+  /** IANA zone for a date-time without an offset */
+  readonly timeZone?: string | undefined
+  readonly attendees?: readonly string[] | undefined
+}
+
 export interface CalendarPort {
   calendars(): Promise<CalendarInfo[]>
   events(query: EventQuery): Promise<CalendarEvent[]>
+  create(calendarId: string, fields: EventFields, sendUpdates: SendUpdates): Promise<CalendarEvent>
+  /** Changes the fields given; null when the event does not exist. */
+  update(
+    calendarId: string,
+    eventId: string,
+    fields: EventFields,
+    sendUpdates: SendUpdates,
+  ): Promise<CalendarEvent | null>
+  /** Deletes one event; false when it does not exist. */
+  remove(calendarId: string, eventId: string): Promise<boolean>
 }
 
 export type CalendarDeps = {
   readonly accessToken: (options?: { fresh?: boolean }) => Promise<string>
   readonly fetch?: FetchLike
+}
+
+const whenOf = (value: string, timeZone: string | undefined) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? { date: value }
+    : { dateTime: value, ...(timeZone === undefined ? {} : { timeZone }) }
+
+/** The Calendar API's event resource for the fields set. */
+function eventBody(fields: EventFields): Record<string, unknown> {
+  return {
+    ...(fields.title === undefined ? {} : { summary: fields.title }),
+    ...(fields.description === undefined ? {} : { description: fields.description }),
+    ...(fields.location === undefined ? {} : { location: fields.location }),
+    ...(fields.start === undefined ? {} : { start: whenOf(fields.start, fields.timeZone) }),
+    ...(fields.end === undefined ? {} : { end: whenOf(fields.end, fields.timeZone) }),
+    ...(fields.attendees === undefined
+      ? {}
+      : { attendees: fields.attendees.map((email) => ({ email })) }),
+  }
+}
+
+function toEvent(item: Json, calendar: { id: string; name: string }): CalendarEvent | undefined {
+  const id = text(item['id'])
+  const start = timeOf(item['start'])
+  const end = timeOf(item['end'])
+  if (!id || !start || !end) return undefined
+  return {
+    id,
+    calendarId: calendar.id,
+    calendarName: calendar.name,
+    title: text(item['summary']) ?? '',
+    description: text(item['description']),
+    location: text(item['location']),
+    start: start.at,
+    end: end.at,
+    allDay: start.allDay,
+    status: text(item['status']) ?? 'confirmed',
+    recurring: text(item['recurringEventId']) !== null,
+    htmlLink: text(item['htmlLink']),
+  }
 }
 
 const timeOf = (value: unknown): { at: string; allDay: boolean } | undefined => {
@@ -69,18 +142,43 @@ const timeOf = (value: unknown): { at: string; allDay: boolean } | undefined => 
 export function createCalendar(deps: CalendarDeps): CalendarPort {
   const doFetch: FetchLike = deps.fetch ?? ((input, init) => fetch(input, init))
 
-  const get = async (path: string, query: Record<string, string> = {}): Promise<Json> => {
+  /** One request to an allowed method and path; undefined for a 404 on a write, the JSON otherwise. */
+  const call = async (
+    method: keyof typeof ALLOWED,
+    path: string,
+    query: Record<string, string> = {},
+    body?: unknown,
+  ): Promise<Json | undefined> => {
+    if (!ALLOWED[method].some((pattern) => pattern.test(path))) {
+      throw new Error('calendar_path_not_allowed')
+    }
     const url = `${BASE}${path}?${new URLSearchParams(query).toString()}`
     for (let attempt = 0; ; attempt += 1) {
       const token = await deps.accessToken(attempt === 0 ? undefined : { fresh: true })
       const response = await doFetch(url, {
-        method: 'GET',
-        headers: { authorization: `Bearer ${token}` },
+        method,
+        headers: {
+          authorization: `Bearer ${token}`,
+          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       }).catch(unanswered)
       if (response.status === 401 && attempt === 0) continue
+      if (response.status === 404 && method !== 'GET' && method !== 'POST') return undefined
+      // Google answers a deleted event with 410 when it was deleted before.
+      if (response.status === 410 && method === 'DELETE') return undefined
       if (!response.ok) throw new GoogleError(response.status)
+      if (response.status === 204) return {}
       return asJson(await response.json().catch(unanswered))
     }
+  }
+
+  const get = async (path: string, query: Record<string, string> = {}): Promise<Json> =>
+    (await call('GET', path, query)) ?? {}
+
+  const nameOf = async (calendarId: string) => {
+    const known = (await calendars()).find((calendar) => calendar.id === calendarId)
+    return { id: calendarId, name: known?.name ?? calendarId }
   }
 
   const calendars = async (): Promise<CalendarInfo[]> => {
@@ -129,26 +227,10 @@ export function createCalendar(deps: CalendarDeps): CalendarPort {
             ...(pageToken ? { pageToken } : {}),
           })
           for (const entry of list(body['items'])) {
-            const item = asJson(entry)
-            const id = text(item['id'])
-            const start = timeOf(item['start'])
-            const end = timeOf(item['end'])
-            if (!id || !start || !end) continue
+            const event = toEvent(asJson(entry), calendar)
+            if (!event) continue
             taken += 1
-            events.push({
-              id,
-              calendarId: calendar.id,
-              calendarName: calendar.name,
-              title: text(item['summary']) ?? '',
-              description: text(item['description']),
-              location: text(item['location']),
-              start: start.at,
-              end: end.at,
-              allDay: start.allDay,
-              status: text(item['status']) ?? 'confirmed',
-              recurring: text(item['recurringEventId']) !== null,
-              htmlLink: text(item['htmlLink']),
-            })
+            events.push(event)
           }
           pageToken = taken < query.limit ? (text(body['nextPageToken']) ?? undefined) : undefined
         } while (pageToken)
@@ -159,6 +241,37 @@ export function createCalendar(deps: CalendarDeps): CalendarPort {
             Date.parse(a.start) - Date.parse(b.start) || a.calendarId.localeCompare(b.calendarId),
         )
         .slice(0, query.limit)
+    },
+    async create(calendarId, fields, sendUpdates) {
+      const body = await call(
+        'POST',
+        `/calendars/${encodeURIComponent(calendarId)}/events`,
+        { sendUpdates },
+        eventBody(fields),
+      )
+      const event = toEvent(asJson(body), await nameOf(calendarId))
+      if (!event) throw new GoogleError(502)
+      return event
+    },
+    async update(calendarId, eventId, fields, sendUpdates) {
+      const body = await call(
+        'PATCH',
+        `/calendars/${encodeURIComponent(calendarId)}/events/${eventId}`,
+        { sendUpdates },
+        eventBody(fields),
+      )
+      if (body === undefined) return null
+      const event = toEvent(body, await nameOf(calendarId))
+      if (!event) throw new GoogleError(502)
+      return event
+    },
+    async remove(calendarId, eventId) {
+      const body = await call(
+        'DELETE',
+        `/calendars/${encodeURIComponent(calendarId)}/events/${eventId}`,
+        { sendUpdates: 'none' },
+      )
+      return body !== undefined
     },
   }
 }

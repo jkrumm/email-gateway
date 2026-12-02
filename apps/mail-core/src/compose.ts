@@ -21,8 +21,10 @@ import { createGmailApi } from './sync/gmail/api.ts'
 import { createGmailTransport } from './sync/gmail/transport.ts'
 import { connectImap, type ImapConnect } from './sync/imap.ts'
 import { registerAccounts, startSync, type SyncLoop } from './sync/scheduler.ts'
+import { imapEdits } from './write/imap-edits.ts'
 import { imapWriter } from './write/imap-writer.ts'
 import { createMailWriter, type ImapWriter } from './write/mail-writer.ts'
+import { createProviderEdits, type ImapEdits } from './write/provider.ts'
 
 export type Step = { readonly name: string; run(): Promise<unknown> }
 
@@ -42,6 +44,8 @@ export type ComposeOptions = {
   readonly fetch?: (input: string, init?: RequestInit) => Promise<Response>
   /** replaces the IMAP leg of the provider write path; for tests */
   readonly writer?: ImapWriter
+  /** replaces the IMAP leg of drafts, labels and flags; for tests */
+  readonly edits?: ImapEdits
   /** replaces the one-click unsubscribe request; for tests */
   readonly unsubscribe?: Unsubscribe
 }
@@ -75,6 +79,10 @@ export async function compose(env: Env, options: ComposeOptions): Promise<Compos
     google && gmailApi ? createGmailTransport({ sql, auth: google.auth, api: gmailApi }) : undefined
   const writer = createMailWriter({
     imap: options.writer ?? imapWriter,
+    gmail: google && gmailApi ? { accountId: google.auth.accountId, api: gmailApi } : undefined,
+  })
+  const provider = createProviderEdits({
+    imap: options.edits ?? imapEdits,
     gmail: google && gmailApi ? { accountId: google.auth.accountId, api: gmailApi } : undefined,
   })
   await failInterrupted(sql)
@@ -116,6 +124,11 @@ export async function compose(env: Env, options: ComposeOptions): Promise<Compos
           accessToken: (fresh) => google.auth.accessToken(fresh),
           ...(options.fetch ? { fetch: options.fetch } : {}),
         }),
+      },
+      writes: {
+        writers: env.writeKeys,
+        sql,
+        drafts: { sql, accounts: env.accounts, provider },
       },
       cleanup: {
         sql,

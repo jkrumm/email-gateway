@@ -2,7 +2,11 @@ import type {
   Account,
   AttachmentInfo,
   AttachmentText,
+  CalendarEvent,
   CleanupBatch,
+  Draft,
+  DraftChange,
+  LabelChange,
   ReportRow,
   Mailbox,
   Message,
@@ -206,6 +210,54 @@ export function renderBatch(batch: CleanupBatch): string {
 export function renderBatches(batches: readonly CleanupBatch[]): string {
   if (batches.length === 0) return output(['(no batches)'])
   return batches.map(renderBatch).join('')
+}
+
+const PREVIOUS_KEPT = 'warning: the previous version could not be removed from the provider'
+
+export function renderDraft(draft: Draft): string {
+  return output([draftLine(draft)])
+}
+
+export function renderDraftChange(change: DraftChange): string {
+  return output([draftLine(change.draft), ...(change.previousRemains ? [PREVIOUS_KEPT] : [])])
+}
+
+export function renderDrafts(drafts: readonly Draft[]): string {
+  if (drafts.length === 0) return output(['(no drafts)'])
+  return output(drafts.map(draftLine))
+}
+
+function draftLine(draft: Draft): string {
+  return `${draft.id}  ${draft.state}  v${draft.version}  ${oneLine(draft.account)}  by ${oneLine(draft.createdBy)}  reply-to ${draft.replyTo ?? '-'}`
+}
+
+export function renderLabelChange(change: LabelChange): string {
+  const groups = [
+    { word: 'added', names: change.added },
+    { word: 'removed', names: change.removed },
+    { word: 'absent', names: change.absent },
+  ]
+  const lines = groups
+    .filter((group) => group.names.length > 0)
+    .map((group) => `${group.word}: ${group.names.map(oneLine).join(', ')}`)
+  return output(lines.length === 0 ? ['nothing changed'] : lines)
+}
+
+export function renderEvent(event: CalendarEvent): string {
+  return output([eventLine(event)])
+}
+
+export function renderEvents(events: readonly CalendarEvent[]): string {
+  if (events.length === 0) return output(['(no events)'])
+  return output(events.map(eventLine))
+}
+
+function eventLine(event: CalendarEvent): string {
+  return `${event.id}  ${oneLine(event.calendarId)}  ${event.start} -> ${event.end}  ${oneLine(event.title)}  [${oneLine(event.calendarName)}]`
+}
+
+export function renderOk(): string {
+  return output(['ok'])
 }
 
 function mebibytes(bytes: number): string {

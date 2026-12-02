@@ -17,11 +17,25 @@ import {
   renderSearch,
   renderThread,
   renderTopic,
+  renderDraft,
+  renderDraftChange,
+  renderDrafts,
+  renderEvent,
+  renderEvents,
+  renderLabelChange,
+  renderOk,
   renderTopics,
 } from './render.ts'
 import type {
   Account,
   AttachmentInfo,
+  Draft,
+  DraftChange,
+  DraftList,
+  EventChange,
+  EventList,
+  LabelChange,
+  Ok,
   AttachmentText,
   ExportResult,
   CleanupBatch,
@@ -42,6 +56,47 @@ const KINDS = ['sender', 'list'] as const
 const ORDERS = ['count', 'size', 'last'] as const
 const ACTIONS = ['trash', 'unsubscribe', 'trash_unsubscribe'] as const
 const BATCH_STATES = ['proposed', 'running', 'executed', 'failed', 'dismissed'] as const
+const DRAFT_ACTIONS = ['create', 'update', 'discard', 'list', 'show'] as const
+type DraftAction = (typeof DRAFT_ACTIONS)[number]
+const DRAFT_STATES = ['active', 'discarded'] as const
+const DRAFT_FLAGS: Readonly<Record<DraftAction, readonly string[]>> = {
+  create: ['account', 'reply-to', 'to', 'cc', 'subject', 'body', 'body-file'],
+  update: ['to', 'cc', 'subject', 'body', 'body-file'],
+  discard: [],
+  list: ['state', 'limit'],
+  show: [],
+}
+const DRAFT_WITH_ID: readonly DraftAction[] = ['update', 'discard', 'show']
+const LABEL_ACTIONS = ['add', 'remove'] as const
+const CALENDAR_ACTIONS = ['list', 'create', 'update', 'delete'] as const
+type CalendarAction = (typeof CALENDAR_ACTIONS)[number]
+const CALENDAR_FLAGS: Readonly<Record<CalendarAction, readonly string[]>> = {
+  list: ['from', 'to', 'calendars', 'limit'],
+  create: [
+    'calendar',
+    'title',
+    'start',
+    'end',
+    'time-zone',
+    'description',
+    'location',
+    'attendees',
+    'send-updates',
+  ],
+  update: [
+    'title',
+    'start',
+    'end',
+    'time-zone',
+    'description',
+    'location',
+    'attendees',
+    'send-updates',
+  ],
+  delete: [],
+}
+const CALENDAR_WITH_IDS: readonly CalendarAction[] = ['update', 'delete']
+const SEND_UPDATES = ['none', 'all', 'externalOnly'] as const
 
 export type VerbInput = {
   readonly args: ParsedArgs
@@ -449,6 +504,329 @@ const batches: Verb = {
   },
 }
 
+const draft: Verb = {
+  name: 'draft',
+  synopsis: 'draft <action> [id]',
+  summary: 'drafts: create, update, discard, list or show; create and update take the body',
+  options: {
+    account: {
+      placeholder: 'ACCOUNT',
+      describe: 'create: the account the draft is in (or --reply-to)',
+    },
+    'reply-to': { placeholder: 'ID', describe: 'create: the message it replies to (or --account)' },
+    to: { placeholder: 'ADDRS', describe: 'create, update: recipients, comma separated' },
+    cc: { placeholder: 'ADDRS', describe: 'create, update: copies, comma separated' },
+    subject: { placeholder: 'TEXT', describe: 'create, update: the subject' },
+    body: { placeholder: 'TEXT', describe: 'create, update: the body (or --body-file)' },
+    'body-file': {
+      placeholder: 'PATH',
+      describe: 'create, update: the body from a file, - for stdin',
+    },
+    state: { placeholder: 'active|discarded', describe: 'list only: drafts in this state' },
+    limit: { placeholder: 'N', describe: 'list only: at most N drafts' },
+  },
+  min: 1,
+  max: 2,
+  example: 'mail draft create --reply-to 42 --body-file reply.txt',
+  async run({ args, format, ports }) {
+    const action = actionOf('draft', args.positionals[0], DRAFT_ACTIONS)
+    onlyFlags('draft', action, DRAFT_FLAGS[action], args)
+    const idCount = DRAFT_WITH_ID.includes(action) ? 1 : 0
+    if (args.positionals.length !== idCount + 1) throw usageOf('draft', action)
+    if (action === 'list') return draftList(ports, format, args)
+    if (action === 'create') return draftCreate(ports, format, args)
+    if (action === 'update') return draftUpdate(ports, format, args)
+    const id = wholeArg('draft id', args.positionals[1])
+    const api = await connect(ports)
+    if (action === 'show') {
+      emit(ports, format, await json<Draft>(await api.get(`/drafts/${id}`)), renderDraft)
+      return
+    }
+    emit(
+      ports,
+      format,
+      await json<DraftChange>(await api.post(`/drafts/${id}/discard`)),
+      (change) => renderDraft(change.draft),
+    )
+  },
+}
+
+async function draftList(ports: CliPorts, format: Format, args: ParsedArgs): Promise<void> {
+  const query: Query = {
+    state: choiceFlag('state', args.values.state, DRAFT_STATES),
+    limit: numberFlag('limit', args.values.limit),
+  }
+  const api = await connect(ports)
+  const body = await json<DraftList>(await api.get('/drafts', query))
+  emit(ports, format, body, (list) => renderDrafts(list.drafts))
+}
+
+async function draftCreate(ports: CliPorts, format: Format, args: ParsedArgs): Promise<void> {
+  const { values } = args
+  const replyTo = numberFlag('reply-to', values['reply-to'])
+  if (values.account === undefined && replyTo === undefined) {
+    throw new CliError('mail draft create: --account or --reply-to is required', 2)
+  }
+  const fields = await draftFields(ports, 'mail draft create', values)
+  const api = await connect(ports)
+  const change = await json<DraftChange>(
+    await api.post('/drafts', {
+      account: values.account,
+      replyTo: replyTo === undefined ? undefined : Number(replyTo),
+      ...fields,
+    }),
+  )
+  emit(ports, format, change, renderDraftChange)
+}
+
+async function draftUpdate(ports: CliPorts, format: Format, args: ParsedArgs): Promise<void> {
+  const id = wholeArg('draft id', args.positionals[1])
+  const fields = await draftFields(ports, 'mail draft update', args.values)
+  const api = await connect(ports)
+  const change = await json<DraftChange>(await api.put(`/drafts/${id}`, fields))
+  emit(ports, format, change, renderDraftChange)
+}
+
+/** The content of a draft, sent whole: an absent recipient list or subject is left out. */
+async function draftFields(ports: CliPorts, usage: string, values: ParsedArgs['values']) {
+  return {
+    to: listFlag('to', values.to),
+    cc: listFlag('cc', values.cc),
+    subject: values.subject,
+    body: await bodyText(ports, usage, values),
+  }
+}
+
+/** The body is --body, or the text of --body-file (- for stdin): exactly one of the two. */
+async function bodyText(
+  ports: CliPorts,
+  usage: string,
+  values: ParsedArgs['values'],
+): Promise<string> {
+  const inline = values.body
+  const file = values['body-file']
+  if (inline !== undefined) {
+    if (file !== undefined) throw new CliError(`${usage}: give --body or --body-file, not both`, 2)
+    return inline
+  }
+  if (file === undefined) throw new CliError(`${usage}: needs --body or --body-file`, 2)
+  const path = file === '-' ? file : resolve(ports.cwd, file)
+  try {
+    return await ports.readText(path)
+  } catch {
+    throw new CliError(`cannot read ${path}`, 2)
+  }
+}
+
+const label: Verb = {
+  name: 'label',
+  synopsis: 'label <add|remove> <message-id> <name>...',
+  summary: 'add or remove labels on one message',
+  options: {},
+  min: 3,
+  max: Number.POSITIVE_INFINITY,
+  example: 'mail label add 42 follow-up',
+  async run({ args, format, ports }) {
+    const [rawAction, rawId, ...names] = args.positionals
+    const action = actionOf('label', rawAction, LABEL_ACTIONS)
+    const id = wholeArg('message id', rawId)
+    const api = await connect(ports)
+    const body = await json<LabelChange>(
+      await api.post(
+        `/messages/${id}/labels`,
+        action === 'add' ? { add: names } : { remove: names },
+      ),
+    )
+    emit(ports, format, body, renderLabelChange)
+  },
+}
+
+const flag: Verb = {
+  name: 'flag',
+  synopsis: 'flag <message-id>',
+  summary: 'mark one message read or unread, starred or not',
+  options: {
+    seen: { describe: 'mark it read' },
+    unseen: { describe: 'mark it unread' },
+    star: { describe: 'star it' },
+    unstar: { describe: 'remove the star' },
+  },
+  min: 1,
+  max: 1,
+  example: 'mail flag 42 --seen --star',
+  async run({ args, format, ports }) {
+    const id = wholeArg('message id', args.positionals[0])
+    const body = {
+      seen: switchOf(args.switches, 'seen', 'unseen'),
+      starred: switchOf(args.switches, 'star', 'unstar'),
+    }
+    if (body.seen === undefined && body.starred === undefined) {
+      throw new CliError('mail flag: give at least one of --seen, --unseen, --star, --unstar', 2)
+    }
+    const api = await connect(ports)
+    emit(ports, format, await json<Ok>(await api.post(`/messages/${id}/flags`, body)), renderOk)
+  },
+}
+
+/** true for the on switch, false for the off switch, undefined for neither; both is a usage error. */
+function switchOf(switches: ReadonlySet<string>, on: string, off: string): boolean | undefined {
+  if (switches.has(on) && switches.has(off)) {
+    throw new CliError(`--${on} and --${off} contradict each other`, 2)
+  }
+  if (switches.has(on)) return true
+  return switches.has(off) ? false : undefined
+}
+
+const calendar: Verb = {
+  name: 'calendar',
+  synopsis: 'calendar <list|create|update|delete> [calendar-id event-id]',
+  summary: 'calendar events: list a window, create one, update or delete one',
+  options: {
+    from: { placeholder: 'DATE', describe: 'list only: from this time (ISO)' },
+    to: { placeholder: 'DATE', describe: 'list only: up to this time (ISO)' },
+    calendars: { placeholder: 'IDS', describe: 'list only: calendar ids, comma separated' },
+    limit: { placeholder: 'N', describe: 'list only: at most N events' },
+    calendar: {
+      placeholder: 'ID',
+      describe: 'create only: the calendar (default: the server default)',
+    },
+    title: { placeholder: 'TEXT', describe: 'create (required), update: the title' },
+    start: { placeholder: 'TIME', describe: 'create (required), update: the start' },
+    end: { placeholder: 'TIME', describe: 'create (required), update: the end' },
+    'time-zone': { placeholder: 'ZONE', describe: 'create, update: the time zone' },
+    description: { placeholder: 'TEXT', describe: 'create, update: the description' },
+    location: { placeholder: 'TEXT', describe: 'create, update: the location' },
+    attendees: { placeholder: 'ADDRS', describe: 'create, update: attendees, comma separated' },
+    'send-updates': {
+      placeholder: 'none|all|externalOnly',
+      describe: 'create, update: who is sent the invitation or update',
+    },
+  },
+  min: 1,
+  max: 3,
+  example:
+    'mail calendar create --title Dentist --start 2026-12-03T10:00:00+01:00 --end 2026-12-03T11:00:00+01:00',
+  async run({ args, format, ports }) {
+    const action = actionOf('calendar', args.positionals[0], CALENDAR_ACTIONS)
+    onlyFlags('calendar', action, CALENDAR_FLAGS[action], args)
+    const idCount = CALENDAR_WITH_IDS.includes(action) ? 2 : 0
+    if (args.positionals.length !== idCount + 1) throw usageOf('calendar', action)
+    if (action === 'list') return calendarList(ports, format, args)
+    if (action === 'create') return calendarCreate(ports, format, args)
+    if (action === 'update') return calendarUpdate(ports, format, args)
+    const calendarId = idArg('calendar id', args.positionals[1])
+    const eventId = idArg('event id', args.positionals[2])
+    const api = await connect(ports)
+    emit(ports, format, await json<Ok>(await api.del(eventPath(calendarId, eventId))), renderOk)
+  },
+}
+
+async function calendarList(ports: CliPorts, format: Format, args: ParsedArgs): Promise<void> {
+  const query: Query = {
+    from: args.values.from,
+    to: args.values.to,
+    calendars: listFlag('calendars', args.values.calendars)?.join(','),
+    limit: numberFlag('limit', args.values.limit),
+  }
+  const api = await connect(ports)
+  const body = await json<EventList>(await api.get('/api/calendar/events', query))
+  emit(ports, format, body, (list) => renderEvents(list.events))
+}
+
+async function calendarCreate(ports: CliPorts, format: Format, args: ParsedArgs): Promise<void> {
+  const { values } = args
+  if (values.title === undefined || values.start === undefined || values.end === undefined) {
+    throw new CliError('mail calendar create: --title, --start and --end are required', 2)
+  }
+  const fields = eventFields(values)
+  const api = await connect(ports)
+  const change = await json<EventChange>(
+    await api.post('/api/calendar/events', { calendarId: values.calendar, ...fields }),
+  )
+  emit(ports, format, change, (body) => renderEvent(body.event))
+}
+
+async function calendarUpdate(ports: CliPorts, format: Format, args: ParsedArgs): Promise<void> {
+  const calendarId = idArg('calendar id', args.positionals[1])
+  const eventId = idArg('event id', args.positionals[2])
+  const fields = eventFields(args.values)
+  if (Object.values(fields).every((value) => value === undefined)) {
+    throw new CliError('mail calendar update: give at least one field to change', 2)
+  }
+  const api = await connect(ports)
+  const change = await json<EventChange>(await api.patch(eventPath(calendarId, eventId), fields))
+  emit(ports, format, change, (body) => renderEvent(body.event))
+}
+
+function eventFields(values: ParsedArgs['values']) {
+  return {
+    title: values.title,
+    start: values.start,
+    end: values.end,
+    timeZone: values['time-zone'],
+    description: values.description,
+    location: values.location,
+    attendees: listFlag('attendees', values.attendees),
+    sendUpdates: choiceFlag('send-updates', values['send-updates'], SEND_UPDATES),
+  }
+}
+
+function eventPath(calendarId: string, eventId: string): string {
+  return `/api/calendar/events/${encodeURIComponent(calendarId)}/${encodeURIComponent(eventId)}`
+}
+
+/** A comma list, split and trimmed; a list with no entry is a usage error. */
+function listFlag(name: string, value: string | undefined): string[] | undefined {
+  if (value === undefined) return undefined
+  const items = value
+    .split(',')
+    .map((item) => item.trim())
+    .filter((item) => item !== '')
+  if (items.length === 0) throw new CliError(`--${name} needs at least one value`, 2)
+  return items
+}
+
+function actionOf<T extends string>(
+  verb: string,
+  value: string | undefined,
+  actions: readonly T[],
+): T {
+  const match = actions.find((action) => action === value)
+  if (match === undefined) {
+    throw new CliError(
+      `mail ${verb}: unknown action "${value ?? ''}" (one of ${actions.join(', ')})`,
+      2,
+    )
+  }
+  return match
+}
+
+/** Every flag given must apply to the action; --format is common to all verbs. */
+function onlyFlags(
+  verb: string,
+  action: string,
+  allowed: readonly string[],
+  args: ParsedArgs,
+): void {
+  const given = [...Object.keys(args.values), ...args.switches].filter((name) => name !== 'format')
+  const stray = given.find((name) => !allowed.includes(name))
+  if (stray !== undefined) {
+    throw new CliError(`mail ${verb} ${action}: --${stray} does not apply to ${action}`, 2)
+  }
+}
+
+function usageOf(verb: string, action: string): CliError {
+  return new CliError(
+    `mail ${verb} ${action}: wrong number of arguments (see mail ${verb} --help)`,
+    2,
+  )
+}
+
+function idArg(what: string, value: string | undefined): string {
+  if (!value) throw new CliError(`missing ${what}`, 2)
+  return value
+}
+
 export const VERBS: readonly Verb[] = [
   search,
   read,
@@ -462,6 +840,10 @@ export const VERBS: readonly Verb[] = [
   cleanup,
   propose,
   batches,
+  draft,
+  label,
+  flag,
+  calendar,
 ]
 
 export function findVerb(name: string): Verb | undefined {

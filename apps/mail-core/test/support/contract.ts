@@ -25,7 +25,30 @@ export function contractApp() {
         accessToken: async () => 'token',
         credentialValid: async () => true,
       },
-      calendar: { calendars: async () => [], events: async () => [] },
+      calendar: {
+        calendars: async () => [],
+        events: async () => [],
+        create: async () => {
+          throw new Error('unused')
+        },
+        update: async () => null,
+        remove: async () => false,
+      },
+    },
+    writes: {
+      writers: new Set(['ci']),
+      sql: {} as Sql,
+      drafts: {
+        sql: {} as Sql,
+        accounts: [],
+        provider: {
+          saveDraft: async () => ({ ref: '', status: 'saved' }),
+          discardDraft: async () => false,
+          addLabel: async () => {},
+          removeLabel: async () => false,
+          setFlags: async () => {},
+        },
+      },
     },
     cleanup: {
       sql: {} as Sql,

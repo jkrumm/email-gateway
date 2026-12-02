@@ -143,12 +143,16 @@ test('a non-2xx answer and a failing request are reported, not thrown', async ()
   expect(await broken('<https://news.example/u>')).toEqual({ ok: false, status: 'request_failed' })
 })
 
-test('the mail core has no mail transport and no delete call (the Gmail send calls: test/no-send.test.ts)', async () => {
-  const forbidden = /nodemailer|createTransport|smtp|sendmail|\.messageDelete\(|\bEXPUNGE\b/i
+test('the mail core has no mail transport, and a delete only in the IMAP edits (the Gmail send calls: test/no-send.test.ts)', async () => {
+  const transport = /nodemailer|createTransport|smtp|sendmail/i
+  const removal = /\.messageDelete\(|\bEXPUNGE\b/i
   const offenders: string[] = []
   for await (const path of new Glob('src/**/*.ts').scan('.')) {
     const text = await Bun.file(path).text()
-    if (forbidden.test(text)) offenders.push(path)
+    // The one place that removes anything on Proton: the core's own draft, and the copy of a message in a gw label.
+    if (transport.test(text) || (removal.test(text) && path !== 'src/write/imap-edits.ts')) {
+      offenders.push(path)
+    }
   }
   expect(offenders).toEqual([])
 })

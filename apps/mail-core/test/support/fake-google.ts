@@ -101,6 +101,20 @@ export class FakeGoogle {
   ]
   calendarEvents = new Map<string, unknown[]>()
   readonly eventQueries: URLSearchParams[] = []
+  /** The drafts: id to the decoded RFC 822 source and thread. */
+  readonly drafts = new Map<string, { raw: string; threadId: string | undefined }>()
+  /** An HTTP status every draft call answers instead of acting, or null. */
+  failDrafts: number | null = null
+  /** An HTTP status the calendar list answers instead of the calendars, or null. */
+  failCalendarList: number | null = null
+  /** The calendar write requests, in order. */
+  readonly eventWrites: {
+    method: string
+    path: string
+    sendUpdates: string | null
+    body: unknown
+  }[] = []
+  private serial = 0
 
   add(mail: FakeMail, event: 'added' | 'silent' = 'added') {
     this.mails.set(mail.id, mail)
@@ -132,7 +146,8 @@ export class FakeGoogle {
       return this.token(init?.body instanceof URLSearchParams ? init.body.toString() : '')
     if (url.host === 'gmail.googleapis.com')
       return this.gmail(url, init?.method ?? 'GET', init?.body)
-    if (url.host === 'www.googleapis.com') return this.calendar(url)
+    if (url.host === 'www.googleapis.com')
+      return this.calendar(url, init?.method ?? 'GET', init?.body)
     return json({}, 404)
   }
 
@@ -184,6 +199,15 @@ export class FakeGoogle {
     this.gmailRequests.push({ method, path })
     if (method === 'POST' && path === '/messages/batchModify') return this.batchModify(body)
     if (path === '/profile') return json({ historyId: String(this.historyId) })
+    if (method === 'POST' && path === '/labels') {
+      const made = JSON.parse(typeof body === 'string' ? body : '{}') as { name?: string }
+      if (this.userLabels.some((label) => label.name === made.name))
+        return json({ error: { code: 409 } }, 409)
+      const label = { id: `Label_${(this.serial += 1) + 1}`, name: made.name ?? '', type: 'user' }
+      this.userLabels.push(label)
+      return json(label)
+    }
+    if (path.startsWith('/drafts')) return this.draftCall(path, method, body)
     if (path === '/labels')
       return json({ labels: [...this.userLabels, { id: 'INBOX', name: 'INBOX', type: 'system' }] })
     if (path === '/messages') {
@@ -233,9 +257,75 @@ export class FakeGoogle {
     return json({ error: { code: 404 } }, 404)
   }
 
-  private calendar(url: URL) {
-    if (url.pathname === '/calendar/v3/users/me/calendarList')
+  private draftCall(path: string, method: string, body: unknown) {
+    if (this.failDrafts !== null) return json({ error: { code: this.failDrafts } }, this.failDrafts)
+    const sent = JSON.parse(typeof body === 'string' ? body : '{}') as {
+      message?: { raw?: string; threadId?: string }
+    }
+    const decoded = Buffer.from(sent.message?.raw ?? '', 'base64url').toString()
+    if (method === 'POST' && path === '/drafts') {
+      const id = `r${(this.serial += 1)}`
+      this.drafts.set(id, { raw: decoded, threadId: sent.message?.threadId })
+      return json({ id, message: { id: `m${id}` } })
+    }
+    const id = path.slice('/drafts/'.length)
+    if (!this.drafts.has(id)) return json({ error: { code: 404 } }, 404)
+    if (method === 'DELETE') {
+      this.drafts.delete(id)
+      return new Response(null, { status: 204 })
+    }
+    this.drafts.set(id, { raw: decoded, threadId: sent.message?.threadId })
+    return json({ id, message: { id: `m${id}` } })
+  }
+
+  private eventWrite(
+    url: URL,
+    method: string,
+    body: unknown,
+    calendarId: string,
+    eventId?: string,
+  ) {
+    this.eventWrites.push({
+      method,
+      path: url.pathname,
+      sendUpdates: url.searchParams.get('sendUpdates'),
+      body: typeof body === 'string' ? JSON.parse(body) : undefined,
+    })
+    const items = this.calendarEvents.get(calendarId) ?? []
+    const fields = (typeof body === 'string' ? JSON.parse(body) : {}) as Record<string, unknown>
+    if (method === 'POST') {
+      const event = { id: `ev${(this.serial += 1)}`, status: 'confirmed', ...fields }
+      this.calendarEvents.set(calendarId, [...items, event])
+      return json(event)
+    }
+    const at = items.findIndex((item) => (item as { id: string }).id === eventId)
+    if (at < 0) return json({ error: { code: 404 } }, 404)
+    if (method === 'DELETE') {
+      this.calendarEvents.set(
+        calendarId,
+        items.filter((_, index) => index !== at),
+      )
+      return new Response(null, { status: 204 })
+    }
+    const merged = { ...(items[at] as object), ...fields }
+    this.calendarEvents.set(
+      calendarId,
+      items.map((item, index) => (index === at ? merged : item)),
+    )
+    return json(merged)
+  }
+
+  private calendar(url: URL, method = 'GET', body?: unknown) {
+    if (url.pathname === '/calendar/v3/users/me/calendarList') {
+      if (this.failCalendarList !== null) {
+        return json({ error: { code: this.failCalendarList } }, this.failCalendarList)
+      }
       return json({ items: this.calendars })
+    }
+    const written = /^\/calendar\/v3\/calendars\/([^/]+)\/events(?:\/([^/]+))?$/.exec(url.pathname)
+    if (written && method !== 'GET') {
+      return this.eventWrite(url, method, body, decodeURIComponent(written[1]!), written[2])
+    }
     const events = /^\/calendar\/v3\/calendars\/([^/]+)\/events$/.exec(url.pathname)
     if (events) {
       this.eventQueries.push(url.searchParams)
