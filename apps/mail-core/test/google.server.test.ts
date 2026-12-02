@@ -69,6 +69,7 @@ function world(account: AccountConfig = apiOnly) {
   const api = createGmailApi({
     accessToken: (fresh) => auth.accessToken(fresh),
     fetch: google.fetch,
+    sleep: async () => {},
   })
   const deps: SyncDeps = {
     sql: db.sql,
@@ -694,6 +695,39 @@ test('a Google failure on a live read answers 502 provider_error, not Google sta
   const response = await w.call(`/messages/${row!.id}/raw`)
   expect(response.status).toBe(502)
   expect(((await response.json()) as { type: string }).type).toBe('provider_error')
+})
+
+const quota = () =>
+  Response.json(
+    { error: { code: 403, errors: [{ reason: 'rateLimitExceeded' }] } },
+    { status: 403 },
+  )
+
+test('a Gmail quota answer (403 rateLimitExceeded) is waited out with growing pauses, then fails the call as rate_limited', async () => {
+  const pauses: number[] = []
+  let calls = 0
+  const api = (limitedFor: number) =>
+    createGmailApi({
+      accessToken: async () => 'token',
+      fetch: async () => {
+        calls += 1
+        return calls <= limitedFor
+          ? quota()
+          : Response.json({ emailAddress: 'a@example.org', historyId: '7' })
+      },
+      sleep: async (ms) => {
+        pauses.push(ms)
+      },
+    })
+  expect(await api(2).profile()).toMatchObject({ historyId: '7' })
+  expect(pauses).toEqual([1000, 2000])
+  calls = 0
+  pauses.length = 0
+  const failure = await api(99)
+    .profile()
+    .catch((error: unknown) => error)
+  expect(failure).toMatchObject({ code: 'rate_limited', reason: 'rateLimitExceeded' })
+  expect(pauses).toEqual([1000, 2000, 4000, 8000, 16000])
 })
 
 test('an IMAP fallback pass keeps messages only the API has stored visible', async () => {

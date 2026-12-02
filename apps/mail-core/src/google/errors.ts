@@ -15,6 +15,9 @@ export class ReauthRequired extends Error {
   }
 }
 
+/** Google answers a per-user quota with 403 and one of these reasons, not with 429. */
+const RATE_LIMIT_REASONS = new Set(['rateLimitExceeded', 'userRateLimitExceeded'])
+
 export class GoogleError extends Error {
   /** Google's own reason token (accessNotConfigured, rateLimitExceeded, ...), when it named one. */
   readonly reason: string | undefined
@@ -30,7 +33,12 @@ export class GoogleError extends Error {
     this.name = 'GoogleError'
     this.status = status
     this.reason = reason
-    if (status === 429) this.code = 'rate_limited'
+    if (
+      status === 429 ||
+      (status === 403 && reason !== undefined && RATE_LIMIT_REASONS.has(reason))
+    ) {
+      this.code = 'rate_limited'
+    }
     // Status 0: the request never got an answer (a socket error, a reset, a body that was no JSON).
     else if (status === 0 || status >= 500) this.code = 'provider_unavailable'
     else if (status === 401) this.code = 'unauthorized'

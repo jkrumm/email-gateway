@@ -96,7 +96,12 @@ export type GmailApiDeps = {
   /** An access token; `fresh` asks for a new one after a 401. */
   readonly accessToken: (options?: { fresh?: boolean }) => Promise<string>
   readonly fetch?: FetchLike
+  /** Waits before a rate-limited request is tried again; a test passes one that does not wait. */
+  readonly sleep?: (ms: number) => Promise<void>
 }
+
+/** A rate-limited request is tried again after 1, 2, 4, 8 and 16 seconds, then fails the pass. */
+const RATE_LIMIT_RETRIES = 5
 
 /** The message resource a draft call takes: the RFC 822 source, base64url, in its thread when it replies. */
 const draftMessage = (raw: string, threadId: string | undefined) => ({
@@ -111,6 +116,8 @@ const messageIds = (entries: unknown): string[] =>
 
 export function createGmailApi(deps: GmailApiDeps): GmailApi {
   const doFetch: FetchLike = deps.fetch ?? ((input, init) => fetch(input, init))
+  const sleep =
+    deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
 
   /** One request to an allowed method and path; `undefined` for a 404. The caller reads the body. */
   const request = async (
@@ -129,8 +136,9 @@ export function createGmailApi(deps: GmailApiDeps): GmailApi {
       }
     }
     const url = `${BASE}${path}${params.size > 0 ? `?${params.toString()}` : ''}`
-    for (let attempt = 0; ; attempt += 1) {
-      const token = await deps.accessToken(attempt === 0 ? undefined : { fresh: true })
+    let refreshed = false
+    for (let limited = 0; ;) {
+      const token = await deps.accessToken(refreshed ? { fresh: true } : undefined)
       const response = await doFetch(url, {
         method,
         headers: {
@@ -139,9 +147,18 @@ export function createGmailApi(deps: GmailApiDeps): GmailApi {
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       }).catch(unanswered)
-      if (response.status === 401 && attempt === 0) continue
+      if (response.status === 401 && !refreshed) {
+        refreshed = true
+        continue
+      }
       if (response.status === 404 && method !== 'POST') return undefined
-      if (!response.ok) throw await googleFailure(response)
+      if (!response.ok) {
+        const failure = await googleFailure(response)
+        if (failure.code !== 'rate_limited' || limited >= RATE_LIMIT_RETRIES) throw failure
+        await sleep(1000 * 2 ** limited)
+        limited += 1
+        continue
+      }
       return response
     }
   }
