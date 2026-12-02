@@ -5,6 +5,7 @@ import { until } from 'basalt-server/test'
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { createApp } from '../src/app.ts'
 import { listKey } from '../src/cleanup/keys.ts'
+import type { AttachmentFiles } from '../src/attachments/files.ts'
 import { createUnsubscribe } from '../src/cleanup/unsubscribe.ts'
 import type { AccountConfig } from '../src/env.ts'
 import { createLiveMail } from '../src/read/live.ts'
@@ -25,6 +26,13 @@ const account: AccountConfig = {
   tlsInsecure: true,
   tlsCert: undefined,
 }
+const noFiles: AttachmentFiles = { fetch: async () => ({ kind: 'not_found' }), pathOf: () => '' }
+const mailPorts = () => ({
+  sql: db.sql,
+  live: createLiveMail([account], imap.connect),
+  files: noFiles,
+  exportOne: undefined,
+})
 const NEWS = 'news@newsletter.example'
 const NEWS_HEADER = '<https://newsletter.example/u/abc>, <mailto:unsub@newsletter.example>'
 
@@ -168,7 +176,7 @@ beforeAll(async () => {
     health: createHealth('abc1234'),
     tokens: parseTokens(`agent:${agent},session:${session}`, 'MAIL_CORE_TOKENS'),
     report: () => {},
-    mail: { sql: db.sql, live: createLiveMail([account], imap.connect) },
+    mail: mailPorts(),
     cleanup: cleanupPorts({ sql: db.sql, accounts: [account], imap, unsubscribe }),
   })
 }, 60_000)
@@ -399,7 +407,7 @@ test('a failed unsubscribe leaves the rule at trash, not unsubscribe', async () 
     health: createHealth('abc1234'),
     tokens: parseTokens(`agent:${agent},session:${session}`, 'MAIL_CORE_TOKENS'),
     report: () => {},
-    mail: { sql: db.sql, live: createLiveMail([account], imap.connect) },
+    mail: mailPorts(),
     cleanup: broken,
   })
   const ask = (path: string, init: RequestInit = {}) =>

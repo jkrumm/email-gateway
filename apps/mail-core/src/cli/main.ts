@@ -9,7 +9,8 @@ const ports: CliPorts = {
   fetch: (url, headers, init) =>
     fetch(url, {
       ...init,
-      headers: init?.body === undefined ? headers : { ...headers, 'content-type': 'application/json' },
+      headers:
+        init?.body === undefined ? headers : { ...headers, 'content-type': 'application/json' },
     }),
   run: async (argv) => {
     const proc = Bun.spawn([...argv], { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore' })

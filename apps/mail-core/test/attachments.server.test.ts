@@ -14,6 +14,7 @@ import { extractBatch, startLoop } from '../src/attachments/worker.ts'
 import type { AccountConfig } from '../src/env.ts'
 import { createLiveMail } from '../src/read/live.ts'
 import { registerAccounts, runPass } from '../src/sync/scheduler.ts'
+import { cleanupPorts } from './support/cleanup-ports.ts'
 import { migratedDatabase, truncate, type TestDb } from './support/database.ts'
 import { fakeMessage, FakeImap } from './support/fake-imap.ts'
 import { failure } from './support/failure.ts'
@@ -118,6 +119,7 @@ beforeAll(async () => {
     tokens: parseTokens(`agent:${token}`, 'MAIL_CORE_TOKENS'),
     report: () => {},
     mail: { sql: db.sql, live, files, exportOne: (target) => exportOne(exporter, target) },
+    cleanup: cleanupPorts({ sql: db.sql, accounts: [account], imap }),
   })
   call = (path, init = {}) =>
     app.handle(
@@ -475,6 +477,7 @@ describe('documents inbox', () => {
         files: down,
         exportOne: (target) => exportOne({ ...exporter, files: down }, target),
       },
+      cleanup: cleanupPorts({ sql: db.sql, accounts: [account], imap }),
     })
     const id = ids['down-1@example.com'] ?? 0
     const response = await app.handle(
@@ -501,6 +504,7 @@ describe('documents inbox', () => {
         files,
         exportOne: undefined,
       },
+      cleanup: cleanupPorts({ sql: db.sql, accounts: [account], imap }),
     })
     const response = await app.handle(
       new Request('http://localhost/messages/1/attachments/1/export', {
