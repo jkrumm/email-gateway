@@ -35,13 +35,15 @@ async function upsertMessage(
   const [row] = await tx<{ id: number; inserted: boolean }[]>`
     INSERT INTO messages (
       account_id, identity, message_id, in_reply_to, refs, subject, from_addr, from_name, to_addrs, cc_addrs,
-      addresses, date, size, has_attachments, flags, provider_labels, list_id, list_unsubscribe, list_unsubscribe_post
+      addresses, date, size, has_attachments, flags, provider_labels, list_id, list_unsubscribe, list_unsubscribe_post,
+      precedence, auto_submitted
     ) VALUES (
       ${accountId}, ${identity}, ${record.messageId ?? null}, ${record.inReplyTo ?? null},
       ${tx.array([...record.references])}::text[], ${record.subject}, ${record.fromAddr}, ${record.fromName},
       ${tx.array([...record.to])}::text[], ${tx.array([...record.cc])}::text[], ${addresses}, ${record.date},
       ${record.size}, ${hasAttachments}, ${tx.array([...record.flags])}::text[], ${tx.array([...labels])}::text[],
-      ${record.listId ?? null}, ${record.listUnsubscribe ?? null}, ${record.listUnsubscribePost}
+      ${record.listId ?? null}, ${record.listUnsubscribe ?? null}, ${record.listUnsubscribePost},
+      ${record.precedence ?? null}, ${record.autoSubmitted ?? null}
     )
     ON CONFLICT (account_id, identity) DO UPDATE SET
       flags = EXCLUDED.flags,

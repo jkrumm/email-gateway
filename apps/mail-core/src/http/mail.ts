@@ -157,6 +157,7 @@ const topicFields = {
   firstDate: nullableString,
   lastDate: nullableString,
   messages: t.Number(),
+  accounts: t.Array(t.String()),
 }
 
 const tier = t.Union([

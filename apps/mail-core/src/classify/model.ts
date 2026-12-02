@@ -30,12 +30,17 @@ export type Classification = {
   readonly language: string
   readonly facts: readonly { label: string; value: string }[]
   readonly model: string
+  /** What the provider reported for the call, when it reported anything. */
+  readonly usage?: Usage | undefined
 }
+
+export type Usage = { readonly inputTokens: number; readonly outputTokens: number }
 
 export type TopicChoice = {
   readonly candidate: number | null
   readonly title: string
   readonly summary: string
+  readonly usage?: Usage | undefined
 }
 
 export interface Classifier {
@@ -49,6 +54,15 @@ export interface Classifier {
 
 /** A hang guard, not a budget (rules: a single model request gets at least 30 minutes). */
 const HANG_GUARD_MS = 30 * 60_000
+
+function usageOf(usage: {
+  inputTokens?: number | undefined
+  outputTokens?: number | undefined
+}): Usage | undefined {
+  return usage.inputTokens === undefined && usage.outputTokens === undefined
+    ? undefined
+    : { inputTokens: usage.inputTokens ?? 0, outputTokens: usage.outputTokens ?? 0 }
+}
 
 export function createLlmClassifier(config: LlmConfig): Classifier {
   const provider = createOpenAICompatible({
@@ -68,7 +82,7 @@ export function createLlmClassifier(config: LlmConfig): Classifier {
         output: Output.object({ schema: enrichmentSchema }),
         abortSignal: AbortSignal.timeout(HANG_GUARD_MS),
       })
-      return { ...result.output, model: config.model }
+      return { ...result.output, model: config.model, usage: usageOf(result.usage) }
     },
     async assignTopic({ message, candidates, assigned }) {
       const { prompt, refs } = topicPrompt({ message, candidates, assigned })
@@ -86,7 +100,12 @@ export function createLlmClassifier(config: LlmConfig): Classifier {
         assigned,
         message,
       })
-      return { candidate: chosen.candidate, title: chosen.title, summary: chosen.summary }
+      return {
+        candidate: chosen.candidate,
+        title: chosen.title,
+        summary: chosen.summary,
+        usage: usageOf(result.usage),
+      }
     },
   }
 }

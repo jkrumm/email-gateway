@@ -41,6 +41,8 @@ export function fakeMessage(overrides: Partial<FakeMessage> = {}): FakeMessage {
     listId: undefined,
     listUnsubscribe: undefined,
     listUnsubscribePost: false,
+    precedence: undefined,
+    autoSubmitted: undefined,
     gmailMessageId: undefined,
     gmailThreadId: undefined,
     gmailLabels: undefined,

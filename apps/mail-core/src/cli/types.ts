@@ -71,6 +71,10 @@ export type Thread = {
   readonly messages: readonly MessageSummary[]
 }
 
+export type { Digest } from '../triage/digest.ts'
+export type { TriageStatus } from '../triage/report.ts'
+export type BackfillResult = { readonly queued: number; readonly dryRun: boolean }
+
 export type Topic = {
   readonly id: number
   readonly title: string
@@ -80,6 +84,7 @@ export type Topic = {
   readonly firstDate: string | null
   readonly lastDate: string | null
   readonly messages: number
+  readonly accounts: readonly string[]
 }
 
 export type TopicDetail = Omit<Topic, 'messages'> & {

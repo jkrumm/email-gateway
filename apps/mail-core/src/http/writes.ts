@@ -73,12 +73,12 @@ const actorOf = (context: object): Actor => {
   return { name, owner: name === OWNER_CALLER }
 }
 
-const mayWrite = (writers: ReadonlySet<string>, context: object): boolean => {
+export const mayWrite = (writers: ReadonlySet<string>, context: object): boolean => {
   const name = callerOf(context)
   return name === OWNER_CALLER || writers.has(name)
 }
 
-const writeKeyOnly = () =>
+export const writeKeyOnly = () =>
   problem(403, 'forbidden', 'Forbidden', 'This route needs a write key; this key is read-only.')
 
 const refusals = {

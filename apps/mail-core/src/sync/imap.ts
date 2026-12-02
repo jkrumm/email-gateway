@@ -47,6 +47,10 @@ export type HeaderRecord = {
   readonly listId: string | undefined
   readonly listUnsubscribe: string | undefined
   readonly listUnsubscribePost: boolean
+  /** The Precedence header (bulk, list, junk), lower-cased and trimmed. */
+  readonly precedence: string | undefined
+  /** The Auto-Submitted header (auto-generated, auto-replied, no), lower-cased and trimmed. */
+  readonly autoSubmitted: string | undefined
   readonly gmailMessageId: string | undefined
   readonly gmailThreadId: string | undefined
   readonly gmailLabels: readonly string[] | undefined
@@ -92,7 +96,14 @@ const GREETING_TIMEOUT_MS = 15_000
 const SOCKET_TIMEOUT_MS = 120_000
 
 /** The header lines the sync reads beyond the envelope. */
-const EXTRA_HEADERS = ['references', 'list-id', 'list-unsubscribe', 'list-unsubscribe-post']
+const EXTRA_HEADERS = [
+  'references',
+  'list-id',
+  'list-unsubscribe',
+  'list-unsubscribe-post',
+  'precedence',
+  'auto-submitted',
+]
 
 function tlsOptions(account: AccountConfig) {
   if (account.tlsCert) {
@@ -110,6 +121,12 @@ function tlsOptions(account: AccountConfig) {
 }
 
 /** One header's value out of a raw header block, unfolded; undefined when absent. */
+/** A header whose value is one token (Precedence, Auto-Submitted): lower-cased, without parameters. */
+export function tokenOf(value: string | undefined): string | undefined {
+  const token = value?.split(';')[0]?.trim().toLowerCase()
+  return token ? token : undefined
+}
+
 export function headerValue(block: Uint8Array | undefined, name: string): string | undefined {
   if (!block) return undefined
   const unfolded = Buffer.from(block)
@@ -182,6 +199,8 @@ export function toHeaderRecord(message: FetchMessageObject): HeaderRecord {
     listId: headerValue(message.headers, 'list-id'),
     listUnsubscribe: headerValue(message.headers, 'list-unsubscribe'),
     listUnsubscribePost: listUnsubscribePost !== undefined,
+    precedence: tokenOf(headerValue(message.headers, 'precedence')),
+    autoSubmitted: tokenOf(headerValue(message.headers, 'auto-submitted')),
     gmailMessageId: message.emailId,
     gmailThreadId: message.threadId,
     gmailLabels: message.labels ? [...message.labels].toSorted() : undefined,

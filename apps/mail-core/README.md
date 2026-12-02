@@ -16,8 +16,9 @@ UIDs newest first (4,000 a pass), then bodies for the rest of a 45 s budget: onl
 the header backfill runs, every message after it. Gmail label and flag changes arrive by CONDSTORE. A message larger
 than 25 MB keeps its headers and gets no stored body.
 
-Mail of the last `CLASSIFY_WINDOW_DAYS` (30) is classified (category, tier, summary) and filed into topics when
-`LLM_BASE_URL`, `LLM_API_KEY` and `LLM_MODEL` are set; older mail waits for the cleanup.
+Mail of the last `CLASSIFY_WINDOW_DAYS` (30) is queued for triage at ingest; older mail is queued by the backfill (§Triage).
+The rules (§Triage) run without a model; the model classifies the rest and files topics when `LLM_BASE_URL`,
+`LLM_API_KEY` and `LLM_MODEL` are set.
 
 ## Gmail through the API
 
@@ -67,7 +68,10 @@ Bearer on every route but `/health`; errors are problem documents. `openapi.json
 | `GET /messages/:id/attachments`, `/:ordinal`         | the list (hash, text status, export status), and one attachment: from the cache, else once from the provider; `x-content-sha256` carries its hash                                                                                                                           |
 | `GET /messages/:id/attachments/:ordinal/text`        | the text read from it (`untrusted: true`), or its `text_status`                                                                                                                                                                                                             |
 | `POST /messages/:id/attachments/:ordinal/export`     | hands the attachment to the documents inbox now (any age, any kind); `503` while `DOCUMENTS_DIR` is unset                                                                                                                                                                   |
-| `GET /threads/:id`, `GET /topics`, `GET /topics/:id` | a thread or topic with its messages                                                                                                                                                                                                                                         |
+| `GET /threads/:id`, `GET /topics`, `GET /topics/:id` | a thread or topic with its messages; a topic lists the accounts its messages are in                                                                                                                                                                                         |
+| `GET /triage`                                        | how far the triage has got: queue, tiers, rules, labels, tokens used and still to come (§Triage)                                                                                                                                                                            |
+| `POST /triage/backfill`                              | `{dryRun?}`: queues every live unclassified message; a write key                                                                                                                                                                                                            |
+| `GET /digest`                                        | `days` (default 7): topics that need the owner, mail in no topic, new senders, counts per tier                                                                                                                                                                              |
 
 ## Writes
 
@@ -126,9 +130,43 @@ Senders and mailing lists ranked from the header mirror, trash and one-click uns
 
 **Limits.** A batch holds at most 20,000 messages. A batch that was running when the process stopped is marked failed (`interrupted`); its moves are audited, and a new proposal skips what is already in Trash. The IMAP adapter (`src/write/imap-writer.ts`) is exercised against the providers, not in tests; the Gmail API leg (`src/write/mail-writer.ts`) runs in tests on a fake Google. **A Gmail account read only through the API** (no app password) needs the stored credential to carry `gmail.modify` (the consent asks for it); Google's refusal (`forbidden`) fails the batch with that reason and changes no label, and a new consent fixes it. The cleanup's only Gmail write is `messages.batchModify`; the rest of the client's writes are §Writes.
 
+## Triage
+
+Four tiers: **needs me** (a person or an institution expects action), **worth reading**, **records** (receipts,
+statements, notices: kept and searchable, never surfaced) and **noise**. The rules decide first and cost nothing; the
+model sees only the rest, once, with no tools, and its verdict is the cache (the `classifications` row).
+
+**Rules** (`src/triage/rules.ts`, first match wins; the source of the verdict is `classifications.model = rule:<name>`):
+the owner's cleanup rule for the sender or list (noise; `keep` skips the noise rules below); Spam folder or SPAM label
+(noise); the owner's own mail (records); Gmail promotions, social and forums (noise); a direct mail from someone the owner
+has written to (needs me; a header never makes a correspondent noise); `List-Id`, one-click unsubscribe or
+`Precedence: bulk|list|junk` (noise); `Auto-Submitted` (auto-replied: noise, otherwise records); Gmail updates or a receipt
+word in the subject (records); a plain `List-Unsubscribe` (noise, a kept list is worth reading); Gmail personal (worth
+reading); three earlier mails of the sender that all got one tier, noise or records only (that tier). Precedence and
+Auto-Submitted are stored from migration 0005 on; mail synced before has them null and is decided by the other signals.
+
+**Queue.** Ingest queues new mail of the classification window; `mail triage backfill` (`POST /triage/backfill`, a write
+key) queues every live message without a classification row, in chunks, and can be run again: the queue is the resume
+state. The rules pass runs first on every pending row (`rules_checked_at`); the model takes only rows the rules left and
+whose body is stored. `mail triage status --price-in <USD> --price-out <USD>` (dollars per million tokens) shows the queue,
+what the rules and the model decided, the tokens used (`input_tokens`, `output_tokens`, topic calls included) and an
+estimate of the calls ahead. The core does not know the model's price: a cost is the tokens times the rate.
+
+**Labels.** A tier's label is written back as `gw/<name>` on Gmail and `Labels/gw-<name>` on Proton: `needs-me`,
+`worth-reading`, `records`, `noise`, through the audited label path with the actor `triage`. `TRIAGE_LABELS` is one switch per
+label (default `needs-me,records`; `none` turns the write-back off). Only mail of the last `TRIAGE_LABEL_DAYS` (90) and
+never Spam is labelled; a changed tier removes the old label; a provider refusal is retried after 15 minutes times the
+attempt and given up after five (`label_error`, counted in `mail triage status`).
+
+**Topics** are matched by the sender's organisation over every account, so one matter in Proton and Gmail is one topic.
+
+**Digest.** `mail digest [--days N]`: topics with mail in the window that needs the owner, needs-me mail that is in no
+topic, new senders (first mail in the window; those that look like lists and never needed the owner are flagged `cleanup?`
+for the cleanup page) and the count per tier.
+
 ## CLI
 
-`mail search`, `read`, `raw`, `thread`, `topic`, `attachments`, `attachment`, `export`, `accounts`, `cleanup` (the report, `--new` for the weekly view), `propose`, `batches`; the write verbs `draft` (`create`, `update`, `discard`, `list`, `show`; the body from `--body` or `--body-file`, `-` for stdin), `label` (`add`, `remove`), `flag` and `calendar` (`list`, `create`, `update`, `delete`), which need a write key; `mail <verb> --help`,
+`mail search`, `read`, `raw`, `thread`, `topic`, `attachments`, `attachment`, `export`, `accounts`, `cleanup` (the report, `--new` for the weekly view), `propose`, `batches`, `digest`, `triage` (`status`; `backfill` needs a write key); the write verbs `draft` (`create`, `update`, `discard`, `list`, `show`; the body from `--body` or `--body-file`, `-` for stdin), `label` (`add`, `remove`), `flag` and `calendar` (`list`, `create`, `update`, `delete`), which need a write key; `mail <verb> --help`,
 `--format json` on every verb. `mail attachment <id> --out <dir>` saves every file attachment of a message (`<id> <ordinal>` one;
 `--text` prints the text read from it) and checks the bytes against the hash the core sent; `mail export <id> [<ordinal>]` files a PDF
 into the documents inbox. `MAIL_URL` (default the loopback port) and `MAIL_TOKEN`, else the token reference in
@@ -149,6 +187,7 @@ into the documents inbox. `MAIL_URL` (default the loopback port) and `MAIL_TOKEN
 | `GOOGLE_ACCOUNT`                                                                      | first Gmail IMAP user        | the Gmail address the consent must belong to; needs no app password                                    |
 | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`                                            | unset                        | classification and topics; unset leaves them off                                                       |
 | `SYNC_INTERVAL_MS`, `CLASSIFY_WINDOW_DAYS`                                            | 60000, 30                    |                                                                                                        |
+| `TRIAGE_LABELS`, `TRIAGE_LABEL_DAYS`                                                  | `needs-me,records`, 90       | the tiers whose `gw/` label is written back (§Triage; `none` for off), and how old the mail may be     |
 | `ATTACHMENT_CACHE_DIR`                                                                | `~/.mail-core/attachments`   | content-addressed attachment cache, `<aa>/<sha256>`                                                    |
 | `DOCUMENTS_DIR`                                                                       | unset                        | the Dokumente share root; unset turns the documents export off                                         |
 | `EXPORT_HORIZON_MONTHS`                                                               | 24                           | how far back the export reaches                                                                        |

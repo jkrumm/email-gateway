@@ -130,6 +130,7 @@ export async function compose(env: Env, options: ComposeOptions): Promise<Compos
         sql,
         drafts: { sql, accounts: env.accounts, provider },
       },
+      triage: { sql, writers: env.writeKeys, now: () => new Date() },
       cleanup: {
         sql,
         background,
@@ -155,16 +156,24 @@ export async function compose(env: Env, options: ComposeOptions): Promise<Compos
         onHealth: (failing) =>
           options.health.setReason('sync', failing > 0 ? 'account_failing' : null),
       })
-      if (env.llm) {
-        classify = startClassifier({
-          sql,
-          classifier: createLlmClassifier(env.llm),
-          idleMs: CLASSIFY_IDLE_MS,
-          log: options.log,
-        })
-      } else {
-        options.log('classification off: LLM_BASE_URL, LLM_API_KEY and LLM_MODEL are not all set')
+      if (!env.llm) {
+        options.log(
+          'model off: LLM_BASE_URL, LLM_API_KEY and LLM_MODEL are not all set; the rules still run',
+        )
       }
+      classify = startClassifier({
+        sql,
+        classifier: env.llm ? createLlmClassifier(env.llm) : undefined,
+        labels: {
+          sql,
+          accounts: env.accounts,
+          provider,
+          enabled: env.triageLabels,
+          windowDays: env.triageLabelDays,
+        },
+        idleMs: CLASSIFY_IDLE_MS,
+        log: options.log,
+      })
       loops.push(
         startLoop({
           name: 'attachment-text',

@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from 'bun:test'
 import type { Classification, Classifier } from '../src/classify/model.ts'
 import { assignTopics, classifyBatch, startClassifier, tierOf } from '../src/classify/worker.ts'
+import { rulePass } from '../src/triage/rulepass.ts'
 import type { AccountConfig } from '../src/env.ts'
 import { registerAccounts, runPass } from '../src/sync/scheduler.ts'
 import { migratedDatabase, truncate, type TestDb } from './support/database.ts'
@@ -110,6 +111,7 @@ test('classifies the window, files a thread into one topic, never reads old mail
     }),
   )
   await sync(imap)
+  await rulePass(db.sql, 10)
   const { classifier, calls } = fakeClassifier()
   expect(await classifyBatch(db.sql, classifier, 10)).toBe(2)
   expect(calls.classify).toBe(2)
@@ -135,6 +137,7 @@ test('a failing model call backs off and noise is never filed into a topic', asy
     fakeMessage({ messageId: 'n@example.com', date: new Date('2026-11-30T00:00:00Z') }),
   )
   await sync(imap)
+  await rulePass(db.sql, 10)
   const failing = fakeClassifier({
     classify: () => {
       throw Object.assign(new Error('rate limited'), { name: 'RateLimitError' })
@@ -165,7 +168,13 @@ test('a failing model call backs off and noise is never filed into a topic', asy
 
 test('the loop stops while idle', async () => {
   const { classifier } = fakeClassifier()
-  const loop = startClassifier({ sql: db.sql, classifier, idleMs: 60_000, log: () => {} })
+  const loop = startClassifier({
+    sql: db.sql,
+    classifier,
+    labels: undefined,
+    idleMs: 60_000,
+    log: () => {},
+  })
   await Bun.sleep(50)
   await loop.stop()
 })

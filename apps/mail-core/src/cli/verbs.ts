@@ -25,6 +25,9 @@ import {
   renderLabelChange,
   renderOk,
   renderTopics,
+  renderBackfill,
+  renderDigest,
+  renderTriage,
 } from './render.ts'
 import type {
   Account,
@@ -45,6 +48,9 @@ import type {
   Thread,
   Topic,
   TopicDetail,
+  BackfillResult,
+  Digest,
+  TriageStatus,
 } from './types.ts'
 
 export const FORMATS = ['text', 'json'] as const
@@ -827,6 +833,73 @@ function idArg(what: string, value: string | undefined): string {
   return value
 }
 
+const TRIAGE_ACTIONS = ['status', 'backfill'] as const
+
+/** Dollars per million tokens: a plain decimal number. */
+function priceFlag(name: string, value: string | undefined): number | undefined {
+  if (value === undefined) return undefined
+  const price = Number(value)
+  if (!/^\d+(\.\d+)?$/.test(value) || !Number.isFinite(price)) {
+    throw new CliError(`--${name} must be a number of dollars, got "${value}"`, 2)
+  }
+  return price
+}
+
+const digestVerb: Verb = {
+  name: 'digest',
+  synopsis: 'digest',
+  summary: 'the weekly digest: topics that need you, new senders, counts per tier',
+  options: { days: { placeholder: 'N', describe: 'look back N days, 1 to 90 (default 7)' } },
+  min: 0,
+  max: 0,
+  example: 'mail digest --days 14',
+  async run({ args, format, ports }) {
+    const api = await connect(ports)
+    const query: Query = { days: numberFlag('days', args.values.days) }
+    emit(ports, format, await json<Digest>(await api.get('/digest', query)), renderDigest)
+  },
+}
+
+const triage: Verb = {
+  name: 'triage',
+  synopsis: 'triage [status|backfill]',
+  summary: 'how far the rules and the model have got; backfill queues the unclassified history',
+  options: {
+    'dry-run': { describe: 'backfill: count what would be queued, queue nothing' },
+    'price-in': {
+      placeholder: 'USD',
+      describe: 'status: dollars per million input tokens, to state a cost',
+    },
+    'price-out': { placeholder: 'USD', describe: 'status: dollars per million output tokens' },
+  },
+  min: 0,
+  max: 1,
+  example: 'mail triage status --price-in 1 --price-out 5',
+  async run({ args, format, ports }) {
+    const action =
+      args.positionals[0] === undefined
+        ? 'status'
+        : actionOf('triage', args.positionals[0], TRIAGE_ACTIONS)
+    const api = await connect(ports)
+    if (action === 'backfill') {
+      onlyFlags('triage', action, ['dry-run'], args)
+      const result = await json<BackfillResult>(
+        await api.post('/triage/backfill', { dryRun: args.switches.has('dry-run') }),
+      )
+      return emit(ports, format, result, renderBackfill)
+    }
+    onlyFlags('triage', action, ['price-in', 'price-out'], args)
+    const input = priceFlag('price-in', args.values['price-in'])
+    const output = priceFlag('price-out', args.values['price-out'])
+    if ((input === undefined) !== (output === undefined)) {
+      throw new CliError('mail triage status: --price-in and --price-out come together', 2)
+    }
+    const prices = input === undefined || output === undefined ? undefined : { input, output }
+    const status = await json<TriageStatus>(await api.get('/triage'))
+    emit(ports, format, status, (body) => renderTriage(body, prices))
+  },
+}
+
 export const VERBS: readonly Verb[] = [
   search,
   read,
@@ -844,6 +917,8 @@ export const VERBS: readonly Verb[] = [
   label,
   flag,
   calendar,
+  digestVerb,
+  triage,
 ]
 
 export function findVerb(name: string): Verb | undefined {

@@ -2771,6 +2771,12 @@
                           },
                           "messages": {
                             "type": "number"
+                          },
+                          "accounts": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
                           }
                         },
                         "required": [
@@ -2781,7 +2787,8 @@
                           "importance",
                           "firstDate",
                           "lastDate",
-                          "messages"
+                          "messages",
+                          "accounts"
                         ]
                       }
                     }
@@ -2956,6 +2963,12 @@
                     "messages": {
                       "type": "number"
                     },
+                    "accounts": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "items": {
                       "type": "array",
                       "items": {
@@ -3110,6 +3123,7 @@
                     "firstDate",
                     "lastDate",
                     "messages",
+                    "accounts",
                     "items",
                     "documents"
                   ]

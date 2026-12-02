@@ -108,6 +108,8 @@ export type TopicSummary = {
   firstDate: string | null
   lastDate: string | null
   messages: number
+  /** The accounts the topic's messages are in: one matter, whichever mailbox it reached. */
+  accounts: string[]
 }
 
 export type SearchFilters = {
@@ -581,6 +583,7 @@ type TopicRow = {
   first_date: Date | null
   last_date: Date | null
   messages: number
+  accounts: string[]
 }
 
 const toTopic = (row: TopicRow): TopicSummary => ({
@@ -592,6 +595,7 @@ const toTopic = (row: TopicRow): TopicSummary => ({
   firstDate: iso(row.first_date),
   lastDate: iso(row.last_date),
   messages: row.messages,
+  accounts: row.accounts,
 })
 
 export async function listTopics(
@@ -599,7 +603,9 @@ export async function listTopics(
   options: { state: 'open' | 'closed' | undefined; limit: number },
 ): Promise<TopicSummary[]> {
   const rows = await sql<TopicRow[]>`
-    SELECT t.*, (SELECT count(*) FROM messages m WHERE m.topic_id = t.id AND m.gone_at IS NULL) AS messages
+    SELECT t.*, (SELECT count(*) FROM messages m WHERE m.topic_id = t.id AND m.gone_at IS NULL) AS messages,
+      ARRAY(SELECT DISTINCT a.address FROM messages m JOIN accounts a ON a.id = m.account_id
+        WHERE m.topic_id = t.id AND m.gone_at IS NULL ORDER BY a.address) AS accounts
     FROM topics t
     WHERE ${options.state ? sql`t.state = ${options.state}` : sql`true`}
     ORDER BY t.importance DESC, t.last_date DESC NULLS LAST
@@ -615,7 +621,9 @@ export async function getTopic(
   (TopicSummary & { messages_list: MessageSummary[]; documents: TopicDocument[] }) | null
 > {
   const [row] = await sql<TopicRow[]>`
-    SELECT t.*, (SELECT count(*) FROM messages m WHERE m.topic_id = t.id AND m.gone_at IS NULL) AS messages
+    SELECT t.*, (SELECT count(*) FROM messages m WHERE m.topic_id = t.id AND m.gone_at IS NULL) AS messages,
+      ARRAY(SELECT DISTINCT a.address FROM messages m JOIN accounts a ON a.id = m.account_id
+        WHERE m.topic_id = t.id AND m.gone_at IS NULL ORDER BY a.address) AS accounts
     FROM topics t WHERE t.id = ${id}
   `
   if (!row) return null

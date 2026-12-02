@@ -8,6 +8,8 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { parseTokenKey } from './google/crypto.ts'
+import { TIER_LABELS } from './triage/labels.ts'
+import { TIERS, type Tier } from './triage/rules.ts'
 
 export type AccountConfig = {
   readonly provider: 'proton' | 'gmail'
@@ -55,6 +57,10 @@ export type Env = {
   readonly llm: LlmConfig | undefined
   readonly syncIntervalMs: number
   readonly classifyWindowDays: number
+  /** The tiers whose gw/ label is written back to the providers. */
+  readonly triageLabels: ReadonlySet<Tier>
+  /** Mail older than this many days is not labelled. */
+  readonly triageLabelDays: number
   /** where attachment bytes are cached */
   readonly attachmentCacheDir: string
   /** the Dokumente share root; unset leaves the export to the documents inbox off */
@@ -99,6 +105,9 @@ const schema = z.object({
   LLM_MODEL: z.string().optional(),
   SYNC_INTERVAL_MS: z.coerce.number().int().min(5_000).default(60_000),
   CLASSIFY_WINDOW_DAYS: z.coerce.number().int().min(0).default(30),
+  // One switch per label: the names listed are written back. 'none' turns the write-back off.
+  TRIAGE_LABELS: z.string().default('needs-me,records'),
+  TRIAGE_LABEL_DAYS: z.coerce.number().int().min(1).max(3650).default(90),
   ATTACHMENT_CACHE_DIR: z.string().optional(),
   DOCUMENTS_DIR: z.string().optional(),
   EXPORT_HORIZON_MONTHS: z.coerce.number().int().min(1).max(600).default(24),
@@ -217,6 +226,21 @@ function writeKeysFrom(
   return new Set(names)
 }
 
+/** TRIAGE_LABELS: comma-separated label names (needs-me, worth-reading, records, noise), or 'none'. */
+function triageLabelsFrom(value: string): ReadonlySet<Tier> {
+  const names = value
+    .split(',')
+    .map((name) => name.trim())
+    .filter((name) => name !== '' && name !== 'none')
+  const tiers = new Set<Tier>()
+  for (const name of names) {
+    const tier = TIERS.find((candidate) => TIER_LABELS[candidate] === name)
+    if (tier === undefined) throw new Error(`TRIAGE_LABELS: unknown label ${name}`)
+    tiers.add(tier)
+  }
+  return tiers
+}
+
 function llmFrom(parsed: z.infer<typeof schema>): LlmConfig | undefined {
   const { LLM_BASE_URL: baseUrl, LLM_API_KEY: apiKey, LLM_MODEL: model } = parsed
   return baseUrl && apiKey && model ? { baseUrl, apiKey, model } : undefined
@@ -277,6 +301,8 @@ export function parseEnv(source: Readonly<Record<string, string | undefined>>): 
     llm: llmFrom(env),
     syncIntervalMs: env.SYNC_INTERVAL_MS,
     classifyWindowDays: env.CLASSIFY_WINDOW_DAYS,
+    triageLabels: triageLabelsFrom(env.TRIAGE_LABELS),
+    triageLabelDays: env.TRIAGE_LABEL_DAYS,
     attachmentCacheDir: cacheDir(env),
     documentsDir: env.DOCUMENTS_DIR,
     exportHorizonMonths: env.EXPORT_HORIZON_MONTHS,

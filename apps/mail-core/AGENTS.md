@@ -20,8 +20,11 @@ the Elysia 2 candidate that `basalt-server/versions.json` names. The two never s
   (`refreshLabels`). A move is a location change, never a new row. Never key anything on a UID alone.
 - **A vanished message is marked, not deleted** (`gone_at`), so a move seen in two passes keeps its row; every read
   filters `gone_at IS NULL`.
-- **The model reads only the classification window** (`CLASSIFY_WINDOW_DAYS`, 30): older mail waits for the
-  cleanup row. Model calls have no tools and a 30-minute hang guard, never a budget.
+- **Rules first, the model for the rest** (`src/triage/rules.ts`, README §Triage): the rules pass runs on every pending
+  row before the model can take it, so a new rule changes the order in `tierByRules` and its test table, never the worker.
+  History enters the queue through `mail triage backfill` (a write key), never by raising `CLASSIFY_WINDOW_DAYS`. Model
+  calls have no tools and a 30-minute hang guard, never a budget. The write-back puts `gw/` labels on the providers through
+  `changeLabels` with the actor `triage` (switches: `TRIAGE_LABELS`).
 - **Gmail API accounts**: the API id (hex) and X-GM-MSGID (decimal) are the same number, so identity stays `gm:<decimal>`
   across transports. Their rows have no `locations` and `imap_seen` false; reads go by provider id, and the cleanup treats such a row as live
   until `provider_labels` holds `TRASH` (`apiRowSql`). A credential Google refuses
@@ -75,7 +78,8 @@ LaunchAgent plist and the host env files come from dotfiles (`make mail-core-set
 | `src/sync/`        | IMAP port and adapter, folder choice, per-account pass, ingest, bodies, the loop; `gmail/` the API client, message mapping and pass                                             |
 | `src/google/`      | OAuth (consent, token store, refresh), token encryption, the errors the Google adapters throw                                                                                   |
 | `src/calendar/`    | the Calendar adapter: reads, and event create, update and delete behind a path allowlist                                                                                        |
-| `src/classify/`    | the model port (prompts shared with `../../src/enrich`, `../../src/llm`) and the window worker                                                                                  |
+| `src/classify/`    | the model port (prompts shared with `../../src/enrich`, `../../src/llm`) and the queue loop                                                                                     |
+| `src/triage/`      | the rules, the rules pass, the backfill, the label write-back, the status and the digest                                                                                        |
 | `src/read/`        | the read queries and the live provider fetch (raw source, attachments)                                                                                                          |
 | `src/attachments/` | the blob cache, text and OCR, the text worker, document rules and export, the share writer                                                                                      |
 | `src/cleanup/`     | report, rules, batches, execution, the one-click unsubscribe, the archive sweep                                                                                                 |

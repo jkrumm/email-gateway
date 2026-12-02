@@ -16,6 +16,9 @@ import type {
   Thread,
   Topic,
   TopicDetail,
+  BackfillResult,
+  Digest,
+  TriageStatus,
 } from './types.ts'
 
 const UNTRUSTED_OPEN = '<untrusted-mail-content>'
@@ -56,12 +59,67 @@ export function renderMessage(message: Message, html: boolean): string {
   ])
 }
 
+export function renderDigest(digest: Digest): string {
+  const { counts } = digest
+  const topics = digest.topics.map(
+    (topic) =>
+      `  ${topic.id}  ${day(topic.lastDate)}  ${topic.needsMe} for you${topic.accounts.length > 1 ? `, ${topic.accounts.length} accounts` : ''}  ${oneLine(topic.title)}`,
+  )
+  const loose = digest.loose.map(
+    (message) =>
+      `  ${message.id}  ${day(message.date)}  ${oneLine(message.from)}  ${oneLine(message.subject)}`,
+  )
+  const senders = digest.newSenders.map(
+    (sender) =>
+      `  ${oneLine(sender.address)}  ${sender.messages} messages  ${sender.listLike ? 'list' : 'person'}${sender.suggestCleanup ? '  cleanup?' : ''}  ${sender.tiers.join(',') || '-'}`,
+  )
+  return output([
+    `Last ${digest.days} days (since ${day(digest.since)})`,
+    `needs me ${counts.needs_me}, worth reading ${counts.worth_reading}, records ${counts.records}, noise ${counts.noise}`,
+    '',
+    'Topics that need you:',
+    ...(topics.length > 0 ? topics : ['  (none)']),
+    ...(loose.length > 0 ? ['', 'Mail that needs you, in no topic:', ...loose] : []),
+    '',
+    'New senders:',
+    ...(senders.length > 0 ? senders : ['  (none)']),
+  ])
+}
+
+export type Prices = { readonly input: number; readonly output: number } | undefined
+
+const usd = (tokens: number, perMillion: number): string =>
+  `$${((tokens / 1_000_000) * perMillion).toFixed(2)}`
+
+export function renderTriage(status: TriageStatus, prices: Prices): string {
+  const { queue, tiers, decided, estimate, usage, labels } = status
+  const cost = (input: number, outputTokens: number): string =>
+    prices ? `, ${usd(input, prices.input)} + ${usd(outputTokens, prices.output)}` : ''
+  return output([
+    `Queue: ${queue.unqueued} not queued, ${queue.awaitingRules} for the rules, ${queue.awaitingBody} waiting for a body, ${queue.awaitingModel} for the model, ${queue.awaitingTopic} for a topic, ${queue.done} done, ${queue.failed} failed`,
+    `Tiers: needs me ${tiers.needs_me}, worth reading ${tiers.worth_reading}, records ${tiers.records}, noise ${tiers.noise}`,
+    `Decided: ${decided.byRules} by rules, ${decided.byModel} by the model`,
+    ...status.rules.map((row) => `  ${row.rule}  ${row.messages}`),
+    `Labels: ${labels.written} written, ${labels.retrying} retrying, ${labels.failed} given up`,
+    `Used: ${usage.inputTokens} in, ${usage.outputTokens} out${cost(usage.inputTokens, usage.outputTokens)}`,
+    `Ahead: ${estimate.classifyCalls} classifications and ${estimate.topicCalls} topic calls, about ${estimate.inputTokens} in, ${estimate.outputTokens} out${cost(estimate.inputTokens, estimate.outputTokens)}`,
+  ])
+}
+
+export function renderBackfill(result: BackfillResult): string {
+  return output([
+    result.dryRun
+      ? `${result.queued} messages would be queued`
+      : `${result.queued} messages queued`,
+  ])
+}
+
 export function renderTopics(topics: readonly Topic[]): string {
   if (topics.length === 0) return output(['(no topics)'])
   return output(
     topics.map(
       (topic) =>
-        `${topic.id}  ${topic.state}  ${day(topic.lastDate)}  ${topic.messages} messages  ${oneLine(topic.title)}`,
+        `${topic.id}  ${topic.state}  ${day(topic.lastDate)}  ${topic.messages} messages${topic.accounts.length > 1 ? ` in ${topic.accounts.length} accounts` : ''}  ${oneLine(topic.title)}`,
     ),
   )
 }

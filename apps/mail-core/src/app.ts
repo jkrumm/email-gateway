@@ -8,6 +8,7 @@ import { healthRoutes } from './http/health.ts'
 import { cleanupRoutes, type CleanupPorts } from './http/cleanup.ts'
 import { mailRoutes, type MailPorts } from './http/mail.ts'
 import { openApiRoutes } from './http/openapi.ts'
+import { triageRoutes, type TriagePorts } from './http/triage.ts'
 import { errorProblem } from './http/problem.ts'
 
 export type AppDeps = {
@@ -15,6 +16,8 @@ export type AppDeps = {
   readonly tokens: readonly NamedToken[]
   readonly mail: MailPorts
   readonly cleanup: CleanupPorts
+  /** The triage status, the backfill and the digest; the routes are absent without it. */
+  readonly triage?: TriagePorts | undefined
   /** Drafts, labels, flags and calendar events, behind the write keys; the routes are absent without it. */
   readonly writes?: WritePorts | undefined
   /** Present where the Google OAuth client is configured: the consent routes and the calendar. */
@@ -39,6 +42,7 @@ export function createApp(deps: AppDeps) {
     .use(healthRoutes(deps.health))
     .use(mailRoutes(deps.mail))
     .use(cleanupRoutes(deps.cleanup))
+    .use(deps.triage ? triageRoutes(deps.triage) : new Elysia())
     .use(writes ? writeRoutes(writes) : new Elysia())
     .use(google ? oauthRoutes(google.auth) : new Elysia())
     .use(google ? calendarRoutes(google.calendar) : new Elysia())

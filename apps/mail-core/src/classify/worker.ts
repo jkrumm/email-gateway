@@ -1,17 +1,20 @@
 /**
- * Classification and topics for the classification window only (the last 30 days and new mail): the rest of the
- * history waits for the cleanup row, so the model never reads fifteen years of junk. A message enters the queue at
- * ingest (src/sync/ingest.ts) and is classified once its body is stored.
+ * Triage of the queue: the rules decide first (src/triage/rulepass.ts), the model reads only what they leave, once,
+ * with no tools. A message enters the queue at ingest when it is in the classification window (src/sync/ingest.ts),
+ * and the history enters through the backfill (src/triage/backfill.ts); the model reads it once its body is stored.
  */
 import { isNoise, rankMessage } from '../../../../src/enrich/importance.ts'
 import { senderOrganisation } from '../../../../src/enrich/sender-organisation.ts'
 import type { Sql } from '../db/client.ts'
+import { rulePass } from '../triage/rulepass.ts'
+import type { Tier } from '../triage/rules.ts'
+import { labelBatch, type LabelDeps } from '../triage/labels.ts'
 import { errorCode } from '../sync/scheduler.ts'
 import type { Classification, Classifier } from './model.ts'
 
-export type Tier = 'needs_me' | 'worth_reading' | 'records' | 'noise'
+export type { Tier }
 
-/** Provisional tiers from today's categories, until row mail-triage brings rules first and a model for the rest. */
+/** The tier of a model verdict: the rules (src/triage/rules.ts) decide first, this is for what they leave. */
 export function tierOf(result: Pick<Classification, 'category' | 'actionRequired'>): Tier {
   if (isNoise(result.category)) return 'noise'
   if (result.actionRequired) return 'needs_me'
@@ -45,7 +48,8 @@ export async function classifyBatch(
     FROM classifications c
     JOIN messages m ON m.id = c.message_id
     JOIN accounts a ON a.id = m.account_id
-    WHERE c.status = 'pending' AND c.next_attempt_at <= now() AND m.body_fetched_at IS NOT NULL AND m.gone_at IS NULL
+    WHERE c.status = 'pending' AND c.rules_checked_at IS NOT NULL AND c.next_attempt_at <= now()
+      AND m.body_fetched_at IS NOT NULL AND m.gone_at IS NULL
     ORDER BY m.date DESC NULLS LAST
     LIMIT ${limit}
   `
@@ -65,6 +69,7 @@ export async function classifyBatch(
           action_required = ${result.actionRequired}, summary = ${result.summary},
           suggested_action = ${result.suggestedAction}, language = ${result.language},
           facts = ${sql.json(result.facts.map((fact) => ({ label: fact.label, value: fact.value })))}, tier = ${tierOf(result)}, model = ${result.model},
+          input_tokens = ${result.usage?.inputTokens ?? null}, output_tokens = ${result.usage?.outputTokens ?? null},
           topic_status = ${isNoise(result.category) ? 'skipped' : 'pending'},
           classified_at = now(), last_error = NULL, attempts = attempts + 1
         WHERE message_id = ${row.message_id}
@@ -199,30 +204,54 @@ async function assignOne(sql: Sql, classifier: Classifier, row: Assignable): Pro
     }
     if (topicId === undefined) throw new Error('topic insert returned no row')
     await tx`UPDATE messages SET topic_id = ${topicId} WHERE id = ${row.message_id}`
-    await tx`UPDATE classifications SET topic_status = 'done' WHERE message_id = ${row.message_id}`
+    await tx`
+      UPDATE classifications SET topic_status = 'done',
+        input_tokens = coalesce(input_tokens, 0) + ${choice.usage?.inputTokens ?? 0},
+        output_tokens = coalesce(output_tokens, 0) + ${choice.usage?.outputTokens ?? 0}
+      WHERE message_id = ${row.message_id}
+    `
   })
 }
 
 export type ClassifyLoop = { readonly stop: () => Promise<void> }
 
-/** Works the queue: a batch to classify, a batch to file into topics, a pause when there was nothing to do. */
+/** The rules pass looks at this many pending rows per turn: it costs the database, not a provider. */
+const RULE_BATCH = 200
+const MODEL_BATCH = 5
+const LABEL_BATCH = 10
+
+/**
+ * Works the queue, rules first: a batch through the rules, a batch to the model for what they left (when there is a
+ * model), a batch to file into topics, a batch of gw/ labels to write back (when labels are on), a pause when there was
+ * nothing to do. Each step fails alone: a provider that refuses a label does not stop the classification.
+ */
 export function startClassifier(deps: {
   readonly sql: Sql
-  readonly classifier: Classifier
+  readonly classifier: Classifier | undefined
+  readonly labels?: LabelDeps | undefined
   readonly idleMs: number
   readonly log: (line: string) => void
 }): ClassifyLoop {
   const state = { stopped: false }
   let wake: (() => void) | undefined
+  const step = async (name: string, work: () => Promise<number>): Promise<number> => {
+    if (state.stopped) return 0
+    try {
+      return await work()
+    } catch (error) {
+      deps.log(`[classify] ${name} failed (${errorCode(error)})`)
+      return 0
+    }
+  }
   const run = (async () => {
     while (!state.stopped) {
-      let worked = 0
-      try {
-        worked += await classifyBatch(deps.sql, deps.classifier, 5)
-        if (!state.stopped) worked += await assignTopics(deps.sql, deps.classifier, 5)
-      } catch (error) {
-        deps.log(`[classify] batch failed (${errorCode(error)})`)
+      const { sql, classifier, labels } = deps
+      let worked = await step('rules', () => rulePass(sql, RULE_BATCH))
+      if (classifier) {
+        worked += await step('model', () => classifyBatch(sql, classifier, MODEL_BATCH))
+        worked += await step('topics', () => assignTopics(sql, classifier, MODEL_BATCH))
       }
+      if (labels) worked += await step('labels', () => labelBatch(labels, LABEL_BATCH))
       if (worked > 0 || state.stopped) continue
       await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, deps.idleMs)
