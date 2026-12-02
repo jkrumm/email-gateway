@@ -108,8 +108,13 @@ Usage tracking: email-gateway reports no usage. Its model spend (the decision la
 - **Submissions** — the spam-filter decisions (`getJevComparison` verdicts beside the LLM's), ported from the old SSR page.
 - **Templates** — every registered template (`GET /api/templates`), each with a detail page: a 375/600 width preview (`GET /api/templates/:id/preview`, a same-origin `<iframe>`), a "Send test" button (`POST /api/templates/:id/test-send`), the raw preview props, and that template's own send log (`GET /api/send-log?templateId=`).
 - **Accounts & health** — every configured account plus per-account sync health and the job queue counts.
+- **Cleanup** — the mail core's senders and mailing lists ranked by volume, with trash, one-click unsubscribe and keep per row, a preview before anything runs, agents' proposals, the new senders of the week and the per-sender rules (§Cleanup).
 
 Auth: `POST /app/login` with `{ password }` checks `ADMIN_PASSWORD` and sets a signed, HttpOnly, `SameSite=Strict` session cookie (Elysia core cookie, signed with `COOKIE_SECRET` or, when unset or shorter than 12 chars, `ADMIN_PASSWORD`); the signed payload carries its own 30-day expiry, validated server-side by both `/app` and `/api`; `POST /app/logout` clears it. The browser's same-origin `/api` calls are accepted through that cookie; agent bearer auth is unchanged. Session mutations require a same-origin request (`Sec-Fetch-Site` / `Origin`), the same check the SSR admin used. `/api` stays bearer-first.
+
+### Cleanup
+
+The Cleanup page is the owner's window onto the mail core's cleanup API (`apps/mail-core/README.md` §Cleanup). `GET|POST|PATCH|DELETE /app/core/cleanup/*` forwards to the core's `/cleanup/*` as the `session` caller, and only when the signed session cookie is valid; a change also needs a same-origin request. The `/api` bearer keys never open it, so no API key can run a batch. The route set is the core's, nothing else is forwarded (path segments are letters, digits, `-` and `_`).
 
 `MAIL_HOST` — when set, `/app` and `/api` answer only on that hostname; the send routes and `/health` stay reachable on any Host. Unset in dev and in prod until Wave 9 sets it, so today it is a no-op. A mismatching Host 404s the mail surface.
 
@@ -122,6 +127,7 @@ bun run client:dev      # Vite dev server on 5173, proxying /api and the /app se
 
 - `COOKIE_SECRET` — optional signing secret for the session cookie. Defaults to `ADMIN_PASSWORD` when unset or shorter than 12 chars.
 - `MAIL_HOST` — optional; the only hostname allowed to serve `/app` and `/api`.
+- `MAIL_CORE_URL`, `MAIL_CORE_SESSION_TOKEN` — optional; the mail core's tailnet door and the bearer it knows as the owner session (≥ 32 chars). Both set → the Cleanup page works; either unset → `/app/core/cleanup/*` answers 503.
 - `SES_REGION`, `SES_ACCESS_KEY_ID`, `SES_SECRET_ACCESS_KEY`, `SES_CONFIGURATION_SET` — **required**; Amazon SES is the only send provider (§Amazon SES). Credentials are passed to the client explicitly, never from the ambient AWS chain. Missing any of the four fails startup.
 - `SES_SNS_TOPIC_ARN` — optional; the one SNS topic `POST /webhooks/ses` accepts (must be in `SES_REGION`). Unset → the webhook path 404s.
 

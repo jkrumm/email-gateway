@@ -4,6 +4,7 @@
  */
 import type { Sql, Tx } from '../db/client.ts'
 import { initialTextStatus } from '../attachments/kinds.ts'
+import { hasNoiseRule } from '../cleanup/rules.ts'
 import { identityOf } from './identity.ts'
 import type { HeaderRecord } from './imap.ts'
 
@@ -150,7 +151,14 @@ export async function ingestHeaders(
       if (!inserted) continue
       await insertAttachments(tx, id, record)
       await linkThread(tx, context.accountId, id, record)
-      if (record.date && record.date >= context.classifyFrom) {
+      if (await hasNoiseRule(tx, context.accountId, record)) {
+        // The owner decided this sender is noise: tiered without a model call, whatever the date.
+        await tx`
+          INSERT INTO classifications (message_id, status, tier, category, model, topic_status, classified_at)
+          VALUES (${id}, 'done', 'noise', 'noise', 'rule:cleanup', 'skipped', now())
+          ON CONFLICT (message_id) DO NOTHING
+        `
+      } else if (record.date && record.date >= context.classifyFrom) {
         await tx`INSERT INTO classifications (message_id) VALUES (${id}) ON CONFLICT (message_id) DO NOTHING`
       }
     }

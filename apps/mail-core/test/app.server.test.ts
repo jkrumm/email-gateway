@@ -11,6 +11,7 @@ import { createAttachmentFiles } from '../src/attachments/files.ts'
 import type { AccountConfig } from '../src/env.ts'
 import { createLiveMail } from '../src/read/live.ts'
 import { registerAccounts, runPass } from '../src/sync/scheduler.ts'
+import { cleanupPorts } from './support/cleanup-ports.ts'
 import { migratedDatabase, type TestDb } from './support/database.ts'
 import { fakeMessage, FakeImap } from './support/fake-imap.ts'
 
@@ -96,6 +97,7 @@ beforeAll(async () => {
       }),
       exportOne: undefined,
     },
+    cleanup: cleanupPorts({ sql: db.sql, accounts: [account], imap }),
   })
   call = (path, as = token) =>
     app.handle(

@@ -3,6 +3,7 @@ import { parseTokens } from 'basalt-server/elysia'
 import { createHealth } from 'basalt-server/lifecycle'
 import { fileURLToPath } from 'node:url'
 import { createApp } from '../../src/app.ts'
+import { createBackground } from '../../src/cleanup/execute.ts'
 import type { Sql } from '../../src/db/client.ts'
 
 export function contractApp() {
@@ -25,6 +26,20 @@ export function contractApp() {
         credentialValid: async () => true,
       },
       calendar: { calendars: async () => [], events: async () => [] },
+    },
+    cleanup: {
+      sql: {} as Sql,
+      background: createBackground(),
+      execute: {
+        sql: {} as Sql,
+        accounts: [],
+        writer: {
+          trash: async () => ({ moved: [], failed: [], reason: undefined }),
+          archive: async () => ({ moved: [], failed: [], reason: undefined }),
+        },
+        unsubscribe: async () => ({ ok: false, status: 'unused' }),
+        log: () => {},
+      },
     },
   })
 }

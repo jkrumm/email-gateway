@@ -10,6 +10,9 @@ import {
   renderAccounts,
   renderAttachmentText,
   renderAttachments,
+  renderBatch,
+  renderBatches,
+  renderReport,
   renderMessage,
   renderSearch,
   renderThread,
@@ -21,6 +24,8 @@ import type {
   AttachmentInfo,
   AttachmentText,
   ExportResult,
+  CleanupBatch,
+  ReportRow,
   Message,
   SearchResult,
   Thread,
@@ -33,6 +38,10 @@ export type Format = (typeof FORMATS)[number]
 
 const TIERS = ['needs_me', 'worth_reading', 'records', 'noise'] as const
 const TOPIC_STATES = ['open', 'closed'] as const
+const KINDS = ['sender', 'list'] as const
+const ORDERS = ['count', 'size', 'last'] as const
+const ACTIONS = ['trash', 'unsubscribe', 'trash_unsubscribe'] as const
+const BATCH_STATES = ['proposed', 'running', 'executed', 'failed', 'dismissed'] as const
 
 export type VerbInput = {
   readonly args: ParsedArgs
@@ -326,6 +335,120 @@ const accounts: Verb = {
   },
 }
 
+const cleanup: Verb = {
+  name: 'cleanup',
+  synopsis: 'cleanup',
+  summary: 'senders or mailing lists by volume, or the new list-like senders of the last days',
+  options: {
+    account: {
+      placeholder: 'ACCOUNT',
+      describe: 'one account (default: every account, top N each)',
+    },
+    kind: { placeholder: 'sender|list', describe: 'group by sender (default) or by List-Id' },
+    order: {
+      placeholder: 'count|size|last',
+      describe: 'rank by messages (default), bytes or last date',
+    },
+    limit: { placeholder: 'N', describe: 'rows per account, 1 to 500 (default 50)' },
+    new: { describe: 'only list-like senders whose first mail is recent and that have no rule' },
+    days: { placeholder: 'N', describe: 'with --new: how many days back (default 7)' },
+  },
+  min: 0,
+  max: 0,
+  example: 'mail cleanup --account me@example.com --order size --limit 20',
+  async run({ args, format, ports }) {
+    const { values, switches } = args
+    const api = await connect(ports)
+    const fresh = switches.has('new')
+    const query: Query = {
+      account: values.account,
+      limit: numberFlag('limit', values.limit),
+      ...(fresh
+        ? { days: numberFlag('days', values.days) }
+        : {
+            kind: choiceFlag('kind', values.kind, KINDS),
+            order: choiceFlag('order', values.order, ORDERS),
+          }),
+    }
+    const body = await json<{ readonly rows: readonly ReportRow[] }>(
+      await api.get(fresh ? '/cleanup/new-senders' : '/cleanup/report', query),
+    )
+    emit(ports, format, body, (report) => renderReport(report.rows))
+  },
+}
+
+const propose: Verb = {
+  name: 'propose',
+  synopsis: 'propose <address-or-list-id>',
+  summary: 'propose a cleanup batch for one sender or list; only the owner can run it, in the app',
+  options: {
+    account: { placeholder: 'ACCOUNT', describe: 'the account the mail is in (required)' },
+    kind: { placeholder: 'sender|list', describe: 'sender (default) or list' },
+    action: {
+      placeholder: 'ACTION',
+      describe: 'trash, unsubscribe or trash_unsubscribe (required)',
+    },
+  },
+  min: 1,
+  max: 1,
+  example: 'mail propose news@example.com --account me@example.com --action trash_unsubscribe',
+  async run({ args, format, ports }) {
+    const { values, positionals } = args
+    const account = values.account
+    const action = choiceFlag('action', values.action, ACTIONS)
+    if (account === undefined || action === undefined) {
+      throw new CliError('mail propose: --account and --action are required', 2)
+    }
+    const api = await connect(ports)
+    const batch = await json<CleanupBatch>(
+      await api.post('/cleanup/proposals', {
+        account,
+        kind: choiceFlag('kind', values.kind, KINDS) ?? 'sender',
+        key: positionals[0],
+        action,
+      }),
+    )
+    emit(ports, format, batch, renderBatch)
+  },
+}
+
+const batches: Verb = {
+  name: 'batches',
+  synopsis: 'batches [<id>]',
+  summary: 'cleanup batches (proposals and their results), or one with its preview',
+  options: {
+    status: {
+      placeholder: 'STATUS',
+      describe: 'list only: proposed, running, executed, failed or dismissed',
+    },
+    limit: { placeholder: 'N', describe: 'list only: at most N batches' },
+  },
+  min: 0,
+  max: 1,
+  example: 'mail batches --status proposed',
+  async run({ args, format, ports }) {
+    const [rawId] = args.positionals
+    const api = await connect(ports)
+    if (rawId !== undefined) {
+      const id = wholeArg('batch id', rawId)
+      emit(
+        ports,
+        format,
+        await json<CleanupBatch>(await api.get(`/cleanup/batches/${id}`)),
+        renderBatch,
+      )
+      return
+    }
+    const body = await json<{ readonly batches: readonly CleanupBatch[] }>(
+      await api.get('/cleanup/batches', {
+        status: choiceFlag('status', args.values.status, BATCH_STATES),
+        limit: numberFlag('limit', args.values.limit),
+      }),
+    )
+    emit(ports, format, body, (list) => renderBatches(list.batches))
+  },
+}
+
 export const VERBS: readonly Verb[] = [
   search,
   read,
@@ -336,6 +459,9 @@ export const VERBS: readonly Verb[] = [
   attachment,
   exportDocument,
   accounts,
+  cleanup,
+  propose,
+  batches,
 ]
 
 export function findVerb(name: string): Verb | undefined {

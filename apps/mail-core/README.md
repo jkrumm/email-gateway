@@ -68,9 +68,30 @@ Bearer on every route but `/health`; errors are problem documents. `openapi.json
 | `POST /messages/:id/attachments/:ordinal/export`     | hands the attachment to the documents inbox now (any age, any kind); `503` while `DOCUMENTS_DIR` is unset                                                                                                                                                                   |
 | `GET /threads/:id`, `GET /topics`, `GET /topics/:id` | a thread or topic with its messages                                                                                                                                                                                                                                         |
 
+## Cleanup
+
+Senders and mailing lists ranked from the header mirror, trash and one-click unsubscribe on the owner's approval, and rules that keep a decided sender out of the inbox.
+
+| Route                                                     | Who                | Answer                                                                                                                                                                                                                                                                  |
+| --------------------------------------------------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /cleanup/report`                                     | every token        | `account`, `kind` (sender or list), `order` (count, size, last), `limit` (default 50, per account): messages, bytes, first and last date, unread share, the owner's last reply, the unsubscribe offer (`one_click`, `link`, `mailto`, `none`), three subjects, the rule |
+| `GET /cleanup/new-senders`                                | every token        | the weekly view: list-like senders whose first mail is newer than `days` (default 7) and that have no rule                                                                                                                                                              |
+| `POST /cleanup/proposals`                                 | every token        | `{account, kind, key, action}` (trash, unsubscribe, trash_unsubscribe) stores a batch with the preview frozen: the message ids, a sample, the count. 409 for a sender the owner keeps, 422 for a mailto-only sender, an own address or an empty one                     |
+| `GET /cleanup/batches`, `GET /cleanup/batches/:id`        | every token        | proposals and their results                                                                                                                                                                                                                                             |
+| `POST /cleanup/batches/:id/execute`, `.../dismiss`        | owner session only | execute answers 202 and runs in the background; poll the batch                                                                                                                                                                                                          |
+| `GET /cleanup/rules`; `POST`, `PATCH /:id`, `DELETE /:id` | read: every token  | rules: trash, unsubscribe, trash_unsubscribe or keep, and the per-rule `archive` switch (off by default); changes are the owner session only                                                                                                                            |
+
+**The owner gate.** A change that acts on the mailbox needs the caller named `session` in `MAIL_CORE_TOKENS`. Only the VPS app holds that token, and it forwards a request after it checked the owner's signed-in session. Every other key gets a 403 on those routes; without a `session` entry nobody can execute.
+
+**What a batch does.** Trash moves exactly the frozen message ids that are still in a folder (from the real folder, not a `Labels/*` copy; Gmail from All Mail) to the provider's Trash on a connection of its own, in chunks of 500, and writes one `audit` row per message (`trash`, or `trash_failed` with a reason). Unsubscribe is one RFC 8058 POST (`List-Unsubscribe=One-Click`) to the https URL of the newest message that offers one: no redirect is followed, a host that resolves to a private, loopback, link-local or tailnet address is not asked, and a mailto target is listed in the report and never mailed. The core has no mail transport and no delete call (a test scans the source). A trash or unsubscribe batch writes a rule for its sender or list.
+
+**Rules.** New mail from a ruled sender is stored with tier `noise` (model `rule:cleanup`) and never reaches the classifier. With a rule's `archive` switch on, the pass that ingested it moves it out of the inbox (Proton to Archive, Gmail drops the Inbox label), once per message (the `archive` audit row is the mark).
+
+**Limits.** A batch holds at most 20,000 messages. A batch that was running when the process stopped is marked failed (`interrupted`); its moves are audited, and a new proposal skips what is already in Trash. The write adapter (`src/write/mail-writer.ts`) is exercised against the providers, not in tests.
+
 ## CLI
 
-`mail search`, `read`, `raw`, `thread`, `topic`, `attachments`, `attachment`, `export`, `accounts`; `mail <verb> --help`,
+`mail search`, `read`, `raw`, `thread`, `topic`, `attachments`, `attachment`, `export`, `accounts`, `cleanup` (the report, `--new` for the weekly view), `propose`, `batches`; `mail <verb> --help`,
 `--format json` on every verb. `mail attachment <id> --out <dir>` saves every file attachment of a message (`<id> <ordinal>` one;
 `--text` prints the text read from it) and checks the bytes against the hash the core sent; `mail export <id> [<ordinal>]` files a PDF
 into the documents inbox. `MAIL_URL` (default the loopback port) and `MAIL_TOKEN`, else the token reference in
@@ -81,7 +102,7 @@ into the documents inbox. `MAIL_URL` (default the loopback port) and `MAIL_TOKEN
 | Variable                                                                              | Default                      | What                                                                               |
 | ------------------------------------------------------------------------------------- | ---------------------------- | ---------------------------------------------------------------------------------- |
 | `DATABASE_URL`                                                                        | required                     | the launch script sets the socket URL of database `mail`                           |
-| `MAIL_CORE_TOKENS`                                                                    | required                     | `name:token` pairs, 32+ characters each                                            |
+| `MAIL_CORE_TOKENS`                                                                    | required                     | `name:token` pairs, 32+ characters each; the entry named `session` is the owner's app (§Cleanup)                                            |
 | `IMAP_HOST`, `IMAP_PORT`                                                              | unset, 1143                  | Bridge; unset skips Proton                                                         |
 | `IMAP_USER`, `IMAP_PASSWORD`, `IMAP_USER_<n>`, `IMAP_PASSWORD_<n>`                    |                              | one pair per Proton address, any number                                            |
 | `IMAP_TLS_INSECURE`, `IMAP_TLS_CERT`                                                  |                              | Bridge's self-signed certificate: accept it on the tailnet, or pin it (PEM)        |

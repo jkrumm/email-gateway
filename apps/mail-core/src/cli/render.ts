@@ -2,6 +2,8 @@ import type {
   Account,
   AttachmentInfo,
   AttachmentText,
+  CleanupBatch,
+  ReportRow,
   Mailbox,
   Message,
   MessageBody,
@@ -170,4 +172,42 @@ function day(iso: string | null): string {
 
 function output(rows: readonly string[]): string {
   return `${rows.join('\n')}\n`
+}
+
+export function renderReport(rows: readonly ReportRow[]): string {
+  if (rows.length === 0) return output(['(nothing to clean up)'])
+  return output(
+    rows.map((row) => {
+      const reply = row.lastReplyAt === null ? 'never replied' : `replied ${day(row.lastReplyAt)}`
+      const rule =
+        row.rule === null ? '' : `  rule: ${row.rule.action}${row.rule.archive ? ' +archive' : ''}`
+      return `${String(row.messages).padStart(5)}  ${mebibytes(row.bytes)}  ${Math.round(row.unreadShare * 100)}% unread  ${day(row.firstDate)}..${day(row.lastDate)}  ${reply}  unsubscribe: ${row.unsubscribe}  ${oneLine(row.account)}  ${oneLine(row.key)}  ${row.sampleSubjects.map((subject) => `"${oneLine(subject)}"`).join(' ')}${rule}`
+    }),
+  )
+}
+
+export function renderBatch(batch: CleanupBatch): string {
+  const sample = batch.sample.map(
+    (item) => `  ${item.id}  ${day(item.date)}  ${oneLine(item.subject)}`,
+  )
+  const result =
+    batch.status === 'proposed' || batch.status === 'dismissed'
+      ? []
+      : [
+          `  trashed ${batch.trashed}, failed ${batch.failed}${batch.error ? `, ${oneLine(batch.error)}` : ''}`,
+        ]
+  return output([
+    `batch ${batch.id}  ${batch.status}  ${batch.action}  ${batch.kind} ${oneLine(batch.key)}  ${oneLine(batch.account)}  ${batch.count} messages  unsubscribe: ${batch.unsubscribe}  proposed by ${oneLine(batch.proposedBy)}`,
+    ...result,
+    ...sample,
+  ])
+}
+
+export function renderBatches(batches: readonly CleanupBatch[]): string {
+  if (batches.length === 0) return output(['(no batches)'])
+  return batches.map(renderBatch).join('')
+}
+
+function mebibytes(bytes: number): string {
+  return `${(bytes / 1_048_576).toFixed(1)} MiB`.padStart(9)
 }

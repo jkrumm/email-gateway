@@ -5,7 +5,7 @@ export type Query = Readonly<Record<string, string | undefined>>
 
 export type MailApi = {
   readonly get: (path: string, query?: Query) => Promise<Response>
-  readonly post: (path: string) => Promise<Response>
+  readonly post: (path: string, body?: unknown) => Promise<Response>
 }
 
 const DEFAULT_BASE_URL = 'http://127.0.0.1:7742'
@@ -21,7 +21,7 @@ export async function connect(ports: CliPorts): Promise<MailApi> {
       1,
     )
   const baseUrl = (ports.env.MAIL_URL || DEFAULT_BASE_URL).replace(/\/+$/, '')
-  const send = async (path: string, init?: { readonly method: 'POST' }) => {
+  const send = async (path: string, init?: { readonly method: 'POST'; readonly body?: string }) => {
     let response: Response
     try {
       response = await ports.fetch(`${baseUrl}${path}`, { Authorization: `Bearer ${token}` }, init)
@@ -33,7 +33,8 @@ export async function connect(ports: CliPorts): Promise<MailApi> {
   }
   return {
     get: (path, query = {}) => send(`${path}${queryString(query)}`),
-    post: (path) => send(path, { method: 'POST' }),
+    post: (path, body) =>
+      send(path, { method: 'POST', ...(body === undefined ? {} : { body: JSON.stringify(body) }) }),
   }
 }
 

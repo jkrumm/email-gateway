@@ -9,8 +9,9 @@ the Elysia 2 candidate that `basalt-server/versions.json` names. The two never s
 ## Hold these
 
 - **Sync is read-only.** EXAMINE and PEEK only (`src/sync/imap.ts`); the Gmail client (`src/sync/gmail/api.ts`) sends GETs from an
-  allowlist and nothing in `src/` names Gmail's send calls (`test/no-send.test.ts`). Mail is never sent from here. Any write to a provider (drafts, labels, trash)
-  belongs to rows mail-writes and mail-cleanup, on a separate connection, never in the sync.
+  allowlist and nothing in `src/` names Gmail's send calls (`test/no-send.test.ts`). Mail is never sent from here. Every
+  write to a provider goes through `src/write/mail-writer.ts` on a connection of its own, never in the sync: trash and
+  archive today (cleanup), drafts and labels with row mail-writes.
 - **One row per message per account.** Identity is `gm:<X-GM-MSGID>` for Gmail, `mid:<Message-ID>` for Proton,
   a hash of date, size, sender and subject otherwise (`src/sync/identity.ts`). Copies in several folders and every
   `Labels/*` folder are locations of that row; `message_labels` is derived from locations plus X-GM-LABELS
@@ -23,10 +24,13 @@ the Elysia 2 candidate that `basalt-server/versions.json` names. The two never s
   across transports. Their rows have no `locations`; reads go by provider id. A credential Google refuses
   (`invalid_grant`) is marked once and never retried; `reauth_required` in `/accounts` is derived from it. Tokens, codes
   and authorization URLs are never logged.
-- **Every route is GET, except one** (the consent paths `/oauth/google/*` are the only ones without a bearer): `POST …/attachments/:ordinal/export` writes only the local cache, the
-  `attachment_exports` table and the documents inbox, never the provider. One bearer per consumer (`MAIL_CORE_TOKENS`,
-  built by `scripts/launch.sh` from `MAIL_CORE_TOKEN_<NAME>` refs in the host's `~/.mail-core/env.tpl`). A route that
-  writes to a provider needs its own key scope (row mail-writes).
+- **Reads are GET; a change is the cache's or the owner's** (the consent paths `/oauth/google/*` are the only ones without a bearer). `POST …/attachments/:ordinal/export` writes only the local cache,
+  the `attachment_exports` table and the documents inbox, never the provider. A change that acts on a mailbox is the
+  owner's: proposing a cleanup batch is open to every token; executing or dismissing one and changing a rule need the
+  caller named `session`, which only the owner's signed-in app holds (`src/http/cleanup.ts`), and a batch moves the frozen
+  ids of its preview, never a fresh query. One bearer per consumer (`MAIL_CORE_TOKENS`, built by `scripts/launch.sh` from
+  `MAIL_CORE_TOKEN_<NAME>` refs in the host's `~/.mail-core/env.tpl`). Any other route that writes to a provider needs its
+  own key scope (row mail-writes).
 - **The share is written through `hc exec` only** (`src/attachments/share.ts`): the LaunchAgent can stat the Dokumente share
   but not read or write it. Never open the share from the core process, never create the share root, never overwrite a
   name in `Eingang/Mail`; a hash is exported once (`attachment_exports`, not a listing of the share, since the filer moves
@@ -64,6 +68,8 @@ LaunchAgent plist and the host env files come from dotfiles (`make mail-core-set
 | `src/classify/`    | the model port (prompts shared with `../../src/enrich`, `../../src/llm`) and the window worker                                      |
 | `src/read/`        | the read queries and the live provider fetch (raw source, attachments)                                                              |
 | `src/attachments/` | the blob cache, text and OCR, the text worker, document rules and export, the share writer                                          |
+| `src/cleanup/`     | report, rules, batches, execution, the one-click unsubscribe, the archive sweep                                                     |
+| `src/write/`       | the provider write port and its IMAP adapter (move to Trash, archive)                                                               |
 | `src/http/`        | routes with `t` schemas per status, problem documents, the OpenAPI route                                                            |
 | `src/cli/`         | the `mail` CLI over the API                                                                                                         |
 | `migrations/`      | the schema, the `messages_v` / `attachments_v` views granted to `mail_read`                                                         |

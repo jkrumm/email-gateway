@@ -9,6 +9,8 @@ import { syncAccount, type SyncReport } from './account.ts'
 import { bodiesPending, fetchBodies } from './bodies.ts'
 import { ReauthRequired } from '../google/errors.ts'
 import type { GmailReport } from './gmail/pass.ts'
+import { archiveSweep } from '../cleanup/archive.ts'
+import type { MailWriter } from '../write/mail-writer.ts'
 import type { ImapConnect } from './imap.ts'
 
 /** The Gmail API transport of the one Google account; unset where Google is not configured. */
@@ -30,6 +32,8 @@ export type SyncDeps = {
   readonly accounts: readonly AccountConfig[]
   readonly connect: ImapConnect
   readonly gmail?: GmailTransport | undefined
+  /** the provider write path; with it, a pass ends by archiving mail whose rule says so */
+  readonly writer?: MailWriter
   readonly intervalMs: number
   readonly classifyWindowDays: number
   readonly log: (line: string) => void
@@ -153,6 +157,11 @@ export async function runPass(
         bodies_complete_at = CASE WHEN ${left === 0} THEN COALESCE(bodies_complete_at, now()) ELSE bodies_complete_at END
       WHERE id = ${id}
     `
+    if (deps.writer) {
+      // A failed sweep must not fail the pass: the next pass finds the same candidates.
+      const archived = await archiveSweep(deps.sql, deps.writer, account).catch(() => 0)
+      if (archived > 0) deps.log(`[sync] ${id.split(':')[0]}: ${archived} archived by rule`)
+    }
     return report
   } finally {
     await session.close()

@@ -10,6 +10,9 @@ import { extractBatch, startLoop, type Loop } from './attachments/worker.ts'
 import { createLlmClassifier } from './classify/model.ts'
 import { startClassifier, type ClassifyLoop } from './classify/worker.ts'
 import { createCalendar } from './calendar/google.ts'
+import { failInterrupted } from './cleanup/batches.ts'
+import { createBackground } from './cleanup/execute.ts'
+import { createUnsubscribe, type Unsubscribe } from './cleanup/unsubscribe.ts'
 import { createSql } from './db/client.ts'
 import type { Env } from './env.ts'
 import { createGoogleAuth } from './google/auth.ts'
@@ -18,6 +21,7 @@ import { createGmailApi } from './sync/gmail/api.ts'
 import { createGmailTransport } from './sync/gmail/transport.ts'
 import { connectImap, type ImapConnect } from './sync/imap.ts'
 import { registerAccounts, startSync, type SyncLoop } from './sync/scheduler.ts'
+import { imapWriter, type MailWriter } from './write/mail-writer.ts'
 
 export type Step = { readonly name: string; run(): Promise<unknown> }
 
@@ -35,6 +39,10 @@ export type ComposeOptions = {
   readonly connect?: ImapConnect
   /** replaces fetch for every Google call; for tests */
   readonly fetch?: (input: string, init?: RequestInit) => Promise<Response>
+  /** replaces the provider write path; for tests */
+  readonly writer?: MailWriter
+  /** replaces the one-click unsubscribe request; for tests */
+  readonly unsubscribe?: Unsubscribe
 }
 
 const CLASSIFY_IDLE_MS = 30_000
@@ -46,6 +54,8 @@ const EXPORT_BATCH = 10
 export async function compose(env: Env, options: ComposeOptions): Promise<Composed> {
   const sql = createSql(env.databaseUrl)
   const connect = options.connect ?? connectImap
+  const writer = options.writer ?? imapWriter
+  const background = createBackground()
   await registerAccounts(sql, env.accounts)
   const google = env.google && {
     auth: createGoogleAuth({
@@ -63,6 +73,7 @@ export async function compose(env: Env, options: ComposeOptions): Promise<Compos
     })
   const gmail =
     google && gmailApi ? createGmailTransport({ sql, auth: google.auth, api: gmailApi }) : undefined
+  await failInterrupted(sql)
   let sync: SyncLoop | undefined
   let classify: ClassifyLoop | undefined
   const loops: Loop[] = []
@@ -102,6 +113,17 @@ export async function compose(env: Env, options: ComposeOptions): Promise<Compos
           ...(options.fetch ? { fetch: options.fetch } : {}),
         }),
       },
+      cleanup: {
+        sql,
+        background,
+        execute: {
+          sql,
+          accounts: env.accounts,
+          writer,
+          unsubscribe: options.unsubscribe ?? createUnsubscribe(),
+          log: options.log,
+        },
+      },
     },
     start: () => {
       sync = startSync({
@@ -109,6 +131,7 @@ export async function compose(env: Env, options: ComposeOptions): Promise<Compos
         accounts: env.accounts,
         connect,
         gmail,
+        writer,
         intervalMs: env.syncIntervalMs,
         classifyWindowDays: env.classifyWindowDays,
         log: options.log,
@@ -151,6 +174,7 @@ export async function compose(env: Env, options: ComposeOptions): Promise<Compos
     },
     release: [
       { name: 'sync', run: async () => sync?.stop() },
+      { name: 'cleanup', run: () => background.drain() },
       { name: 'classify', run: async () => classify?.stop() },
       { name: 'attachments', run: async () => Promise.all(loops.map((loop) => loop.stop())) },
       { name: 'database', run: () => sql.end({ timeout: 5 }) },

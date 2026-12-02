@@ -6,7 +6,11 @@ import type { CliPorts } from './ports.ts'
 const ports: CliPorts = {
   env: process.env,
   cwd: process.cwd(),
-  fetch: (url, headers, init) => fetch(url, { headers, ...init }),
+  fetch: (url, headers, init) =>
+    fetch(url, {
+      ...init,
+      headers: init?.body === undefined ? headers : { ...headers, 'content-type': 'application/json' },
+    }),
   run: async (argv) => {
     const proc = Bun.spawn([...argv], { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore' })
     const stdout = await new Response(proc.stdout).text()

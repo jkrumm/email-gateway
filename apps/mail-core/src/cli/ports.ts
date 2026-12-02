@@ -2,7 +2,7 @@
 export type HttpFetch = (
   url: string,
   headers: Readonly<Record<string, string>>,
-  init?: { readonly method: 'POST' },
+  init?: { readonly method: 'POST'; readonly body?: string },
 ) => Promise<Response>
 
 export type RunResult = { readonly exitCode: number; readonly stdout: string }

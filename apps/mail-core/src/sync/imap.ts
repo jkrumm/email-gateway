@@ -204,7 +204,8 @@ export class ImapNotConfigured extends Error {
   }
 }
 
-export const connectImap: ImapConnect = async (account) => {
+/** One connected, authenticated client; the caller owns it and closes it. Shared by the sync and the write path. */
+export async function openClient(account: AccountConfig): Promise<ImapFlow> {
   if (account.password === undefined) throw new ImapNotConfigured()
   const implicit = account.tls === 'implicit'
   const client = new ImapFlow({
@@ -224,6 +225,11 @@ export const connectImap: ImapConnect = async (account) => {
   // Without a listener an emitted socket error would end the process; the failed command rejects on its own.
   client.on('error', () => {})
   await client.connect()
+  return client
+}
+
+export const connectImap: ImapConnect = async (account) => {
+  const client = await openClient(account)
   const gmail = client.capabilities.has('X-GM-EXT-1')
   const condstore = client.capabilities.has('CONDSTORE')
   const extra = gmail ? { emailId: true, threadId: true, labels: true } : {}

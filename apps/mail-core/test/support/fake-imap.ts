@@ -1,5 +1,6 @@
 /** An in-memory IMAP server for the sync: folders of messages by UID, each with its header record and source. */
 import type { AccountConfig } from '../../src/env.ts'
+import type { MailWriter, MoveOutcome, MoveRequest } from '../../src/write/mail-writer.ts'
 import type {
   FlagUpdate,
   FolderInfo,
@@ -66,6 +67,53 @@ export class FakeImap {
   readonly folders = new Map<string, Folder>()
   gmail = false
   connects = 0
+  /** every write the provider received, in order */
+  readonly writes: { op: 'trash' | 'archive'; mailbox: string; uids: number[] }[] = []
+
+  /** The write path over this server: a move is a move, a refusal is `failUids`. */
+  readonly failUids = new Set<number>()
+  readonly writer: MailWriter = {
+    trash: async (_account, request) =>
+      this.moveAll('trash', request, this.pathOf('\\Trash') ?? 'Trash'),
+    archive: async (_account, request) => {
+      if (this.gmail) {
+        for (const uid of request.uids) {
+          const message = this.get(request.mailbox).messages.get(uid)
+          this.relabel(
+            request.mailbox,
+            uid,
+            (message?.gmailLabels ?? []).filter((label) => label !== '\\Inbox'),
+          )
+        }
+        this.writes.push({ op: 'archive', mailbox: request.mailbox, uids: [...request.uids] })
+        return { moved: [...request.uids], failed: [], reason: undefined }
+      }
+      return this.moveAll('archive', request, this.pathOf('\\Archive') ?? 'Archive')
+    },
+  }
+
+  private pathOf(specialUse: string): string | undefined {
+    return [...this.folders.entries()].find(([, folder]) => folder.specialUse === specialUse)?.[0]
+  }
+
+  private moveAll(op: 'trash' | 'archive', request: MoveRequest, destination: string): MoveOutcome {
+    this.writes.push({ op, mailbox: request.mailbox, uids: [...request.uids] })
+    const folder = this.get(request.mailbox)
+    if (request.uidValidity !== null && request.uidValidity !== folder.uidValidity) {
+      return { moved: [], failed: [...request.uids], reason: 'uidvalidity_changed' }
+    }
+    const moved: number[] = []
+    for (const uid of request.uids) {
+      if (this.failUids.has(uid) || !folder.messages.has(uid)) continue
+      this.move(request.mailbox, uid, destination)
+      moved.push(uid)
+    }
+    return {
+      moved,
+      failed: request.uids.filter((uid) => !moved.includes(uid)),
+      reason: moved.length < request.uids.length ? 'move_refused' : undefined,
+    }
+  }
 
   folder(path: string, specialUse?: string): this {
     this.folders.set(path, {

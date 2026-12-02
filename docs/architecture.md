@@ -526,6 +526,23 @@ What they settle, replacing §Lean store and D1's reading side:
 - **Read-only in this row.** Every route is GET, one bearer per consumer; writes (drafts, labels, trash) come with
   their own keys and an audit row in later rows.
 
+### D7 — Cleanup: the owner approves, the core carries it out (2026-12-02)
+
+Row mail-cleanup, from the owner's comment on the concept ("clean up both GMAIL and Proton … and ongoingly better
+shield us against such and the accumulation of that"). What it settles:
+
+- **A report from the header mirror**, per sender and per List-Id, then `trash`, `unsubscribe` or `keep` per row.
+  Trash, never delete; both providers keep Trash for 30 days.
+- **The owner approves every batch.** A proposal freezes its preview (the message ids); only the caller named
+  `session` can execute it, and only the VPS app holds that token, after the signed /app cookie. An API key, an agent
+  included, can read, propose and nothing more. Until the mail surface moves to the mini (row mail-retire-vps), the
+  VPS app forwards the owner's requests; the page lives in `client/`.
+- **One-click unsubscribe only** (RFC 8058): an https POST, no mail. A mailto-only sender is listed, never mailed. The URL
+  comes from a hostile message, so a host that resolves to a non-public address is not asked.
+- **A rule per decided sender**: new mail is tiered noise without a model call; archiving on arrival is a per-rule
+  switch and off by default (decision 4 of the concept).
+- **Every provider write is audited** (`audit`: who, what, which message, the answer), one row per message.
+
 ## Constraints the design honours
 
 - **Live callers.** `POST /fpp` (fpp-api and FPP v1, 7 s abort), `POST /fpp-daily-analytics`

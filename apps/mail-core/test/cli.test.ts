@@ -19,6 +19,7 @@ type Call = {
   readonly url: string
   readonly headers: Readonly<Record<string, string>>
   readonly method: string | undefined
+  readonly body: string | undefined
 }
 
 async function cli(argv: readonly string[], options: Options = {}) {
@@ -31,7 +32,7 @@ async function cli(argv: readonly string[], options: Options = {}) {
     env: options.env ?? ENV,
     cwd: '/example/work',
     fetch: async (url, headers, init) => {
-      calls.push({ url, headers, method: init?.method })
+      calls.push({ url, headers, method: init?.method, body: init?.body })
       if (options.unreachable) throw new TypeError('connection refused')
       return options.respond?.(url) ?? json({})
     },
@@ -656,5 +657,105 @@ describe('attachments into a directory, text and export', () => {
       respond: () => json({ attachments: [] }),
     })
     expect(result.code).toBe(3)
+  })
+})
+
+const reportRow = {
+  account: 'me@example.com',
+  kind: 'sender',
+  key: 'news@example.com',
+  messages: 120,
+  bytes: 5_242_880,
+  firstDate: '2025-01-02T10:00:00.000Z',
+  lastDate: '2026-11-30T10:00:00.000Z',
+  unread: 90,
+  unreadShare: 0.75,
+  lastReplyAt: null,
+  unsubscribe: 'one_click',
+  sampleSubjects: ['Weekly\nissue', 'Another'],
+  rule: null,
+}
+
+const batch = {
+  id: 9,
+  account: 'me@example.com',
+  kind: 'sender',
+  key: 'news@example.com',
+  action: 'trash',
+  status: 'proposed',
+  count: 120,
+  sample: [{ id: 5, subject: 'Weekly', date: '2026-11-30T10:00:00.000Z' }],
+  unsubscribe: 'one_click',
+  proposedBy: 'agent',
+  trashed: 0,
+  failed: 0,
+  error: null,
+}
+
+describe('cleanup', () => {
+  test('cleanup lists the report with its options, one line per sender', async () => {
+    const result = await cli(
+      ['cleanup', '--account', 'me@example.com', '--order', 'size', '--limit', '20'],
+      { env: ENV, respond: () => json({ rows: [reportRow] }) },
+    )
+    expect(result.code).toBe(0)
+    expect(result.urls[0]).toStartWith(`${BASE}/cleanup/report?`)
+    expect(Object.fromEntries(paramsOf(result))).toEqual({
+      account: 'me@example.com',
+      order: 'size',
+      limit: '20',
+    })
+    expect(result.stdout).toBe(
+      '  120    5.0 MiB  75% unread  2025-01-02..2026-11-30  never replied  unsubscribe: one_click  me@example.com  news@example.com  "Weekly issue" "Another"\n',
+    )
+  })
+
+  test('cleanup --new asks for the weekly view', async () => {
+    const result = await cli(['cleanup', '--new', '--days', '14'], {
+      env: ENV,
+      respond: () => json({ since: '2026-11-18', rows: [] }),
+    })
+    expect(result.urls[0]).toBe(`${BASE}/cleanup/new-senders?days=14`)
+    expect(result.stdout).toBe('(nothing to clean up)\n')
+  })
+
+  test('propose posts the proposal and says who can run it', async () => {
+    const result = await cli(
+      ['propose', 'news@example.com', '--account', 'me@example.com', '--action', 'trash'],
+      { env: ENV, respond: () => json(batch) },
+    )
+    expect(result.code).toBe(0)
+    expect(result.urls).toEqual([`${BASE}/cleanup/proposals`])
+    expect(JSON.parse(result.calls[0]?.body ?? '{}')).toEqual({
+      account: 'me@example.com',
+      kind: 'sender',
+      key: 'news@example.com',
+      action: 'trash',
+    })
+    expect(result.stdout).toContain('batch 9  proposed  trash  sender news@example.com')
+    expect(result.stdout).toContain('120 messages')
+  })
+
+  test('propose needs an account and an action, and refuses a delete', async () => {
+    const missing = await cli(['propose', 'news@example.com'], { env: ENV })
+    expect(missing.code).toBe(2)
+    const wrong = await cli(
+      ['propose', 'news@example.com', '--account', 'a', '--action', 'delete'],
+      { env: ENV },
+    )
+    expect(wrong.code).toBe(2)
+    expect(wrong.urls).toEqual([])
+  })
+
+  test('batches lists by status and shows one with its preview', async () => {
+    const list = await cli(['batches', '--status', 'proposed'], {
+      env: ENV,
+      respond: () => json({ batches: [batch] }),
+    })
+    expect(list.urls[0]).toBe(`${BASE}/cleanup/batches?status=proposed`)
+    expect(list.stdout).toContain('batch 9  proposed')
+    const one = await cli(['batches', '9'], { env: ENV, respond: () => json(batch) })
+    expect(one.urls[0]).toBe(`${BASE}/cleanup/batches/9`)
+    expect(one.stdout).toContain('5  2026-11-30  Weekly')
   })
 })

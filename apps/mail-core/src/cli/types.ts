@@ -111,3 +111,39 @@ export type Account = {
   readonly bodiesPending: number
   readonly mailboxes: readonly Mailbox[]
 }
+
+export type ReportRow = {
+  readonly account: string
+  readonly kind: string
+  readonly key: string
+  readonly messages: number
+  readonly bytes: number
+  readonly firstDate: string | null
+  readonly lastDate: string | null
+  readonly unread: number
+  readonly unreadShare: number
+  readonly lastReplyAt: string | null
+  readonly unsubscribe: string
+  readonly sampleSubjects: readonly string[]
+  readonly rule: { readonly action: string; readonly archive: boolean } | null
+}
+
+export type CleanupBatch = {
+  readonly id: number
+  readonly account: string
+  readonly kind: string
+  readonly key: string
+  readonly action: string
+  readonly status: string
+  readonly count: number
+  readonly sample: readonly {
+    readonly id: number
+    readonly subject: string
+    readonly date: string | null
+  }[]
+  readonly unsubscribe: string
+  readonly proposedBy: string
+  readonly trashed: number
+  readonly failed: number
+  readonly error: string | null
+}

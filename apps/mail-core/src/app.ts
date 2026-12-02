@@ -4,6 +4,7 @@ import type { Health } from 'basalt-server/lifecycle'
 import { Elysia } from 'elysia'
 import { calendarRoutes, oauthRoutes, OAUTH_PATHS, type GoogleDeps } from './http/google.ts'
 import { healthRoutes } from './http/health.ts'
+import { cleanupRoutes, type CleanupPorts } from './http/cleanup.ts'
 import { mailRoutes, type MailPorts } from './http/mail.ts'
 import { openApiRoutes } from './http/openapi.ts'
 import { errorProblem } from './http/problem.ts'
@@ -12,6 +13,7 @@ export type AppDeps = {
   readonly health: Health
   readonly tokens: readonly NamedToken[]
   readonly mail: MailPorts
+  readonly cleanup: CleanupPorts
   /** Present where the Google OAuth client is configured: the consent routes and the calendar. */
   readonly google?: GoogleDeps | undefined
   readonly report: (error: unknown) => void
@@ -33,6 +35,7 @@ export function createApp(deps: AppDeps) {
     )
     .use(healthRoutes(deps.health))
     .use(mailRoutes(deps.mail))
+    .use(cleanupRoutes(deps.cleanup))
     .use(google ? oauthRoutes(google.auth) : new Elysia())
     .use(google ? calendarRoutes(google.calendar) : new Elysia())
   return app.use(openApiRoutes(() => app))
