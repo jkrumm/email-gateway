@@ -10,6 +10,7 @@ import { createUnsubscribe } from '../src/cleanup/unsubscribe.ts'
 import type { AccountConfig } from '../src/env.ts'
 import { createLiveMail } from '../src/read/live.ts'
 import { registerAccounts, runPass } from '../src/sync/scheduler.ts'
+import { createMailWriter } from '../src/write/mail-writer.ts'
 import { cleanupPorts } from './support/cleanup-ports.ts'
 import { migratedDatabase, type TestDb } from './support/database.ts'
 import { fakeMessage, FakeImap } from './support/fake-imap.ts'
@@ -98,7 +99,7 @@ const sync = () =>
       sql: db.sql,
       accounts: [account],
       connect: imap.connect,
-      writer: imap.writer,
+      writer: createMailWriter({ imap: imap.writer }),
       intervalMs: 60_000,
       classifyWindowDays: 30,
       log: () => {},

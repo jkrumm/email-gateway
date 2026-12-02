@@ -21,7 +21,8 @@ import { createGmailApi } from './sync/gmail/api.ts'
 import { createGmailTransport } from './sync/gmail/transport.ts'
 import { connectImap, type ImapConnect } from './sync/imap.ts'
 import { registerAccounts, startSync, type SyncLoop } from './sync/scheduler.ts'
-import { imapWriter, type MailWriter } from './write/mail-writer.ts'
+import { imapWriter } from './write/imap-writer.ts'
+import { createMailWriter, type ImapWriter } from './write/mail-writer.ts'
 
 export type Step = { readonly name: string; run(): Promise<unknown> }
 
@@ -39,8 +40,8 @@ export type ComposeOptions = {
   readonly connect?: ImapConnect
   /** replaces fetch for every Google call; for tests */
   readonly fetch?: (input: string, init?: RequestInit) => Promise<Response>
-  /** replaces the provider write path; for tests */
-  readonly writer?: MailWriter
+  /** replaces the IMAP leg of the provider write path; for tests */
+  readonly writer?: ImapWriter
   /** replaces the one-click unsubscribe request; for tests */
   readonly unsubscribe?: Unsubscribe
 }
@@ -54,7 +55,6 @@ const EXPORT_BATCH = 10
 export async function compose(env: Env, options: ComposeOptions): Promise<Composed> {
   const sql = createSql(env.databaseUrl)
   const connect = options.connect ?? connectImap
-  const writer = options.writer ?? imapWriter
   const background = createBackground()
   await registerAccounts(sql, env.accounts)
   const google = env.google && {
@@ -73,6 +73,10 @@ export async function compose(env: Env, options: ComposeOptions): Promise<Compos
     })
   const gmail =
     google && gmailApi ? createGmailTransport({ sql, auth: google.auth, api: gmailApi }) : undefined
+  const writer = createMailWriter({
+    imap: options.writer ?? imapWriter,
+    gmail: google && gmailApi ? { accountId: google.auth.accountId, api: gmailApi } : undefined,
+  })
   await failInterrupted(sql)
   let sync: SyncLoop | undefined
   let classify: ClassifyLoop | undefined

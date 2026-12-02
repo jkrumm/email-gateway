@@ -36,6 +36,8 @@ export function contractApp() {
         writer: {
           trash: async () => ({ moved: [], failed: [], reason: undefined }),
           archive: async () => ({ moved: [], failed: [], reason: undefined }),
+          trashByApi: async () => ({ moved: [], failed: [], reason: undefined }),
+          archiveByApi: async () => ({ moved: [], failed: [], reason: undefined }),
         },
         unsubscribe: async () => ({ ok: false, status: 'unused' }),
         log: () => {},

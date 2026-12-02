@@ -1,8 +1,9 @@
 /**
- * The Gmail REST client the sync needs, and nothing more. Every request goes through one allowlist of read endpoints:
- * a path outside it throws before any request leaves, so no code in this core can send mail (neither of Gmail's two
- * send calls is on it, and test/no-send.test.ts fails when either is named anywhere in src/). Row mail-writes widens
- * the list for drafts and labels, never for sending.
+ * The Gmail REST client the sync and the cleanup need, and nothing more. Every request goes through one allowlist of
+ * method and path: the read endpoints (GET) and one write, messages.batchModify (POST, labels only). Anything outside
+ * it throws before a request leaves, so no code in this core can send or delete mail (neither of Gmail's two send calls
+ * is on it, and test/no-send.test.ts fails when either is named anywhere in src/). Row mail-writes widens the list for
+ * drafts and labels, never for sending.
  */
 import type { FetchLike } from '../../google/auth.ts'
 import { GoogleError } from '../../google/errors.ts'
@@ -15,14 +16,14 @@ const unanswered = (): never => {
 
 const BASE = 'https://gmail.googleapis.com/gmail/v1/users/me'
 
-/** The only paths (after the user) a request may name; every one is a GET. */
-const ALLOWED = [
-  /^\/profile$/,
-  /^\/labels$/,
-  /^\/messages$/,
-  /^\/messages\/[0-9a-f]+$/,
-  /^\/history$/,
-] as const
+/** The only paths (after the user) a request may name, by method. */
+const ALLOWED = {
+  GET: [/^\/profile$/, /^\/labels$/, /^\/messages$/, /^\/messages\/[0-9a-f]+$/, /^\/history$/],
+  POST: [/^\/messages\/batchModify$/],
+} as const
+
+/** Gmail's limit of ids in one batchModify call. */
+export const BATCH_MODIFY_LIMIT = 1000
 
 export type RawMessage = {
   readonly id: string
@@ -64,6 +65,15 @@ export interface GmailApi {
   minimal(id: string): Promise<MessageLabels | null>
   /** One page of changes since a cursor; 'expired' when Gmail no longer has that history (HTTP 404). */
   history(startHistoryId: string, pageToken: string | undefined): Promise<HistoryPage | 'expired'>
+  /**
+   * Adds and removes labels on up to 1000 messages in one call (all or none). The cleanup's only write: TRASH to
+   * trash, INBOX removed to archive. Throws when Gmail refuses.
+   */
+  batchModify(input: {
+    readonly ids: readonly string[]
+    readonly addLabelIds?: readonly string[]
+    readonly removeLabelIds?: readonly string[]
+  }): Promise<void>
 }
 
 export type GmailApiDeps = {
@@ -80,9 +90,16 @@ const messageIds = (entries: unknown): string[] =>
 export function createGmailApi(deps: GmailApiDeps): GmailApi {
   const doFetch: FetchLike = deps.fetch ?? ((input, init) => fetch(input, init))
 
-  /** GET one allowed path; `undefined` for a 404. */
-  const get = async (path: string, query: Record<string, string | string[] | undefined> = {}) => {
-    if (!ALLOWED.some((pattern) => pattern.test(path))) throw new Error('gmail_path_not_allowed')
+  /** One request to an allowed method and path; `undefined` for a 404. The caller reads the body. */
+  const request = async (
+    method: 'GET' | 'POST',
+    path: string,
+    query: Record<string, string | string[] | undefined> = {},
+    body?: unknown,
+  ): Promise<Response | undefined> => {
+    if (!ALLOWED[method].some((pattern) => pattern.test(path))) {
+      throw new Error('gmail_path_not_allowed')
+    }
     const params = new URLSearchParams()
     for (const [key, value] of Object.entries(query)) {
       for (const item of Array.isArray(value) ? value : value === undefined ? [] : [value]) {
@@ -93,17 +110,32 @@ export function createGmailApi(deps: GmailApiDeps): GmailApi {
     for (let attempt = 0; ; attempt += 1) {
       const token = await deps.accessToken(attempt === 0 ? undefined : { fresh: true })
       const response = await doFetch(url, {
-        method: 'GET',
-        headers: { authorization: `Bearer ${token}` },
+        method,
+        headers: {
+          authorization: `Bearer ${token}`,
+          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       }).catch(unanswered)
       if (response.status === 401 && attempt === 0) continue
-      if (response.status === 404) return undefined
+      if (response.status === 404 && method === 'GET') return undefined
       if (!response.ok) throw new GoogleError(response.status)
-      return asJson(await response.json().catch(unanswered))
+      return response
     }
   }
 
+  /** GET one allowed path as JSON; `undefined` for a 404. */
+  const get = async (path: string, query: Record<string, string | string[] | undefined> = {}) => {
+    const response = await request('GET', path, query)
+    return response && asJson(await response.json().catch(unanswered))
+  }
+
   return {
+    async batchModify({ ids, addLabelIds = [], removeLabelIds = [] }) {
+      if (ids.length === 0) return
+      if (ids.length > BATCH_MODIFY_LIMIT) throw new Error('gmail_batch_too_large')
+      await request('POST', '/messages/batchModify', {}, { ids, addLabelIds, removeLabelIds })
+    },
     async profile() {
       const body = await get('/profile')
       const historyId = body?.['historyId']

@@ -8,10 +8,10 @@ the Elysia 2 candidate that `basalt-server/versions.json` names. The two never s
 
 ## Hold these
 
-- **Sync is read-only.** EXAMINE and PEEK only (`src/sync/imap.ts`); the Gmail client (`src/sync/gmail/api.ts`) sends GETs from an
+- **Sync is read-only.** EXAMINE and PEEK only (`src/sync/imap.ts`); the Gmail client (`src/sync/gmail/api.ts`) sends GETs and one POST, `messages.batchModify`, from an
   allowlist and nothing in `src/` names Gmail's send calls (`test/no-send.test.ts`). Mail is never sent from here. Every
   write to a provider goes through `src/write/mail-writer.ts` on a connection of its own, never in the sync: trash and
-  archive today (cleanup), drafts and labels with row mail-writes.
+  archive today (cleanup; a Gmail row without `locations` moves by label through `batchModify`), drafts and labels with row mail-writes.
 - **One row per message per account.** Identity is `gm:<X-GM-MSGID>` for Gmail, `mid:<Message-ID>` for Proton,
   a hash of date, size, sender and subject otherwise (`src/sync/identity.ts`). Copies in several folders and every
   `Labels/*` folder are locations of that row; `message_labels` is derived from locations plus X-GM-LABELS
@@ -21,7 +21,8 @@ the Elysia 2 candidate that `basalt-server/versions.json` names. The two never s
 - **The model reads only the classification window** (`CLASSIFY_WINDOW_DAYS`, 30): older mail waits for the
   cleanup row. Model calls have no tools and a 30-minute hang guard, never a budget.
 - **Gmail API accounts**: the API id (hex) and X-GM-MSGID (decimal) are the same number, so identity stays `gm:<decimal>`
-  across transports. Their rows have no `locations`; reads go by provider id. A credential Google refuses
+  across transports. Their rows have no `locations` and `imap_seen` false; reads go by provider id, and the cleanup treats such a row as live
+  until `provider_labels` holds `TRASH` (`apiRowSql`). A credential Google refuses
   (`invalid_grant`) is marked once and never retried; `reauth_required` in `/accounts` is derived from it. Tokens, codes
   and authorization URLs are never logged.
 - **Reads are GET; a change is the cache's or the owner's** (the consent paths `/oauth/google/*` are the only ones without a bearer). `POST …/attachments/:ordinal/export` writes only the local cache,
@@ -69,7 +70,7 @@ LaunchAgent plist and the host env files come from dotfiles (`make mail-core-set
 | `src/read/`        | the read queries and the live provider fetch (raw source, attachments)                                                              |
 | `src/attachments/` | the blob cache, text and OCR, the text worker, document rules and export, the share writer                                          |
 | `src/cleanup/`     | report, rules, batches, execution, the one-click unsubscribe, the archive sweep                                                     |
-| `src/write/`       | the provider write port and its IMAP adapter (move to Trash, archive)                                                               |
+| `src/write/`       | the provider write port (`mail-writer.ts`: IMAP leg plus the Gmail label route) and the IMAP adapter (`imap-writer.ts`)             |
 | `src/http/`        | routes with `t` schemas per status, problem documents, the OpenAPI route                                                            |
 | `src/cli/`         | the `mail` CLI over the API                                                                                                         |
 | `migrations/`      | the schema, the `messages_v` / `attachments_v` views granted to `mail_read`                                                         |

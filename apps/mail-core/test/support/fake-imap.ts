@@ -1,6 +1,6 @@
 /** An in-memory IMAP server for the sync: folders of messages by UID, each with its header record and source. */
 import type { AccountConfig } from '../../src/env.ts'
-import type { MailWriter, MoveOutcome, MoveRequest } from '../../src/write/mail-writer.ts'
+import type { ImapWriter, MoveOutcome, MoveRequest } from '../../src/write/mail-writer.ts'
 import type {
   FlagUpdate,
   FolderInfo,
@@ -72,7 +72,7 @@ export class FakeImap {
 
   /** The write path over this server: a move is a move, a refusal is `failUids`. */
   readonly failUids = new Set<number>()
-  readonly writer: MailWriter = {
+  readonly writer: ImapWriter = {
     trash: async (_account, request) =>
       this.moveAll('trash', request, this.pathOf('\\Trash') ?? 'Trash'),
     archive: async (_account, request) => {

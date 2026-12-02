@@ -1,4 +1,4 @@
-/** An in-memory Google: the token endpoint, the Gmail REST endpoints the sync reads and the Calendar reads. */
+/** An in-memory Google: the token endpoint, the Gmail REST endpoints the sync reads, messages.batchModify and the Calendar reads. */
 import type { FetchLike } from '../../src/google/auth.ts'
 
 export type FakeMail = {
@@ -70,6 +70,10 @@ export class FakeGoogle {
   readonly mails = new Map<string, FakeMail>()
   readonly calls: string[] = []
   readonly gmailRequests: { method: string; path: string }[] = []
+  /** The bodies messages.batchModify received, in order. */
+  readonly modifications: { ids: string[]; addLabelIds: string[]; removeLabelIds: string[] }[] = []
+  /** An HTTP status that messages.batchModify answers instead of applying the change, or null. */
+  failModify: number | null = null
   historyId = 1000
   events: HistoryEvent[] = []
   pageSize = 500
@@ -126,7 +130,8 @@ export class FakeGoogle {
     this.calls.push(`${init?.method ?? 'GET'} ${url.host}${url.pathname}`)
     if (url.host === 'oauth2.googleapis.com')
       return this.token(init?.body instanceof URLSearchParams ? init.body.toString() : '')
-    if (url.host === 'gmail.googleapis.com') return this.gmail(url, init?.method ?? 'GET')
+    if (url.host === 'gmail.googleapis.com')
+      return this.gmail(url, init?.method ?? 'GET', init?.body)
     if (url.host === 'www.googleapis.com') return this.calendar(url)
     return json({}, 404)
   }
@@ -151,9 +156,33 @@ export class FakeGoogle {
     })
   }
 
-  private gmail(url: URL, method: string) {
+  private batchModify(body: unknown) {
+    if (this.failModify !== null) return json({ error: { code: this.failModify } }, this.failModify)
+    const request = (typeof body === 'string' ? JSON.parse(body) : {}) as {
+      ids?: string[]
+      addLabelIds?: string[]
+      removeLabelIds?: string[]
+    }
+    const ids = request.ids ?? []
+    if (ids.length === 0 || ids.length > 1000) return json({ error: { code: 400 } }, 400)
+    const add = request.addLabelIds ?? []
+    const remove = request.removeLabelIds ?? []
+    this.modifications.push({ ids, addLabelIds: add, removeLabelIds: remove })
+    for (const id of ids) {
+      const mail = this.mails.get(id)
+      if (!mail) continue
+      mail.labelIds = [
+        ...new Set([...mail.labelIds.filter((label) => !remove.includes(label)), ...add]),
+      ]
+      this.events.push({ id: ++this.historyId, labelsAdded: [id] })
+    }
+    return new Response(null, { status: 204 })
+  }
+
+  private gmail(url: URL, method: string, body: unknown) {
     const path = url.pathname.replace('/gmail/v1/users/me', '')
     this.gmailRequests.push({ method, path })
+    if (method === 'POST' && path === '/messages/batchModify') return this.batchModify(body)
     if (path === '/profile') return json({ historyId: String(this.historyId) })
     if (path === '/labels')
       return json({ labels: [...this.userLabels, { id: 'INBOX', name: 'INBOX', type: 'system' }] })

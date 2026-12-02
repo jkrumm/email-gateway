@@ -25,12 +25,25 @@ export function listKeySql(sql: Sql) {
   return sql`nullif(lower(btrim(coalesce(substring(m.list_id from '<([^>]+)>'), m.list_id))), '')`
 }
 
-/** The messages a mailbox decision is about: not in the account's Trash, and in a real folder (not only a label). */
+/**
+ * A Gmail message only the API has seen: no location, never seen over IMAP (a move over IMAP also leaves a row without
+ * a location, but that row was seen), and not labelled TRASH. Its place is its labels.
+ */
+export function apiRowSql(sql: Sql) {
+  return sql`(m.identity LIKE 'gm:%' AND NOT m.imap_seen
+    AND NOT EXISTS (SELECT 1 FROM locations lo WHERE lo.message_id = m.id)
+    AND NOT coalesce(${'TRASH'} = ANY(m.provider_labels), false))`
+}
+
+/**
+ * The messages a mailbox decision is about: not in the account's Trash, and in a real folder (not only a label), or an
+ * API row that is not labelled TRASH.
+ */
 export function liveSql(sql: Sql) {
-  return sql`(m.gone_at IS NULL AND EXISTS (
+  return sql`(m.gone_at IS NULL AND (EXISTS (
     SELECT 1 FROM locations lo JOIN mailboxes bx ON bx.account_id = lo.account_id AND bx.path = lo.mailbox
     WHERE lo.message_id = m.id AND bx.special_use IS DISTINCT FROM ${'\\Trash'} AND lo.mailbox NOT LIKE 'Labels/%'
-  ))`
+  ) OR ${apiRowSql(sql)}))`
 }
 
 /** What an action does to the sender's later mail. keep leaves it alone. */

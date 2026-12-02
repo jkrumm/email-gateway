@@ -105,6 +105,17 @@ async function runApiPass(
   }
 }
 
+/** Mail whose rule says archive leaves the inbox. A failed sweep must not fail the pass: the next pass finds the same candidates. */
+async function sweepArchive(deps: SyncDeps, account: AccountConfig, id: string): Promise<void> {
+  if (!deps.writer) return
+  const label = id.split(':')[0]
+  const archived = await archiveSweep(deps.sql, deps.writer, account).catch((error: unknown) => {
+    deps.log(`[sync] ${label}: archive sweep failed (${errorCode(error)})`)
+    return 0
+  })
+  if (archived > 0) deps.log(`[sync] ${label}: ${archived} archived by rule`)
+}
+
 /**
  * One pass over one account. A Gmail account with a credential Google has not refused syncs through the API; one whose
  * credential was refused (or never given) syncs over IMAP when its app password is set, else waits for a consent.
@@ -119,7 +130,10 @@ export async function runPass(
   const gmail = deps.gmail?.accountId === id ? deps.gmail : undefined
   if (gmail && (await gmail.credentialValid())) {
     const report = await runApiPass(deps, gmail, id)
-    if (report) return report
+    if (report) {
+      await sweepArchive(deps, account, id)
+      return report
+    }
   }
   if (account.password === undefined) {
     await deps.sql`UPDATE accounts SET last_error = 'awaiting_consent', last_sync_at = now() WHERE id = ${id}`
@@ -157,17 +171,7 @@ export async function runPass(
         bodies_complete_at = CASE WHEN ${left === 0} THEN COALESCE(bodies_complete_at, now()) ELSE bodies_complete_at END
       WHERE id = ${id}
     `
-    if (deps.writer) {
-      // A failed sweep must not fail the pass: the next pass finds the same candidates.
-      const label = id.split(':')[0]
-      const archived = await archiveSweep(deps.sql, deps.writer, account).catch(
-        (error: unknown) => {
-          deps.log(`[sync] ${label}: archive sweep failed (${errorCode(error)})`)
-          return 0
-        },
-      )
-      if (archived > 0) deps.log(`[sync] ${label}: ${archived} archived by rule`)
-    }
+    await sweepArchive(deps, account, id)
     return report
   } finally {
     await session.close()

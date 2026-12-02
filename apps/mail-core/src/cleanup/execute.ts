@@ -1,14 +1,15 @@
 /**
  * Carries out a claimed batch: the one-click unsubscribe, then the move to Trash of exactly the frozen ids, one audit row
- * per message. Provider first, mirror after: a moved message loses its stored location, and the next sync finds it in
- * Trash. Nothing here sends mail or deletes one.
+ * per message. Provider first, mirror after: a moved message loses its stored location (a Gmail API row gains the TRASH label),
+ * and the next sync finds it in Trash. Nothing here sends mail or deletes one.
  */
 import type { Sql } from '../db/client.ts'
 import { accountId, type AccountConfig } from '../env.ts'
+import { hexId } from '../sync/gmail/message.ts'
 import { refreshLabels } from '../sync/ingest.ts'
 import type { MailWriter } from '../write/mail-writer.ts'
 import type { BatchAction, Kind } from './keys.ts'
-import { includesTrash, includesUnsubscribe, mergeAction } from './keys.ts'
+import { apiRowSql, includesTrash, includesUnsubscribe, mergeAction } from './keys.ts'
 import { currentAction, upsertRule } from './rules.ts'
 import type { Unsubscribe } from './unsubscribe.ts'
 
@@ -45,6 +46,19 @@ async function primaryLocations(sql: Sql, ids: readonly number[]): Promise<Locat
   `
 }
 
+/** Live messages the Gmail API alone knows (no folder location): moved by label, named by their API id. */
+async function apiRows(
+  sql: Sql,
+  ids: readonly number[],
+): Promise<{ message_id: number; id: string }[]> {
+  const rows = await sql<{ message_id: number; identity: string }[]>`
+    SELECT m.id AS message_id, m.identity FROM messages m
+    WHERE m.id = ANY(${sql.array([...ids])}::int[]) AND m.gone_at IS NULL AND ${apiRowSql(sql)}
+    ORDER BY m.id
+  `
+  return rows.map((row) => ({ message_id: row.message_id, id: hexId(row.identity.slice(3)) }))
+}
+
 async function audit(
   sql: Sql,
   entry: {
@@ -74,47 +88,78 @@ async function trashMessages(
 ): Promise<void> {
   const { sql } = deps
   const actor = batch.executed_by
-  const located = await primaryLocations(sql, batch.message_ids)
-  const groups = Map.groupBy(located, (entry) => entry.mailbox)
-  for (const [mailbox, entries] of groups) {
-    const uids = entries.map((entry) => entry.uid)
-    const outcome = await deps.writer.trash(account, {
-      mailbox,
-      uidValidity: entries[0]?.uid_validity ?? null,
-      uids,
-    })
-    const movedIds = entries
-      .filter((entry) => outcome.moved.includes(entry.uid))
-      .map((entry) => entry.message_id)
-    const failedIds = entries
-      .filter((entry) => outcome.failed.includes(entry.uid))
-      .map((entry) => entry.message_id)
+  /** Counts, then updates the mirror, then audits: provider first, mirror after. */
+  const settle = async (result: {
+    movedIds: readonly number[]
+    failedIds: readonly number[]
+    reason: string | undefined
+    mirror: () => Promise<void>
+  }) => {
     // Counted before the mirror is touched: a database error after this point must not hide moves the provider made.
-    tally.trashed += movedIds.length
-    tally.failed += failedIds.length
-    tally.reason ??= outcome.reason
-    if (outcome.moved.length > 0) {
-      await sql`
-        DELETE FROM locations WHERE account_id = ${batch.account_id} AND mailbox = ${mailbox}
-          AND uid = ANY(${sql.array([...outcome.moved])}::bigint[])
-      `
-      await refreshLabels(sql, movedIds)
+    tally.trashed += result.movedIds.length
+    tally.failed += result.failedIds.length
+    tally.reason ??= result.reason
+    if (result.movedIds.length > 0) {
+      await result.mirror()
+      await refreshLabels(sql, result.movedIds)
     }
     await audit(sql, {
       actor,
       action: 'trash',
       accountId: batch.account_id,
-      ids: movedIds,
+      ids: result.movedIds,
       detail: { batch: batch.id },
     })
     await audit(sql, {
       actor,
       action: 'trash_failed',
       accountId: batch.account_id,
-      ids: failedIds,
-      detail: { batch: batch.id, reason: outcome.reason ?? 'not_moved' },
+      ids: result.failedIds,
+      detail: { batch: batch.id, reason: result.reason ?? 'not_moved' },
     })
   }
+  const located = await primaryLocations(sql, batch.message_ids)
+  const groups = Map.groupBy(located, (entry) => entry.mailbox)
+  for (const [mailbox, entries] of groups) {
+    const outcome = await deps.writer.trash(account, {
+      mailbox,
+      uidValidity: entries[0]?.uid_validity ?? null,
+      uids: entries.map((entry) => entry.uid),
+    })
+    await settle({
+      movedIds: entries
+        .filter((entry) => outcome.moved.includes(entry.uid))
+        .map((entry) => entry.message_id),
+      failedIds: entries
+        .filter((entry) => outcome.failed.includes(entry.uid))
+        .map((entry) => entry.message_id),
+      reason: outcome.reason,
+      mirror: async () => {
+        await sql`
+          DELETE FROM locations WHERE account_id = ${batch.account_id} AND mailbox = ${mailbox}
+            AND uid = ANY(${sql.array([...outcome.moved])}::bigint[])
+        `
+      },
+    })
+  }
+  const api = await apiRows(sql, batch.message_ids)
+  if (api.length === 0) return
+  const outcome = await deps.writer.trashByApi(
+    account,
+    api.map((row) => row.id),
+  )
+  const movedIds = api.filter((row) => outcome.moved.includes(row.id)).map((row) => row.message_id)
+  await settle({
+    movedIds,
+    failedIds: api.filter((row) => outcome.failed.includes(row.id)).map((row) => row.message_id),
+    reason: outcome.reason,
+    mirror: async () => {
+      await sql`
+        UPDATE messages SET provider_labels = array_append(provider_labels, ${'TRASH'}), updated_at = now()
+        WHERE id = ANY(${sql.array([...movedIds])}::int[]) AND NOT coalesce(${'TRASH'} = ANY(provider_labels), false)
+      `
+    },
+  })
 }
 
 async function unsubscribeStep(deps: ExecuteDeps, batch: Claimed): Promise<string> {

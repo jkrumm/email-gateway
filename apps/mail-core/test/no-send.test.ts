@@ -1,6 +1,6 @@
 /**
- * The core never sends mail: no code under src/ names the Gmail send calls, and the Gmail client refuses any path
- * outside its read allowlist before a request leaves.
+ * The core never sends mail: no code under src/ names the Gmail send calls, and the Gmail client refuses any request
+ * outside its allowlist (the reads and messages.batchModify) before it leaves.
  */
 import { expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
@@ -27,7 +27,7 @@ test('no source file calls drafts.send or messages.send', () => {
   expect(offenders).toEqual([])
 })
 
-test('the Gmail client sends only GET requests and refuses a path off its allowlist', async () => {
+test('the Gmail client sends GETs and the one batchModify POST, and refuses a path off its allowlist', async () => {
   const seen: { method: string; url: string }[] = []
   const api = createGmailApi({
     accessToken: async () => 'token',
@@ -42,6 +42,15 @@ test('the Gmail client sends only GET requests and refuses a path off its allowl
   await api.labels()
   await api.list(undefined)
   expect(seen.every((request) => request.method === 'GET')).toBe(true)
+  await api.batchModify({ ids: ['1a', '2b'], addLabelIds: ['TRASH'] })
+  expect(seen.filter((request) => request.method !== 'GET')).toEqual([
+    { method: 'POST', url: 'https://gmail.googleapis.com/gmail/v1/users/me/messages/batchModify' },
+  ])
+  // More than Gmail takes in one call is refused before a request leaves.
+  const tooMany = await api
+    .batchModify({ ids: Array.from({ length: 1001 }, (_, n) => n.toString(16)) })
+    .catch((error: unknown) => error)
+  expect(tooMany).toBeInstanceOf(Error)
   // An id that is not a hex id would reach /messages/send or /drafts/send: refused before any request.
   const failures = await Promise.all([
     api.raw('send').catch((error: unknown) => error),
@@ -51,5 +60,5 @@ test('the Gmail client sends only GET requests and refuses a path off its allowl
     'gmail_path_not_allowed',
     'gmail_path_not_allowed',
   ])
-  expect(seen).toHaveLength(3)
+  expect(seen).toHaveLength(4)
 })
