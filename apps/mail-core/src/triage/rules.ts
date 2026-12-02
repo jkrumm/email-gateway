@@ -7,6 +7,14 @@
 export type Tier = 'needs_me' | 'worth_reading' | 'records' | 'noise'
 export const TIERS: readonly Tier[] = ['needs_me', 'worth_reading', 'records', 'noise']
 
+/** The label each tier is written as (src/triage/labels.ts), and the name TRIAGE_LABELS switches it by. */
+export const TIER_LABELS: Readonly<Record<Tier, string>> = {
+  needs_me: 'needs-me',
+  worth_reading: 'worth-reading',
+  records: 'records',
+  noise: 'noise',
+}
+
 export type Signals = {
   readonly fromAddr: string
   readonly subject: string

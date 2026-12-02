@@ -6522,6 +6522,713 @@
         "operationId": "postCleanupBatchesByIdDismiss"
       }
     },
+    "/triage": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Response for status 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "queue": {
+                      "type": "object",
+                      "properties": {
+                        "unqueued": {
+                          "type": "number"
+                        },
+                        "awaitingRules": {
+                          "type": "number"
+                        },
+                        "awaitingBody": {
+                          "type": "number"
+                        },
+                        "awaitingModel": {
+                          "type": "number"
+                        },
+                        "awaitingTopic": {
+                          "type": "number"
+                        },
+                        "done": {
+                          "type": "number"
+                        },
+                        "failed": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "unqueued",
+                        "awaitingRules",
+                        "awaitingBody",
+                        "awaitingModel",
+                        "awaitingTopic",
+                        "done",
+                        "failed"
+                      ]
+                    },
+                    "tiers": {
+                      "type": "object",
+                      "properties": {
+                        "needs_me": {
+                          "type": "number"
+                        },
+                        "worth_reading": {
+                          "type": "number"
+                        },
+                        "records": {
+                          "type": "number"
+                        },
+                        "noise": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "needs_me",
+                        "worth_reading",
+                        "records",
+                        "noise"
+                      ]
+                    },
+                    "decided": {
+                      "type": "object",
+                      "properties": {
+                        "byRules": {
+                          "type": "number"
+                        },
+                        "byModel": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "byRules",
+                        "byModel"
+                      ]
+                    },
+                    "rules": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "rule": {
+                            "type": "string"
+                          },
+                          "messages": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "rule",
+                          "messages"
+                        ]
+                      }
+                    },
+                    "labels": {
+                      "type": "object",
+                      "properties": {
+                        "written": {
+                          "type": "number"
+                        },
+                        "retrying": {
+                          "type": "number"
+                        },
+                        "failed": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "written",
+                        "retrying",
+                        "failed"
+                      ]
+                    },
+                    "usage": {
+                      "type": "object",
+                      "properties": {
+                        "inputTokens": {
+                          "type": "number"
+                        },
+                        "outputTokens": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "inputTokens",
+                        "outputTokens"
+                      ]
+                    },
+                    "estimate": {
+                      "type": "object",
+                      "properties": {
+                        "classifyCalls": {
+                          "type": "number"
+                        },
+                        "topicCalls": {
+                          "type": "number"
+                        },
+                        "inputTokens": {
+                          "type": "number"
+                        },
+                        "outputTokens": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "classifyCalls",
+                        "topicCalls",
+                        "inputTokens",
+                        "outputTokens"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "queue",
+                    "tiers",
+                    "decided",
+                    "rules",
+                    "labels",
+                    "usage",
+                    "estimate"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Response for status 401",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "title": "Problem",
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Response for status 500",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "title": "Problem",
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getTriage"
+      }
+    },
+    "/triage/backfill": {
+      "post": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "dryRun": {
+                    "type": "boolean"
+                  }
+                },
+                "required": []
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "dryRun": {
+                    "type": "boolean"
+                  }
+                },
+                "required": []
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "dryRun": {
+                    "type": "boolean"
+                  }
+                },
+                "required": []
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response for status 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "queued": {
+                      "type": "number"
+                    },
+                    "dryRun": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "queued",
+                    "dryRun"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Response for status 401",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "title": "Problem",
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Response for status 403",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "title": "Problem",
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Response for status 500",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "title": "Problem",
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postTriageBackfill"
+      }
+    },
+    "/digest": {
+      "get": {
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "maximum": 90,
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "~elyTyp": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response for status 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "days": {
+                      "type": "number"
+                    },
+                    "since": {
+                      "type": "string"
+                    },
+                    "counts": {
+                      "type": "object",
+                      "properties": {
+                        "needs_me": {
+                          "type": "number"
+                        },
+                        "worth_reading": {
+                          "type": "number"
+                        },
+                        "records": {
+                          "type": "number"
+                        },
+                        "noise": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "needs_me",
+                        "worth_reading",
+                        "records",
+                        "noise"
+                      ]
+                    },
+                    "topics": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "summary": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "importance": {
+                            "type": "number"
+                          },
+                          "lastDate": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "needsMe": {
+                            "type": "number"
+                          },
+                          "accounts": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "title",
+                          "summary",
+                          "importance",
+                          "lastDate",
+                          "needsMe",
+                          "accounts"
+                        ]
+                      }
+                    },
+                    "loose": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "account": {
+                            "type": "string"
+                          },
+                          "from": {
+                            "type": "string"
+                          },
+                          "subject": {
+                            "type": "string"
+                          },
+                          "date": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "account",
+                          "from",
+                          "subject",
+                          "date"
+                        ]
+                      }
+                    },
+                    "newSenders": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "address": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "messages": {
+                            "type": "number"
+                          },
+                          "firstSeen": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "accounts": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "tiers": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "needs_me",
+                                "worth_reading",
+                                "records",
+                                "noise"
+                              ]
+                            }
+                          },
+                          "listLike": {
+                            "type": "boolean"
+                          },
+                          "suggestCleanup": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "address",
+                          "name",
+                          "messages",
+                          "firstSeen",
+                          "accounts",
+                          "tiers",
+                          "listLike",
+                          "suggestCleanup"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "days",
+                    "since",
+                    "counts",
+                    "topics",
+                    "loose",
+                    "newSenders"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Response for status 401",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "title": "Problem",
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Response for status 422",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "title": "Problem",
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Response for status 500",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "title": "Problem",
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getDigest"
+      }
+    },
     "/drafts": {
       "get": {
         "parameters": [

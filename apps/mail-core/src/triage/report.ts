@@ -93,7 +93,7 @@ export async function triageStatus(sql: Sql): Promise<TriageStatus> {
   const [labels] = await sql<{ written: number; retrying: number; failed: number }[]>`
     SELECT count(*) FILTER (WHERE c.labeled_tier IS NOT NULL) AS written,
       count(*) FILTER (WHERE c.label_attempts BETWEEN 1 AND 4) AS retrying,
-      count(*) FILTER (WHERE c.label_attempts >= 5) AS failed
+      count(*) FILTER (WHERE c.label_attempts >= 5) AS failed -- five tries and still refused; tried daily from here
     FROM classifications c WHERE c.status = 'done'
   `
   const [usage] = await sql<{ input: number; output: number }[]>`

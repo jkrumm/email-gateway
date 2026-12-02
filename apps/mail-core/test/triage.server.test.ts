@@ -445,7 +445,7 @@ test('labels are written for the enabled tiers only, moved when the tier changes
   expect(edits.calls).toHaveLength(calls)
 })
 
-test('a provider that refuses a label is retried later and given up after five tries; the tier stays', async () => {
+test('a provider that refuses a label is retried later with a growing pause and never written off; the tier stays', async () => {
   const imap = new FakeImap().folder('INBOX')
   const edits = new FakeEdits(imap)
   edits.failWith = 'bridge_down'
@@ -481,9 +481,18 @@ test('a provider that refuses a label is retried later and given up after five t
     await db.sql`UPDATE classifications SET label_next_at = now()`
     await labelBatch(deps, 10)
   }
-  await db.sql`UPDATE classifications SET label_next_at = now()`
-  expect(await labelBatch(deps, 10)).toBe(0)
   expect((await triageStatus(db.sql)).labels.failed).toBe(1)
+  const [pause] = await db.sql<{ minutes: number }[]>`
+    SELECT (extract(epoch FROM label_next_at - now()) / 60)::float8 AS minutes FROM classifications WHERE tier = 'needs_me'
+  `
+  expect(pause!.minutes).toBeGreaterThan(60)
+  expect(pause!.minutes).toBeLessThanOrEqual(24 * 60)
+  // The provider is back: the next try writes the label and clears the error.
+  edits.failWith = null
+  await db.sql`UPDATE classifications SET label_next_at = now()`
+  expect(await labelBatch(deps, 10)).toBe(1)
+  expect(imap.entries('Labels/gw-needs-me')).toHaveLength(1)
+  expect((await triageStatus(db.sql)).labels).toMatchObject({ written: 1, failed: 0 })
   expect((await byTier()).Personal).toBe('needs_me')
 })
 

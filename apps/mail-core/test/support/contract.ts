@@ -50,6 +50,7 @@ export function contractApp() {
         },
       },
     },
+    triage: { sql: {} as Sql, writers: new Set(['ci']), now: () => new Date() },
     cleanup: {
       sql: {} as Sql,
       background: createBackground(),

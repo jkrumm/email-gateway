@@ -5,15 +5,7 @@
  * writes. Every label goes through changeLabels: the gw/ namespace, one audit row, no path to anything else.
  */
 import { changeLabels, type EditDeps } from '../write/labels.ts'
-import type { Tier } from './rules.ts'
-
-/** The label each tier is written as. */
-export const TIER_LABELS: Readonly<Record<Tier, string>> = {
-  needs_me: 'needs-me',
-  worth_reading: 'worth-reading',
-  records: 'records',
-  noise: 'noise',
-}
+import { TIER_LABELS, type Tier } from './rules.ts'
 
 export const ACTOR = 'triage'
 
@@ -24,8 +16,9 @@ export type LabelDeps = EditDeps & {
   readonly windowDays: number
 }
 
-const MAX_ATTEMPTS = 5
 const BACKOFF_MINUTES = 15
+/** A provider that is down for a day is tried once a day: a label is never written off. */
+const MAX_BACKOFF_MINUTES = 24 * 60
 
 type Pending = { message_id: number; tier: Tier; labeled_tier: Tier | null }
 
@@ -38,7 +31,7 @@ export async function labelBatch(deps: LabelDeps, limit: number): Promise<number
     FROM classifications c JOIN messages m ON m.id = c.message_id
     WHERE c.status = 'done' AND c.tier IS NOT NULL AND c.labeled_tier IS DISTINCT FROM c.tier
       AND (c.tier = ANY(${sql.array([...deps.enabled])}::text[]) OR c.labeled_tier IS NOT NULL)
-      AND c.label_attempts < ${MAX_ATTEMPTS} AND c.label_next_at <= now()
+      AND c.label_next_at <= now()
       AND m.gone_at IS NULL AND m.date >= now() - make_interval(days => ${deps.windowDays})
       AND NOT (${'SPAM'} = ANY(m.provider_labels) OR EXISTS (
         SELECT 1 FROM locations lo JOIN mailboxes bx ON bx.account_id = lo.account_id AND bx.path = lo.mailbox
@@ -63,12 +56,10 @@ export async function labelBatch(deps: LabelDeps, limit: number): Promise<number
       continue
     }
     const code = result.reason === 'provider_error' ? result.code : result.reason
-    // A message that cannot be named on its provider will not become nameable by waiting.
-    const hopeless = result.reason !== 'provider_error'
     await sql`
       UPDATE classifications SET label_error = ${code},
-        label_attempts = ${hopeless ? MAX_ATTEMPTS : sql`label_attempts + 1`},
-        label_next_at = now() + make_interval(mins => ${BACKOFF_MINUTES} * (label_attempts + 1))
+        label_attempts = label_attempts + 1,
+        label_next_at = now() + make_interval(mins => least(${BACKOFF_MINUTES} * (label_attempts + 1), ${MAX_BACKOFF_MINUTES}))
       WHERE message_id = ${row.message_id}
     `
   }

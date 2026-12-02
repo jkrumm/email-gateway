@@ -139,7 +139,7 @@ model sees only the rest, once, with no tools, and its verdict is the cache (the
 **Rules** (`src/triage/rules.ts`, first match wins; the source of the verdict is `classifications.model = rule:<name>`):
 the owner's cleanup rule for the sender or list (noise; `keep` skips the noise rules below); Spam folder or SPAM label
 (noise); the owner's own mail (records); Gmail promotions, social and forums (noise); a direct mail from someone the owner
-has written to (needs me; a header never makes a correspondent noise); `List-Id`, one-click unsubscribe or
+has written to (needs me; a plain `List-Unsubscribe` footer does not change that, but a List-Id, one-click unsubscribe, bulk precedence, Auto-Submitted or a Gmail promotions category still wins); `List-Id`, one-click unsubscribe or
 `Precedence: bulk|list|junk` (noise); `Auto-Submitted` (auto-replied: noise, otherwise records); Gmail updates or a receipt
 word in the subject (records); a plain `List-Unsubscribe` (noise, a kept list is worth reading); Gmail personal (worth
 reading); three earlier mails of the sender that all got one tier, noise or records only (that tier). Precedence and
@@ -156,7 +156,7 @@ estimate of the calls ahead. The core does not know the model's price: a cost is
 `worth-reading`, `records`, `noise`, through the audited label path with the actor `triage`. `TRIAGE_LABELS` is one switch per
 label (default `needs-me,records`; `none` turns the write-back off). Only mail of the last `TRIAGE_LABEL_DAYS` (90) and
 never Spam is labelled; a changed tier removes the old label; a provider refusal is retried after 15 minutes times the
-attempt and given up after five (`label_error`, counted in `mail triage status`).
+attempt, at most a day apart, and never written off (`label_error`; `mail triage status` counts the rows that failed five times).
 
 **Topics** are matched by the sender's organisation over every account, so one matter in Proton and Gmail is one topic.
 

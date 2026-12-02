@@ -100,7 +100,7 @@ export function renderTriage(status: TriageStatus, prices: Prices): string {
     `Tiers: needs me ${tiers.needs_me}, worth reading ${tiers.worth_reading}, records ${tiers.records}, noise ${tiers.noise}`,
     `Decided: ${decided.byRules} by rules, ${decided.byModel} by the model`,
     ...status.rules.map((row) => `  ${row.rule}  ${row.messages}`),
-    `Labels: ${labels.written} written, ${labels.retrying} retrying, ${labels.failed} given up`,
+    `Labels: ${labels.written} written, ${labels.retrying} retrying, ${labels.failed} failing for a while`,
     `Used: ${usage.inputTokens} in, ${usage.outputTokens} out${cost(usage.inputTokens, usage.outputTokens)}`,
     `Ahead: ${estimate.classifyCalls} classifications and ${estimate.topicCalls} topic calls, about ${estimate.inputTokens} in, ${estimate.outputTokens} out${cost(estimate.inputTokens, estimate.outputTokens)}`,
   ])

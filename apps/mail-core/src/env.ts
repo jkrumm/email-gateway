@@ -8,8 +8,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { parseTokenKey } from './google/crypto.ts'
-import { TIER_LABELS } from './triage/labels.ts'
-import { TIERS, type Tier } from './triage/rules.ts'
+import { TIER_LABELS, TIERS, type Tier } from './triage/rules.ts'
 
 export type AccountConfig = {
   readonly provider: 'proton' | 'gmail'
