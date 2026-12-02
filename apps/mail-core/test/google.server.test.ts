@@ -18,7 +18,8 @@ import { createLiveMail } from '../src/read/live.ts'
 import { createGmailApi } from '../src/sync/gmail/api.ts'
 import { decimalId } from '../src/sync/gmail/message.ts'
 import { createGmailTransport } from '../src/sync/gmail/transport.ts'
-import { registerAccounts, runPass, type SyncDeps } from '../src/sync/scheduler.ts'
+import { googleProblem } from '../src/http/problem.ts'
+import { errorCode, registerAccounts, runPass, type SyncDeps } from '../src/sync/scheduler.ts'
 import { cleanupPorts } from './support/cleanup-ports.ts'
 import { migratedDatabase, truncate, type TestDb } from './support/database.ts'
 import { FakeGoogle, rawMail } from './support/fake-google.ts'
@@ -613,6 +614,11 @@ test('a refused Google call keeps the reason token and drops the message', async
   })
   expect((await answer({ error: { errors: [{ reason: 'a b <script>' }] } })).reason).toBeUndefined()
   expect((await googleFailure(new Response('not json', { status: 403 }))).reason).toBeUndefined()
+  // Every consumer of errorCode (sync status and log, write audit rows and their 502) names the reason too.
+  expect(errorCode(apiOff)).toBe('forbidden:accessNotConfigured')
+  expect(errorCode(new GoogleError(429))).toBe('rate_limited')
+  const detail = googleProblem(apiOff).response
+  expect(detail).toMatchObject({ detail: 'Google answered forbidden (accessNotConfigured).' })
 })
 
 test('one message that cannot be stored is set aside after a few passes and does not block the rest', async () => {

@@ -48,8 +48,11 @@ const BODY_BUDGET_MS = 45_000
 const HEADER_BATCH = 200
 const HEADER_BUDGET = 4_000
 
-/** Error class only: a server's message can carry an address. */
+/** Error class only: a server's message can carry an address. A Google error adds Google's reason token (a plain word). */
 export function errorCode(error: unknown): string {
+  if (error instanceof GoogleError) {
+    return error.reason ? `${error.code}:${error.reason}` : error.code
+  }
   if (typeof error === 'object' && error !== null) {
     const record = error as { code?: unknown; authenticationFailed?: unknown; name?: unknown }
     if (record.authenticationFailed === true) return 'authentication_failed'
@@ -202,8 +205,7 @@ export function startSync(options: SyncDeps): SyncLoop {
       } catch (error) {
         failing.add(label)
         const code = errorCode(error)
-        const reason = error instanceof GoogleError && error.reason ? `: ${error.reason}` : ''
-        deps.log(`[sync] ${label}: pass failed (${code}${reason})`)
+        deps.log(`[sync] ${label}: pass failed (${code})`)
         await deps.sql`
           UPDATE accounts SET status = 'error', last_error = ${code}, last_sync_at = now() WHERE id = ${accountId(account)}
         `.catch(() => {})
