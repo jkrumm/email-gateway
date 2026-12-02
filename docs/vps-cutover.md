@@ -70,8 +70,8 @@ environment:
   IMAP_TLS_CERT: ${EMAIL_GATEWAY_IMAP_TLS_CERT}
 ```
 
-The Gmail accounts, the second Proton address and `IMAP_MAILBOXES` are already wired in
-`compose.yml` and `.env.tpl` (applied; `IMAP_MAILBOXES` and `GMAIL_IMAP_MAILBOXES` default to
+The Gmail account, the other Bridge addresses and the mailbox defaults are already wired in the
+vps repo's `apps/email-gateway/compose.yml` and `.env.tpl` (applied; `IMAP_MAILBOXES` and `GMAIL_IMAP_MAILBOXES` default to
 `*`, so they are left unset). Do not re-add them from the older text below.
 
 ```yaml
@@ -205,9 +205,6 @@ the Resend-specific wiring is gone from this list.)
 
 Owner-only inputs still missing:
 
-- Gmail app password → 1Password `vps/email-gateway` as `GMAIL_IMAP_USER`,
-  `GMAIL_IMAP_APP_PASSWORD`, `GMAIL_IMAP_MAILBOXES`.
-- Proton folder names for `IMAP_MAILBOXES` (only INBOX and Spam sync today).
 - `IMAP_TLS_CERT`: store the Bridge PEM, then drop `IMAP_TLS_INSECURE`.
 - Confirm deleting `email-gateway.sqlite` (§6 item 5).
 

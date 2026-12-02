@@ -158,8 +158,8 @@
   `src/providers/imap/provider.ts` wraps that into the generic `MailProvider`
   (UIDVALIDITY + cross-provider ref checks) and keeps the per-mailbox modseq
   bookmark process-local; `config.ts` reads env into `ImapConfig`
-  (`imapConfigFromEnv` for Proton STARTTLS, `gmailImapConfigFromEnv` for
-  `imap.gmail.com:993` implicit TLS). `list`/`read`/`search`/
+  (`imapConfigsFromEnv` for Proton STARTTLS, `gmailImapConfigsFromEnv` for
+  `imap.gmail.com:993` implicit TLS; each yields one config per configured account). `list`/`read`/`search`/
   `setFlags`/`move` share one pooled, reused `ImapSession` per provider
   instance (serialized, idle-closed after `poolIdleMs`, one reconnect-and-
   retry on a dead connection for read-only calls only — a mutating call
