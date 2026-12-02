@@ -9,7 +9,7 @@ import { createApp } from '../src/app.ts'
 import { createBlobStore } from '../src/attachments/blobs.ts'
 import { createAttachmentFiles } from '../src/attachments/files.ts'
 import { createCalendar } from '../src/calendar/google.ts'
-import { parseEnv, type AccountConfig, type GoogleConfig } from '../src/env.ts'
+import { accountId, parseEnv, type AccountConfig, type GoogleConfig } from '../src/env.ts'
 import { createGoogleAuth, GOOGLE_SCOPES } from '../src/google/auth.ts'
 import { decryptToken } from '../src/google/crypto.ts'
 import { GoogleError } from '../src/google/errors.ts'
@@ -60,8 +60,8 @@ function world(account: AccountConfig = apiOnly) {
   const imap = new FakeImap()
   const auth = createGoogleAuth({
     sql: db.sql,
-    config,
-    accountId: ACCOUNT_ID,
+    config: { ...config, account: account.address },
+    accountId: accountId(account),
     fetch: google.fetch,
     now: () => NOW,
   })
@@ -80,7 +80,7 @@ function world(account: AccountConfig = apiOnly) {
     onHealth: () => {},
     now: () => NOW,
   }
-  const live = createLiveMail([account], imap.connect, { accountId: ACCOUNT_ID, api })
+  const live = createLiveMail([account], imap.connect, { accountId: accountId(account), api })
   const app = createApp({
     health: createHealth('abc1234'),
     tokens: parseTokens(`agent:${bearer}`, 'MAIL_CORE_TOKENS'),
@@ -199,6 +199,14 @@ test('a consent for another account is refused and stores nothing; a state works
   expect((await w.call('/oauth/google/callback?error=access_denied&state=nope', null)).status).toBe(
     400,
   )
+})
+
+test('the googlemail.com form of the configured gmail.com account is the same account and connects', async () => {
+  const w = world({ ...apiOnly, address: 'owner@gmail.com' })
+  w.google.codeEmail = 'owner@googlemail.com'
+  expect((await w.connect()).status).toBe(200)
+  const [row] = await db.sql<{ account_id: string }[]>`SELECT account_id FROM google_credentials`
+  expect(row?.account_id).toBe('gmail:owner@gmail.com')
 })
 
 test('only the consent paths are open; the rest of the API still needs the bearer', async () => {

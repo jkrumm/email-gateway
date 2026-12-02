@@ -25,7 +25,7 @@ The rules (§Triage) run without a model; the model classifies the rest and file
 When `GOOGLE_*` is set, the one Google account (`GOOGLE_ACCOUNT`, default the first Gmail IMAP user) is read through
 the Gmail API instead of IMAP, from the owner's Personal-mode Google project. Consent happens once: open
 `/oauth/google/init` on the mail door in a browser; Google returns to `/oauth/google/callback`, which checks that the
-token's e-mail is the configured account and stores the refresh token encrypted (AES-256-GCM, `GOOGLE_TOKEN_KEY`).
+token's e-mail is the configured account (Gmail rules: `googlemail.com` equals `gmail.com`, dots and a `+tag` ignored) and stores the refresh token encrypted (AES-256-GCM, `GOOGLE_TOKEN_KEY`).
 Scopes: `gmail.modify`, `calendar.events`, `calendar.calendarlist.readonly`, `openid`, `email`. Both paths are
 public (no bearer); a one-shot state with PKCE guards the return.
 

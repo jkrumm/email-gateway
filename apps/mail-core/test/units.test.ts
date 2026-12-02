@@ -2,6 +2,7 @@
 import { expect, test } from 'bun:test'
 import type { FetchMessageObject } from 'imapflow'
 import { accountId, parseEnv } from '../src/env.ts'
+import { sameGoogleAccount } from '../src/google/auth.ts'
 import { buildMime, isAddress, isHeaderSafe } from '../src/write/mime.ts'
 import { gmailLabelName, isLabelName, protonLabelFolder } from '../src/write/names.ts'
 import { selectFolders } from '../src/sync/folders.ts'
@@ -300,4 +301,18 @@ test('what can sit in a header or a recipient list is checked, so a value cannot
   ]) {
     expect(isAddress(value)).toBe(false)
   }
+})
+
+test('one Google account under gmail.com and googlemail.com: dots, case and a +tag do not name another mailbox', () => {
+  expect(sameGoogleAccount({ a: 'owner@gmail.com', b: 'owner@googlemail.com' })).toBe(true)
+  expect(sameGoogleAccount({ a: 'O.W.N.E.R+news@GoogleMail.com', b: 'owner@gmail.com' })).toBe(true)
+  expect(sameGoogleAccount({ a: 'owner@example.org', b: 'Owner@Example.ORG' })).toBe(true)
+  const different: [string, string][] = [
+    ['owner@gmail.com', 'owner2@gmail.com'],
+    ['owner@gmail.com', 'owner@example.org'],
+    ['owner@example.org', 'owner+tag@example.org'],
+    ['owner@example.org', 'owner@googlemail.com'],
+    ['owner@gmail.com', 'gmail.com'],
+  ]
+  for (const [a, b] of different) expect(sameGoogleAccount({ a, b })).toBe(false)
 })

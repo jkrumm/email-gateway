@@ -86,6 +86,24 @@ function emailOf(idToken: unknown): { email: string; verified: boolean } | undef
   }
 }
 
+const GMAIL_DOMAINS = new Set(['gmail.com', 'googlemail.com'])
+
+/** Consumer Gmail: one mailbox under both domains, where dots and a +tag in the local part name no other mailbox. */
+function canonicalAddress(address: string): string {
+  const lower = address.toLowerCase()
+  const at = lower.lastIndexOf('@')
+  if (at < 0) return lower
+  const local = lower.slice(0, at)
+  const domain = lower.slice(at + 1)
+  if (!GMAIL_DOMAINS.has(domain)) return lower
+  return `${local.replace(/\+.*/, '').replaceAll('.', '')}@gmail.com`
+}
+
+/** Whether two addresses name the same Google account: Gmail's rules for gmail.com and googlemail.com, case-folding elsewhere. */
+export function sameGoogleAccount({ a, b }: { readonly a: string; readonly b: string }): boolean {
+  return canonicalAddress(a) === canonicalAddress(b)
+}
+
 export function createGoogleAuth(deps: GoogleAuthDeps): GoogleAuth {
   const { sql, config, accountId } = deps
   const doFetch: FetchLike = deps.fetch ?? ((input, init) => fetch(input, init))
@@ -177,7 +195,9 @@ export function createGoogleAuth(deps: GoogleAuthDeps): GoogleAuth {
       if (!response.ok) return { ok: false, reason: 'exchange' }
       const identity = emailOf(body['id_token'])
       if (!identity?.verified) return { ok: false, reason: 'no_email' }
-      if (identity.email !== config.account) return { ok: false, reason: 'wrong_account' }
+      if (!sameGoogleAccount({ a: identity.email, b: config.account })) {
+        return { ok: false, reason: 'wrong_account' }
+      }
       const refreshToken = body['refresh_token']
       if (typeof refreshToken !== 'string' || refreshToken === '') {
         return { ok: false, reason: 'no_refresh_token' }
