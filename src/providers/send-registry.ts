@@ -13,7 +13,7 @@ let lazyClient: Pick<SESv2Client, 'send'> | undefined
 // fails the attempt with a TimeoutError; the SDK retries it (3 attempts) and
 // then the job ladder does. requestTimeout covers the wait for the response,
 // socketTimeout a response body that stops arriving.
-export const SES_REQUEST_LIMITS = {
+const SES_REQUEST_LIMITS = {
   connectionTimeout: 5_000,
   requestTimeout: 10_000,
   socketTimeout: 10_000,

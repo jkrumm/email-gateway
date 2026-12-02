@@ -11,10 +11,10 @@ import {
 // aggregates the ranked list sorts and filters by, rewritten from its members
 // by refresh() on every membership or classification change.
 
-export const TOPIC_CLOSED_AFTER_MS = 60 * 24 * 60 * 60_000
+const TOPIC_CLOSED_AFTER_MS = 60 * 24 * 60 * 60_000
 // A topic is offered to a message this close to it, on either side: sync
 // ingests newest first, so the older mail of a matter can arrive last.
-export const TOPIC_CANDIDATE_WINDOW_MS = 30 * 24 * 60 * 60_000
+const TOPIC_CANDIDATE_WINDOW_MS = 30 * 24 * 60 * 60_000
 // What keeps the assignment prompt short: the most recent matters of one sender.
 const CANDIDATE_LIMIT = 12
 

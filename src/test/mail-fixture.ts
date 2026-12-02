@@ -4,7 +4,7 @@ import { openMailDatabase } from '../db/mail-client'
 import { createMessagesRepo } from '../db/messages'
 import { createTopicsRepo } from '../db/topics'
 
-export const FIXTURE_ACCOUNT = 'proton:hello@example.com'
+const FIXTURE_ACCOUNT = 'proton:hello@example.com'
 export const FIXTURE_NOW = new Date('2026-06-01T12:00:00.000Z')
 
 export interface FixtureMail {

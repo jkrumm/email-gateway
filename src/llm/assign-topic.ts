@@ -36,7 +36,7 @@ const assignmentSchema = z.object({
   summary: z.string(),
 })
 
-export const SYSTEM_PROMPT = `You file one email into a topic for the mailbox owner. A topic is one matter: everything about the same case, application, contract, order, booking, project or conversation, whatever the subject lines say and whoever sent it. One credit application with its offer, document requests, signature steps and confirmations is ONE topic. Two different matters with the same company (a credit and a credit card, a booking and a newsletter) are TWO topics.
+const SYSTEM_PROMPT = `You file one email into a topic for the mailbox owner. A topic is one matter: everything about the same case, application, contract, order, booking, project or conversation, whatever the subject lines say and whoever sent it. One credit application with its offer, document requests, signature steps and confirmations is ONE topic. Two different matters with the same company (a credit and a credit card, a booking and a newsletter) are TWO topics.
 
 You get the new message and the candidate topics, each with a ref. Set "topic" to the ref of the candidate the message belongs to, or null when it is about a matter none of them covers. Prefer an existing candidate when the matter is the same; never join two matters only because the sender is the same.
 

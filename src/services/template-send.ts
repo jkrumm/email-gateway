@@ -4,7 +4,7 @@ import type { SendLogRepo } from '../db/send-log'
 import type { SendJobPayload } from '../jobs/send'
 import { sendProvider } from '../providers/send-registry'
 
-export const DEFAULT_FROM = 'Free-Planning-Poker.com <no-reply@free-planning-poker.com>'
+const DEFAULT_FROM = 'Free-Planning-Poker.com <no-reply@free-planning-poker.com>'
 
 // The one send_log-insert + send-job-enqueue sequence every template send
 // shares (the send routes through src/services/route-send.ts,

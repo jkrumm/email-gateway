@@ -19,7 +19,7 @@ import type { JobHandler } from './runner'
 import { log } from '../telemetry/log'
 import { errorName } from '../telemetry/otel-format'
 
-export const BACKFILL_WINDOW_MS = 90 * 24 * 60 * 60_000
+const BACKFILL_WINDOW_MS = 90 * 24 * 60 * 60_000
 // The newest members are enough to say where a long matter stands.
 const SUMMARY_MESSAGE_LIMIT = 100
 
