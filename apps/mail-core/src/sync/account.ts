@@ -25,6 +25,8 @@ export type SyncReport = {
   readonly fetched: number
   readonly removed: number
   readonly pending: number
+  /** Google's quota ended the pass early: the next one continues, and the loop waits longer before it. */
+  readonly throttled?: boolean
 }
 
 type MailboxRow = { uid_validity: number | null; highest_modseq: string | null }

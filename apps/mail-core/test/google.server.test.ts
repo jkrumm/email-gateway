@@ -59,6 +59,11 @@ beforeEach(async () => truncate(db.sql))
 function world(account: AccountConfig = apiOnly) {
   const google = new FakeGoogle()
   const imap = new FakeImap()
+  /** Every budget wait and rate-limit backoff, in order; tests are not paced by the clock. */
+  const sleeps: number[] = []
+  const sleep = async (ms: number) => {
+    sleeps.push(ms)
+  }
   const auth = createGoogleAuth({
     sql: db.sql,
     config: { ...config, account: account.address },
@@ -69,13 +74,13 @@ function world(account: AccountConfig = apiOnly) {
   const api = createGmailApi({
     accessToken: (fresh) => auth.accessToken(fresh),
     fetch: google.fetch,
-    sleep: async () => {},
+    sleep,
   })
   const deps: SyncDeps = {
     sql: db.sql,
     accounts: [account],
     connect: imap.connect,
-    gmail: createGmailTransport({ sql: db.sql, auth, api }),
+    gmail: createGmailTransport({ sql: db.sql, auth, api, sleep }),
     intervalMs: 60_000,
     classifyWindowDays: 30,
     log: () => {},
@@ -115,6 +120,7 @@ function world(account: AccountConfig = apiOnly) {
     deps,
     call,
     account,
+    sleeps,
     pass: async () => {
       await registerAccounts(db.sql, [account])
       return runPass(deps, account)
@@ -365,7 +371,12 @@ test('an expired history id triggers one full resync that marks what vanished', 
   w.google.historyExpired = true
   const report = await w.pass()
   expect(report).toMatchObject({ removed: 1, fetched: 1 })
-  expect(w.google.gmailRequests.filter((request) => request.path === '/messages')).toHaveLength(2)
+  // One unlabelled page is the full listing itself; the other listings are the per-label snapshot.
+  expect(
+    w.google.gmailRequests.filter(
+      (request) => request.path === '/messages' && request.labelIds.length === 0,
+    ),
+  ).toHaveLength(2)
   const [one, two, four] = await stored()
   expect([one?.gone, two?.gone, four?.gone]).toEqual([false, true, false])
   const [cursor] = await db.sql<
@@ -728,6 +739,55 @@ test('a Gmail quota answer (403 rateLimitExceeded) is waited out with growing pa
     .catch((error: unknown) => error)
   expect(failure).toMatchObject({ code: 'rate_limited', reason: 'rateLimitExceeded' })
   expect(pauses).toEqual([1000, 2000, 4000, 8000, 16000])
+})
+
+test('a throttled pass ends ok with the note, after backing off and keeping what it stored', async () => {
+  const w = world()
+  await w.connect()
+  w.google.add(mail('19a0000000000021', '19a0000000000021', ['INBOX'], 'One'))
+  w.google.refusalReason = 'rateLimitExceeded'
+  w.google.failMessages = 403
+  const report = await w.pass()
+  expect(report).toMatchObject({ throttled: true, fetched: 0 })
+  // Google asks for exponential backoff: five waits, then the pass ends instead of failing the account.
+  expect(w.sleeps).toEqual([1_000, 2_000, 4_000, 8_000, 16_000])
+  const [row] = await db.sql<{ status: string; last_error: string }[]>`
+    SELECT status, last_error FROM accounts
+  `
+  expect(row).toEqual({ status: 'ok', last_error: 'rate_limited' })
+})
+
+test('a queued bulk label refresh rebuilds the sets from one listing per label, exactly', async () => {
+  const w = world()
+  await w.connect()
+  const one = mail('19a0000000000031', '19a0000000000031', ['INBOX', 'STARRED'], 'One')
+  const two = mail('19a0000000000032', '19a0000000000032', ['SPAM'], 'Two')
+  w.google.add(one)
+  w.google.add(two)
+  await w.pass()
+  expect((await stored()).map((row) => row.labels)).toEqual([['INBOX', 'STARRED'], ['SPAM']])
+
+  // A transport switch queues a relabel for every known message; meanwhile one lost a label and one left the inbox.
+  await db.sql`
+    INSERT INTO gmail_backlog (account_id, provider_id, kind, prio)
+    VALUES (${ACCOUNT_ID}, ${one.id}, 'labels', 1), (${ACCOUNT_ID}, ${two.id}, 'labels', 1)
+  `
+  w.google.mails.get(one.id)!.labelIds = ['INBOX']
+  w.google.mails.get(two.id)!.labelIds = ['INBOX', 'STARRED']
+  const calls = w.google.gmailRequests.length
+  const report = await w.pass()
+  expect(report).toMatchObject({ fetched: 0 })
+  const since = w.google.gmailRequests.slice(calls)
+  // No per-message read, and every listing names one label.
+  expect(since.filter((request) => request.path.startsWith('/messages/'))).toHaveLength(0)
+  const listings = since.filter((request) => request.path === '/messages')
+  expect(listings.length).toBeGreaterThan(0)
+  expect(listings.every((request) => request.labelIds.length === 1)).toBe(true)
+  expect((await stored()).map((row) => row.labels)).toEqual([['INBOX'], ['INBOX', 'STARRED']])
+  const [queued] = await db.sql<{ count: number }[]>`
+    SELECT count(*) AS count FROM gmail_backlog WHERE kind = 'labels'
+  `
+  expect(queued?.count).toBe(0)
 })
 
 test('an IMAP fallback pass keeps messages only the API has stored visible', async () => {

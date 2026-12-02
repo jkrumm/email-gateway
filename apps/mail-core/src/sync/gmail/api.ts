@@ -62,8 +62,13 @@ export interface GmailApi {
   profile(): Promise<{ readonly historyId: string }>
   /** Label id to display name, for the user's own labels; system labels keep their ids. */
   labels(): Promise<Map<string, string>>
-  /** One page of message ids, newest first, spam and trash included. */
-  list(pageToken: string | undefined): Promise<{ ids: string[]; nextPageToken: string | undefined }>
+  /** Every label id the mailbox has, system and user; one listing per label rebuilds label sets cheaply. */
+  labelIds(): Promise<string[]>
+  /** One page of message ids, newest first, spam and trash included; only those under `labelId` when given. */
+  list(
+    pageToken: string | undefined,
+    labelId?: string,
+  ): Promise<{ ids: string[]; nextPageToken: string | undefined }>
   /** The source once; null when the message no longer exists. */
   raw(id: string): Promise<RawMessage | null>
   /** Labels only; null when the message no longer exists. */
@@ -187,6 +192,14 @@ export function createGmailApi(deps: GmailApiDeps): GmailApi {
     return response && asJson(await response.json().catch(unanswered))
   }
 
+  /** Every label id the mailbox has, in one listing. */
+  const allLabelIds = async (): Promise<string[]> => {
+    const body = await get('/labels')
+    return list(body?.['labels'])
+      .map((entry) => asJson(entry)['id'])
+      .filter((id): id is string => typeof id === 'string')
+  }
+
   return {
     async batchModify({ ids, addLabelIds = [], removeLabelIds = [] }) {
       if (ids.length === 0) return
@@ -244,10 +257,12 @@ export function createGmailApi(deps: GmailApiDeps): GmailApi {
       return { historyId }
     },
     labels: userLabels,
-    async list(pageToken) {
+    labelIds: allLabelIds,
+    async list(pageToken, labelId) {
       const body = await get('/messages', {
         maxResults: '500',
         includeSpamTrash: 'true',
+        labelIds: labelId === undefined ? undefined : [labelId],
         pageToken,
       })
       const entries = list(body?.['messages'])

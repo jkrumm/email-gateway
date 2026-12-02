@@ -28,8 +28,12 @@ the Elysia 2 candidate that `basalt-server/versions.json` names. The two never s
 - **Gmail API accounts**: the API id (hex) and X-GM-MSGID (decimal) are the same number, so identity stays `gm:<decimal>`
   across transports. Their rows have no `locations` and `imap_seen` false; reads go by provider id, and the cleanup treats such a row as live
   until `provider_labels` holds `TRASH` (`apiRowSql`). A credential Google refuses
-  (`invalid_grant`) is marked once and never retried; `reauth_required` in `/accounts` is derived from it. Tokens, codes
-  and authorization URLs are never logged.
+  (`invalid_grant`) is marked once and never retried; `reauth_required` in `/accounts` is derived from it. A pass records its
+  own failure on the account (`status` `error`, the error class as `last_error`), and a Google error names its reason token
+  after the class (`forbidden:accessNotConfigured`, `rate_limited`). Every call is charged to the account's unit budget
+  (`src/sync/gmail/budget.ts`, at most 4,000 of Google's 6,000 units a minute), a mailbox-sized relabel is one
+  `messages.list` per label (`snapshotLabels`), and a pass Google still throttles ends `ok` with `last_error: rate_limited`
+  and a longer wait, never as an error. Tokens, codes and authorization URLs are never logged.
 - **Reads are GET; a change is the cache's or the owner's** (the consent paths `/oauth/google/*` are the only ones without a bearer). `POST …/attachments/:ordinal/export` writes only the local cache,
   the `attachment_exports` table and the documents inbox, never the provider. A change that acts on a mailbox is the
   owner's: proposing a cleanup batch is open to every token; executing or dismissing one and changing a rule need the

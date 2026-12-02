@@ -11,6 +11,7 @@ import { attachmentsOf, headerValue, toHeaderRecord } from '../src/sync/imap.ts'
 import { parseBody } from '../src/sync/bodies.ts'
 import { errorCode } from '../src/sync/scheduler.ts'
 import { containsPattern } from '../src/read/queries.ts'
+import { createUnitBudget } from '../src/sync/gmail/budget.ts'
 import { parseOtlpHeaders } from '../src/telemetry.ts'
 import { fakeMessage } from './support/fake-imap.ts'
 
@@ -228,6 +229,23 @@ test('small helpers', () => {
   expect(errorCode(new TypeError('x'))).toBe('TypeError')
   expect(errorCode('x')).toBe('unknown')
   expect(containsPattern('50%_off\\')).toBe('%50\\%\\_off\\\\%')
+})
+
+test('the unit budget waits for its share of the minute, and stops waiting when the pass is stopping', async () => {
+  // 600 units a minute: a ten-second wait buys 60 units.
+  const waits: number[] = []
+  const budget = createUnitBudget({
+    unitsPerMinute: 600,
+    sleep: async (ms) => {
+      waits.push(ms)
+    },
+  })
+  expect(await budget.take(600, () => false)).toBe(true)
+  expect(waits).toEqual([])
+  expect(await budget.take(60, () => false)).toBe(true)
+  expect(waits).toEqual([6_000])
+  expect(await budget.take(1_000, () => true)).toBe(false)
+  expect(waits).toEqual([6_000, 100_000])
 })
 
 test('MAIL_CORE_WRITE_KEYS names the keys that may write, and a name without a token stops the boot', () => {

@@ -69,7 +69,7 @@ const json = (body: unknown, status = 200) =>
 export class FakeGoogle {
   readonly mails = new Map<string, FakeMail>()
   readonly calls: string[] = []
-  readonly gmailRequests: { method: string; path: string }[] = []
+  readonly gmailRequests: { method: string; path: string; labelIds: string[] }[] = []
   /** The bodies messages.batchModify received, in order. */
   readonly modifications: { ids: string[]; addLabelIds: string[]; removeLabelIds: string[] }[] = []
   /** An HTTP status that messages.batchModify answers instead of applying the change, or null. */
@@ -114,6 +114,8 @@ export class FakeGoogle {
     sendUpdates: string | null
     body: unknown
   }[] = []
+  /** The reason class a refused call names (`accessNotConfigured`, `insufficientPermissions`, ...), or null. */
+  refusalReason: string | null = null
   private serial = 0
 
   add(mail: FakeMail, event: 'added' | 'silent' = 'added') {
@@ -137,6 +139,21 @@ export class FakeGoogle {
       'base64url',
     )
     return `e30.${payload}.sig`
+  }
+
+  /** A failure answer in Google's shape, naming a reason class when the test set one. */
+  private refuse(status: number) {
+    return json(
+      {
+        error: {
+          code: status,
+          ...(this.refusalReason === null
+            ? {}
+            : { errors: [{ reason: this.refusalReason }], status: 'PERMISSION_DENIED' }),
+        },
+      },
+      status,
+    )
   }
 
   readonly fetch: FetchLike = async (input, init) => {
@@ -172,7 +189,7 @@ export class FakeGoogle {
   }
 
   private batchModify(body: unknown) {
-    if (this.failModify !== null) return json({ error: { code: this.failModify } }, this.failModify)
+    if (this.failModify !== null) return this.refuse(this.failModify)
     const request = (typeof body === 'string' ? JSON.parse(body) : {}) as {
       ids?: string[]
       addLabelIds?: string[]
@@ -196,7 +213,7 @@ export class FakeGoogle {
 
   private gmail(url: URL, method: string, body: unknown) {
     const path = url.pathname.replace('/gmail/v1/users/me', '')
-    this.gmailRequests.push({ method, path })
+    this.gmailRequests.push({ method, path, labelIds: url.searchParams.getAll('labelIds') })
     if (method === 'POST' && path === '/messages/batchModify') return this.batchModify(body)
     if (path === '/profile') return json({ historyId: String(this.historyId) })
     if (method === 'POST' && path === '/labels') {
@@ -209,9 +226,22 @@ export class FakeGoogle {
     }
     if (path.startsWith('/drafts')) return this.draftCall(path, method, body)
     if (path === '/labels')
-      return json({ labels: [...this.userLabels, { id: 'INBOX', name: 'INBOX', type: 'system' }] })
+      return json({
+        labels: [
+          ...this.userLabels,
+          ...[...new Set([...this.mails.values()].flatMap((mail) => mail.labelIds))]
+            .filter((id) => !this.userLabels.some((label) => label.id === id))
+            .map((id) => ({ id, name: id, type: 'system' })),
+          { id: 'INBOX', name: 'INBOX', type: 'system' },
+        ],
+      })
     if (path === '/messages') {
-      const ids = [...this.mails.keys()].toReversed()
+      // Gmail's filter: a message must carry every label named.
+      const only = url.searchParams.getAll('labelIds')
+      const ids = [...this.mails.values()]
+        .filter((mail) => only.every((label) => mail.labelIds.includes(label)))
+        .map((mail) => mail.id)
+        .toReversed()
       const start = Number(url.searchParams.get('pageToken') ?? 0)
       const page = ids.slice(start, start + this.pageSize)
       return json({
@@ -237,7 +267,7 @@ export class FakeGoogle {
     }
     if (this.dropMessages && path.startsWith('/messages/')) throw new TypeError('fetch failed')
     if (this.failMessages !== null && path.startsWith('/messages/')) {
-      return json({ error: { code: this.failMessages } }, this.failMessages)
+      return this.refuse(this.failMessages)
     }
     const single = /^\/messages\/([0-9a-f]+)$/.exec(path)
     if (single) {
@@ -318,7 +348,7 @@ export class FakeGoogle {
   private calendar(url: URL, method = 'GET', body?: unknown) {
     if (url.pathname === '/calendar/v3/users/me/calendarList') {
       if (this.failCalendarList !== null) {
-        return json({ error: { code: this.failCalendarList } }, this.failCalendarList)
+        return this.refuse(this.failCalendarList)
       }
       return json({ items: this.calendars })
     }

@@ -97,13 +97,21 @@ async function runApiPass(
       now,
       stopping: deps.stopping ?? (() => false),
     })
+    // A throttled pass made progress: it stays ok, the reason stays as the note, and the loop rests longer.
     await deps.sql`
-      UPDATE accounts SET status = 'ok', last_error = NULL, last_sync_at = now(), last_success_at = now(),
+      UPDATE accounts SET status = 'ok', last_error = ${report.throttled ? 'rate_limited' : null},
+        last_sync_at = now(), last_success_at = now(),
         headers_complete_at = CASE WHEN ${report.pending === 0} THEN COALESCE(headers_complete_at, now()) ELSE headers_complete_at END,
         bodies_complete_at = CASE WHEN ${report.pending === 0} THEN COALESCE(bodies_complete_at, now()) ELSE bodies_complete_at END
       WHERE id = ${id}
     `
-    return { folders: 0, fetched: report.fetched, removed: report.removed, pending: report.pending }
+    return {
+      folders: 0,
+      fetched: report.fetched,
+      removed: report.removed,
+      pending: report.pending,
+      throttled: report.throttled,
+    }
   } catch (error) {
     if (error instanceof ReauthRequired) return undefined
     throw error
@@ -124,14 +132,33 @@ async function sweepArchive(deps: SyncDeps, account: AccountConfig, id: string):
 /**
  * One pass over one account. A Gmail account with a credential Google has not refused syncs through the API; one whose
  * credential was refused (or never given) syncs over IMAP when its app password is set, else waits for a consent.
+ *
+ * A pass that fails records that on the account itself (status `error`, the error class as `last_error`) before the
+ * error leaves, so `/accounts` never reads `ok` while a pass is failing, whichever caller ran the pass.
  */
 export async function runPass(
   deps: SyncDeps,
   account: AccountConfig,
 ): Promise<SyncReport | undefined> {
+  const id = accountId(account)
+  try {
+    return await passAccount(deps, account, id)
+  } catch (error) {
+    await deps.sql`
+      UPDATE accounts SET status = 'error', last_error = ${errorCode(error)}, last_sync_at = now()
+      WHERE id = ${id}
+    `.catch(() => {})
+    throw error
+  }
+}
+
+async function passAccount(
+  deps: SyncDeps,
+  account: AccountConfig,
+  id: string,
+): Promise<SyncReport | undefined> {
   const now = deps.now ?? Date.now
   const stopping = deps.stopping ?? (() => false)
-  const id = accountId(account)
   const gmail = deps.gmail?.accountId === id ? deps.gmail : undefined
   if (gmail && (await gmail.credentialValid())) {
     const report = await runApiPass(deps, gmail, id)
@@ -193,6 +220,8 @@ export function startSync(options: SyncDeps): SyncLoop {
   const failing = new Set<string>()
 
   const loop = (account: AccountConfig, label: string) => {
+    /** Consecutive passes Google throttled: each rests longer, never less than the cool-off. */
+    let throttled = 0
     const tick = async () => {
       if (stopped) return
       const started = Date.now()
@@ -200,6 +229,10 @@ export function startSync(options: SyncDeps): SyncLoop {
       try {
         const report = await runPass(deps, account)
         failing.delete(label)
+        throttled = report?.throttled === true ? throttled + 1 : 0
+        if (throttled > 0) {
+          wait = Math.max(RATE_LIMIT_COOLOFF_MS, deps.intervalMs * 2 ** Math.min(throttled, 3))
+        }
         if (report && (report.fetched > 0 || report.removed > 0)) {
           deps.log(
             `[sync] ${label}: ${report.fetched} new, ${report.removed} gone, ${report.pending} headers pending`,
@@ -207,24 +240,24 @@ export function startSync(options: SyncDeps): SyncLoop {
         }
       } catch (error) {
         failing.add(label)
+        throttled = 0
         if (error instanceof GoogleError && error.code === 'rate_limited') {
           wait = Math.max(wait, RATE_LIMIT_COOLOFF_MS)
         }
-        const code = errorCode(error)
-        deps.log(`[sync] ${label}: pass failed (${code})`)
-        await deps.sql`
-          UPDATE accounts SET status = 'error', last_error = ${code}, last_sync_at = now() WHERE id = ${accountId(account)}
-        `.catch(() => {})
+        deps.log(`[sync] ${label}: pass failed (${errorCode(error)})`)
       }
       deps.onHealth(failing.size)
       if (stopped) return
-      const timer = setTimeout(
-        () => {
-          timers.delete(timer)
-          track(tick())
-        },
-        Math.max(1_000, wait - (Date.now() - started)),
-      )
+      const delay = Math.max(1_000, wait - (Date.now() - started))
+      if (throttled > 0) {
+        deps.log(
+          `[sync] ${label}: throttled by Google (${throttled} in a row), next pass in ${Math.round(delay / 1_000)} s`,
+        )
+      }
+      const timer = setTimeout(() => {
+        timers.delete(timer)
+        track(tick())
+      }, delay)
       timers.add(timer)
     }
     track(tick())

@@ -176,6 +176,11 @@ test('a message whose location went in a failed pass is marked gone by the next 
     (error: unknown) => error,
   )
   expect(failed).toBeInstanceOf(Error)
+  // The pass records its own failure: whatever ran it, the account never keeps reading ok.
+  const [account] = await db.sql<{ status: string; last_error: string }[]>`
+    SELECT status, last_error FROM accounts WHERE id = 'proton:owner@example.com'
+  `
+  expect(account).toEqual({ status: 'error', last_error: 'Error' })
   expect((await rows())[0]?.gone).toBe(false)
   await pass(imap)
   expect([...(await rows())]).toEqual([expect.objectContaining({ gone: true, labels: [] })])
