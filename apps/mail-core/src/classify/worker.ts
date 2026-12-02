@@ -269,7 +269,13 @@ export function startClassifier(deps: {
   const run = (async () => {
     while (!state.stopped) {
       const { sql, classifier, labels } = deps
-      let worked = await step('rules', () => rulePass(sql, RULE_BATCH))
+      // The rules cost the database only: the whole queue goes through them before a model call is waited on.
+      let worked = 0
+      for (;;) {
+        const looked = await step('rules', () => rulePass(sql, RULE_BATCH))
+        worked += looked
+        if (looked === 0) break
+      }
       if (classifier) {
         worked += await step('model', () => classifyBatch(sql, classifier, MODEL_BATCH))
         worked += await step('topics', () => assignTopics(sql, classifier, MODEL_BATCH))
