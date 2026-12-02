@@ -275,17 +275,21 @@ async function settle(
   }
   const labels = await api.minimal(entry.provider_id)
   if (!labels) return { entry, outcome: 'missing' }
-  const rows = await sql<{ id: number }[]>`
-    UPDATE messages SET provider_labels = ${sql.array(labelNames(labels.labelIds, userLabels))}::text[],
-      flags = ${sql.array(flagsOf(labels.labelIds))}::text[], gone_at = NULL, updated_at = now()
-    WHERE account_id = ${accountId} AND identity = ${`gm:${decimalId(entry.provider_id)}`}
-    RETURNING id
-  `
-  await sql.begin((tx) =>
-    setApiLabels(
-      tx,
-      rows.map((row) => row.id),
-    ),
-  )
+  try {
+    const rows = await sql<{ id: number }[]>`
+      UPDATE messages SET provider_labels = ${sql.array(labelNames(labels.labelIds, userLabels))}::text[],
+        flags = ${sql.array(flagsOf(labels.labelIds))}::text[], gone_at = NULL, updated_at = now()
+      WHERE account_id = ${accountId} AND identity = ${`gm:${decimalId(entry.provider_id)}`}
+      RETURNING id
+    `
+    await sql.begin((tx) =>
+      setApiLabels(
+        tx,
+        rows.map((row) => row.id),
+      ),
+    )
+  } catch (error) {
+    return { entry, outcome: 'failed', code: error instanceof Error ? error.name : 'unknown' }
+  }
   return { entry, outcome: 'relabeled' }
 }
