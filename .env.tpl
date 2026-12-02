@@ -37,7 +37,7 @@ OPENROUTER_API_KEY=op://common/openrouter/API_KEY
 # when unset.
 ADMIN_PASSWORD=local-dev-password
 
-# /api/* + /mcp bearer key; both 404 when unset.
+# /api/* bearer key; 404 when unset.
 API_KEY=local-dev-api-key
 
 # Argo's read-only key for GET /api/topics(/:id), min 32 chars; unset -> only
@@ -61,6 +61,6 @@ SY_SERENDIPITY_READ_KEY=local-dev-sy-serendipity-read-key-0123
 # GMAIL_IMAP_USER=op://vps/email-gateway/GMAIL_IMAP_USER
 # GMAIL_IMAP_APP_PASSWORD=op://vps/email-gateway/GMAIL_IMAP_APP_PASSWORD
 
-# Host gate for /app, /api, /mcp (src/host-gate.ts). Left unset in dev, same
+# Host gate for /app and /api (src/host-gate.ts). Left unset in dev, same
 # as prod until Wave 9's cutover sets it — see docs/vps-cutover.md.
 # MAIL_HOST=

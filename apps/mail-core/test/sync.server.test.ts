@@ -141,6 +141,46 @@ test('a message deleted on the provider is hidden; a changed UIDVALIDITY keeps t
   expect((await searchMessages(db.sql, { limit: 10, offset: 0 })).total).toBe(1)
 })
 
+test('without a query the snippet is the body start with whitespace collapsed', async () => {
+  const imap = new FakeImap().folder('INBOX')
+  imap.add(
+    'INBOX',
+    fakeMessage({
+      messageId: 'snip@example.com',
+      source:
+        'Subject: s\r\nContent-Type: text/plain\r\n\r\nthis is   a\r\n\r\ntest of snippets\r\n',
+    }),
+  )
+  await pass(imap)
+  const found = await searchMessages(db.sql, { limit: 10, offset: 0 })
+  expect(found.messages[0]?.snippet).toBe('this is a test of snippets ')
+})
+
+test('a message whose location went in a failed pass is marked gone by the next one', async () => {
+  const imap = new FakeImap().folder('INBOX').folder('Archive')
+  const uid = imap.add('INBOX', fakeMessage({ messageId: 'lost@example.com' }))
+  await pass(imap)
+  imap.remove('INBOX', uid)
+  // The next folder fails after INBOX's location was deleted.
+  const failing = new FakeImap().folder('INBOX').folder('Archive')
+  const session = failing.session()
+  const broken: FakeImap['connect'] = async () => ({
+    ...session,
+    open: async (path) => {
+      if (path === 'Archive') throw new Error('connection lost')
+      return session.open(path)
+    },
+  })
+  const failed = await runPass({ ...deps(imap), connect: broken }, proton).then(
+    () => null,
+    (error: unknown) => error,
+  )
+  expect(failed).toBeInstanceOf(Error)
+  expect((await rows())[0]?.gone).toBe(false)
+  await pass(imap)
+  expect([...(await rows())]).toEqual([expect.objectContaining({ gone: true, labels: [] })])
+})
+
 test('Gmail: one row per X-GM-MSGID, labels from X-GM-LABELS, threads from X-GM-THRID, label changes by CONDSTORE', async () => {
   const imap = new FakeImap()
     .folder('[Gmail]/All Mail', '\\All')

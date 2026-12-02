@@ -163,16 +163,17 @@ export async function refreshLabels(sql: Sql, messageIds: readonly number[]): Pr
   })
 }
 
-/** Marks messages that no synced folder holds any more; a later re-sight clears the mark. */
-export async function markGone(
-  sql: Sql,
-  accountId: string,
-  messageIds: readonly number[],
-): Promise<void> {
-  if (messageIds.length === 0) return
-  await sql`
+/**
+ * Marks every message of the account that no synced folder holds any more, and returns their ids; a later re-sight
+ * clears the mark. Account-wide, not only this pass's removals: a pass that failed after deleting a location left its
+ * message unmarked, and the next pass that completes catches it.
+ */
+export async function markGone(sql: Sql, accountId: string): Promise<number[]> {
+  const rows = await sql<{ id: number }[]>`
     UPDATE messages m SET gone_at = now()
-    WHERE m.account_id = ${accountId} AND m.id = ANY(${sql.array([...new Set(messageIds)])}::int[]) AND m.gone_at IS NULL
+    WHERE m.account_id = ${accountId} AND m.gone_at IS NULL
       AND NOT EXISTS (SELECT 1 FROM locations l WHERE l.message_id = m.id)
+    RETURNING m.id
   `
+  return rows.map((row) => row.id)
 }

@@ -38,11 +38,11 @@ through a durable queue (`src/db/jev-queue.ts`). A zero-JS SSR admin at `/admin`
 ```
                 public hostname (tunnel)        tailnet hostname (DNS-only A record)
                         │                                   │
-                  /fpp /sy-* /health                /app  /api  /mcp  /health
+                  /fpp /sy-* /health                /app  /api  /health
                         └──────────────┬────────────────────┘
                                   Elysia (one process)
         ┌──────────────┬──────────────┼──────────────┬───────────────┐
-   send routes     client (SPA)   agent API (REST+MCP)   job runner   sync/IDLE
+   send routes     client (SPA)   agent API (REST)   job runner   sync/IDLE
         │                              │                     │              │
         └────────── MailProvider port ─┴──────── jobs ───────┴──────────────┘
                  │              │              │

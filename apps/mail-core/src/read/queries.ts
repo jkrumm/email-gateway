@@ -218,7 +218,7 @@ function summaryColumns(sql: Sql, q: string | undefined) {
   const snippet = q
     ? sql`ts_headline('simple', left(coalesce(m.body_text, ''), 20000), websearch_to_tsquery('simple', ${q}),
         'MaxFragments=1, MaxWords=24, MinWords=8, StartSel=«, StopSel=»')`
-    : sql`left(regexp_replace(coalesce(m.body_text, ''), '\s+', ' ', 'g'), 160)`
+    : sql`left(regexp_replace(coalesce(m.body_text, ''), '[[:space:]]+', ' ', 'g'), 160)`
   return sql`
     m.id, a.address, m.subject, m.from_addr, m.from_name, m.to_addrs, m.date, m.has_attachments, m.thread_id, m.topic_id,
     c.tier, c.category,

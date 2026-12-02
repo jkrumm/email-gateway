@@ -48,12 +48,11 @@ async function syncFolder(
   account: SyncAccount,
   folder: FolderInfo,
   options: SyncOptions & { readonly allowance: number },
-): Promise<{ touched: number[]; fetched: number; removed: number; pending: number }> {
+): Promise<{ fetched: number; removed: number; pending: number }> {
   const state = await session.open(folder.path)
   const [stored] = await sql<MailboxRow[]>`
     SELECT uid_validity, highest_modseq FROM mailboxes WHERE account_id = ${account.id} AND path = ${folder.path}
   `
-  const touched: number[] = []
   if (!stored) {
     await sql`
       INSERT INTO mailboxes (account_id, path, special_use, uid_validity)
@@ -64,7 +63,10 @@ async function syncFolder(
     const dropped = await sql<{ message_id: number }[]>`
       DELETE FROM locations WHERE account_id = ${account.id} AND mailbox = ${folder.path} RETURNING message_id
     `
-    touched.push(...dropped.map((row) => row.message_id))
+    await refreshLabels(
+      sql,
+      dropped.map((row) => row.message_id),
+    )
     await sql`
       UPDATE mailboxes SET uid_validity = ${state.uidValidity}, highest_modseq = NULL
       WHERE account_id = ${account.id} AND path = ${folder.path}
@@ -86,7 +88,10 @@ async function syncFolder(
       WHERE account_id = ${account.id} AND mailbox = ${folder.path} AND uid = ANY(${sql.array(removed)}::bigint[])
       RETURNING message_id
     `
-    touched.push(...gone.map((row) => row.message_id))
+    await refreshLabels(
+      sql,
+      gone.map((row) => row.message_id),
+    )
   }
 
   const take = added.slice(0, Math.max(0, options.allowance))
@@ -98,7 +103,8 @@ async function syncFolder(
   let fetched = 0
   for (let start = 0; start < take.length && !options.stopping(); start += options.batch) {
     const records = await session.headers(take.slice(start, start + options.batch))
-    touched.push(...(await ingestHeaders(sql, context, records)))
+    const ingested = await ingestHeaders(sql, context, records)
+    await refreshLabels(sql, ingested)
     fetched += Math.min(options.batch, take.length - start)
   }
 
@@ -110,7 +116,8 @@ async function syncFolder(
     stored.highest_modseq !== state.highestModseq
   ) {
     const changes = await session.changes(stored.highest_modseq)
-    touched.push(...(await applyChanges(sql, account.id, folder.path, changes)))
+    const changed = await applyChanges(sql, account.id, folder.path, changes)
+    await refreshLabels(sql, changed)
   }
 
   const pending = added.length - fetched
@@ -123,7 +130,7 @@ async function syncFolder(
       last_synced_at = now()
     WHERE account_id = ${account.id} AND path = ${folder.path}
   `
-  return { touched, fetched, removed: removed.length, pending }
+  return { fetched, removed: removed.length, pending }
 }
 
 async function applyChanges(
@@ -159,10 +166,13 @@ export async function syncAccount(
   options: SyncOptions,
 ): Promise<SyncReport> {
   const folders = selectFolders(account.provider, await session.folders())
-  const touched = await forgetFolders(
+  await refreshLabels(
     sql,
-    account.id,
-    folders.map((folder) => folder.path),
+    await forgetFolders(
+      sql,
+      account.id,
+      folders.map((folder) => folder.path),
+    ),
   )
   let allowance = options.budget
   let fetched = 0
@@ -174,10 +184,9 @@ export async function syncAccount(
     fetched += result.fetched
     removed += result.removed
     pending += result.pending
-    touched.push(...result.touched)
   }
-  await refreshLabels(sql, touched)
-  await markGone(sql, account.id, touched)
+  // Labels are refreshed where locations change; what lost its last location is marked here, for the whole account.
+  await refreshLabels(sql, await markGone(sql, account.id))
   if (pending === 0) {
     await sql`UPDATE accounts SET headers_complete_at = now() WHERE id = ${account.id} AND headers_complete_at IS NULL`
   }

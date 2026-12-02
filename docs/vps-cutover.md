@@ -60,7 +60,7 @@ the `vps` zone, `op_account_for_cwd` resolving to `tkrumm`.
 Add `MAIL_HOST` to `environment:` and a second Traefik router for the mail
 surface on the tailnet-only hostname, alongside the existing public router
 (send routes + `/health` stay on `email-gateway.${DOMAIN}`, ungated — Wave 6's
-`MAIL_HOST` code already 404s `/app`/`/api`/`/mcp` on any Host that doesn't
+`MAIL_HOST` code already 404s `/app`/`/api` on any Host that doesn't
 match, so the public router reaching the same service/port is safe):
 
 ```yaml
@@ -190,7 +190,7 @@ blocker for the cron entry itself.
    automated by any wave (D4).
 6. Merge the Hermes repoint PR
    ([jkrumm/hermes-agent#3](https://github.com/jkrumm/hermes-agent/pull/3))
-   once `https://mail.${DOMAIN}/mcp` is reachable and bearer-tested.
+   once `https://mail.${DOMAIN}/api` is reachable and bearer-tested (there is no MCP door since 2026-12-02).
 
 ## 7. Parked (2026-10-12)
 
