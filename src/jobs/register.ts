@@ -68,7 +68,11 @@ export function startJobSystem(): void {
   // pre-enqueue existence check for a case the job system already makes safe.
   const tick = (): void => enqueueSyncTick(queue)
 
-  runner.register('sync_tick', createSyncTickHandler({ enqueueClassify }))
+  // The sync tick drains on its own lane too: the queue claims oldest first, so
+  // a tick queued behind a classify backlog (a backfill enqueues thousands)
+  // waited for all of it and no mail was listed meanwhile.
+  const syncRunner = createJobRunner({ db: mailDb, claimedBy, queue })
+  syncRunner.register('sync_tick', createSyncTickHandler({ enqueueClassify }))
   runner.register(
     'classify',
     createClassifyHandler({
@@ -98,6 +102,7 @@ export function startJobSystem(): void {
   }
 
   startDrainLoop(runner, POLL_INTERVAL_MS)
+  startDrainLoop(syncRunner, POLL_INTERVAL_MS)
   startDrainLoop(sendRunner, SEND_POLL_INTERVAL_MS)
 
   const firstRun = setTimeout(() => {

@@ -111,8 +111,8 @@
   (`startJobSystem`): registers `sync_tick`/`classify`/`jev_message`/
   `jev_submission`/`send`/`prune_send_bodies`/`ses_account` (the last two on
   daily/hourly timers), reaps this host's
-  stale claims once, runs two drain loops (`startDrainLoop`: `send` every
-  second, the rest every 10s), and wires IMAP `watch()`/IDLE to
+  stale claims once, runs three drain loops (`startDrainLoop`: `send` every
+  second, `sync_tick` and the rest each every 10s), and wires IMAP `watch()`/IDLE to
   kick a debounced `sync_tick`.
   `src/jobs/classify.ts`, `src/jobs/jev.ts`, `src/jobs/send.ts`,
   `src/jobs/prune-send-bodies.ts`, `src/jobs/ses-account.ts`

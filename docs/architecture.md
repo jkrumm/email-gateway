@@ -150,7 +150,8 @@ status ∈ pending | done | failed        claimed_by = "<hostname>:<pid>"
 - Sends are jobs: every send route validates, records `send_log` + a `send`
   job and answers without calling SES (`src/services/route-send.ts`). A stored
   job that is retried beats a synchronous provider call the visitor cannot
-  retry. Sends drain on their own lane so they never wait behind LLM jobs.
+  retry. Sends and `sync_tick` each drain on their own lane (the queue claims oldest
+  first), so neither waits behind a backlog of LLM jobs.
 - No wall-clock ceilings on job handlers or LLM calls; their only liveness rule
   is the idle watchdog (`rules/agent-limits.md`). Research-gateway's
   `idle-watchdog.ts` is the pattern. A plain HTTP request is bounded: the SES
