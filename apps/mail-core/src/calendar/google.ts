@@ -3,7 +3,7 @@
  * stored. Only these two GET endpoints are reachable; writes arrive with row mail-writes.
  */
 import type { FetchLike } from '../google/auth.ts'
-import { GoogleError } from '../google/errors.ts'
+import { GoogleError, googleFailure } from '../google/errors.ts'
 import { asJson, list, text, type Json } from '../google/json.ts'
 
 const unanswered = (): never => {
@@ -167,7 +167,7 @@ export function createCalendar(deps: CalendarDeps): CalendarPort {
       if (response.status === 404 && method !== 'GET' && method !== 'POST') return undefined
       // Google answers a deleted event with 410 when it was deleted before.
       if (response.status === 410 && method === 'DELETE') return undefined
-      if (!response.ok) throw new GoogleError(response.status)
+      if (!response.ok) throw await googleFailure(response)
       if (response.status === 204) return {}
       return asJson(await response.json().catch(unanswered))
     }

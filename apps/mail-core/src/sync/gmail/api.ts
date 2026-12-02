@@ -6,7 +6,7 @@
  * either, and test/no-send.test.ts fails when a send is named anywhere in src/.
  */
 import type { FetchLike } from '../../google/auth.ts'
-import { GoogleError } from '../../google/errors.ts'
+import { GoogleError, googleFailure } from '../../google/errors.ts'
 import { asJson, list, strings } from '../../google/json.ts'
 
 /** A request that got no answer (a reset socket, a bad body) is the provider's failure, never one message's. */
@@ -141,7 +141,7 @@ export function createGmailApi(deps: GmailApiDeps): GmailApi {
       }).catch(unanswered)
       if (response.status === 401 && attempt === 0) continue
       if (response.status === 404 && method !== 'POST') return undefined
-      if (!response.ok) throw new GoogleError(response.status)
+      if (!response.ok) throw await googleFailure(response)
       return response
     }
   }

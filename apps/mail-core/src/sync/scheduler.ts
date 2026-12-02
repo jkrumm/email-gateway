@@ -7,7 +7,7 @@ import type { Sql } from '../db/client.ts'
 import { accountId, type AccountConfig } from '../env.ts'
 import { syncAccount, type SyncReport } from './account.ts'
 import { bodiesPending, fetchBodies } from './bodies.ts'
-import { ReauthRequired } from '../google/errors.ts'
+import { GoogleError, ReauthRequired } from '../google/errors.ts'
 import type { GmailReport } from './gmail/pass.ts'
 import { archiveSweep } from '../cleanup/archive.ts'
 import type { MailWriter } from '../write/mail-writer.ts'
@@ -202,7 +202,8 @@ export function startSync(options: SyncDeps): SyncLoop {
       } catch (error) {
         failing.add(label)
         const code = errorCode(error)
-        deps.log(`[sync] ${label}: pass failed (${code})`)
+        const reason = error instanceof GoogleError && error.reason ? `: ${error.reason}` : ''
+        deps.log(`[sync] ${label}: pass failed (${code}${reason})`)
         await deps.sql`
           UPDATE accounts SET status = 'error', last_error = ${code}, last_sync_at = now() WHERE id = ${accountId(account)}
         `.catch(() => {})

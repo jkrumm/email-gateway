@@ -12,7 +12,7 @@ import { createCalendar } from '../src/calendar/google.ts'
 import { accountId, parseEnv, type AccountConfig, type GoogleConfig } from '../src/env.ts'
 import { createGoogleAuth, GOOGLE_SCOPES } from '../src/google/auth.ts'
 import { decryptToken } from '../src/google/crypto.ts'
-import { GoogleError } from '../src/google/errors.ts'
+import { GoogleError, googleFailure } from '../src/google/errors.ts'
 import { connectImap } from '../src/sync/imap.ts'
 import { createLiveMail } from '../src/read/live.ts'
 import { createGmailApi } from '../src/sync/gmail/api.ts'
@@ -594,6 +594,25 @@ test('an API-only account has no IMAP credential to connect with, and Google err
     'forbidden',
     'google_error',
   ])
+})
+
+const answer = (body: unknown, status = 403) => googleFailure(Response.json(body, { status }))
+
+test('a refused Google call keeps the reason token and drops the message', async () => {
+  const apiOff = await answer({
+    error: {
+      code: 403,
+      message: 'owner@example.org may not',
+      errors: [{ reason: 'accessNotConfigured' }],
+    },
+  })
+  expect(apiOff).toMatchObject({ code: 'forbidden', status: 403, reason: 'accessNotConfigured' })
+  expect(apiOff.message).not.toContain('owner@example.org')
+  expect(await answer({ error: { status: 'PERMISSION_DENIED' } })).toMatchObject({
+    reason: 'PERMISSION_DENIED',
+  })
+  expect((await answer({ error: { errors: [{ reason: 'a b <script>' }] } })).reason).toBeUndefined()
+  expect((await googleFailure(new Response('not json', { status: 403 }))).reason).toBeUndefined()
 })
 
 test('one message that cannot be stored is set aside after a few passes and does not block the rest', async () => {

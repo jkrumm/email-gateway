@@ -48,7 +48,12 @@ export function googleProblem(error: unknown) {
     )
   }
   if (error instanceof GoogleError) {
-    return problem(502, 'provider_error', 'Bad Gateway', `Google answered ${error.code}.`)
+    return problem(
+      502,
+      'provider_error',
+      'Bad Gateway',
+      `Google answered ${error.code}${error.reason ? ` (${error.reason})` : ''}.`,
+    )
   }
   throw error
 }
