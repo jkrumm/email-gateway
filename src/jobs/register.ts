@@ -16,7 +16,7 @@ import {
   enqueueAssignTopic,
   ensureTopicBackfill,
 } from './topics'
-import { createSyncTickHandler, defaultMailboxesFor } from '../sync/composition'
+import { createSyncTickHandler, mailboxesToIngest } from '../sync/composition'
 import { configuredProviders } from '../providers/from-env'
 import type { MailProvider, Unsubscribe } from '../providers/port'
 import { log } from '../telemetry/log'
@@ -40,6 +40,9 @@ const PRUNE_SEND_BODIES_INTERVAL_MS = 24 * 60 * 60_000
 // job system's own claim already prevents duplicate concurrent ticks, so this
 // only needs to collapse a burst into roughly one enqueue.
 const IDLE_DEBOUNCE_MS = 5_000
+// Each watch() holds a dedicated IMAP connection (Bridge limits them), so an
+// account watches at most this many mailboxes.
+const MAX_WATCHED_MAILBOXES = 2
 
 export function startJobSystem(): void {
   if (process.env.NODE_ENV === 'test') return
@@ -150,9 +153,19 @@ async function wireProviderIdle(
   if (!capabilities?.idle) return []
 
   const unsubscribes: Unsubscribe[] = []
-  // Each IMAP provider watches only its own configured mailboxes — Proton's
-  // list must not be opened on the Gmail account, or vice versa.
-  for (const mailbox of defaultMailboxesFor(provider)) {
+  // Each watch holds its own IMAP connection, so a discovered list (a dozen
+  // Bridge folders per address) is not watched whole: INBOX is first in it and
+  // Gmail's list is the one All Mail, so the first few cover where new mail
+  // lands; the 5-minute tick reaches the rest. An explicit short list is
+  // watched as given.
+  let mailboxes: string[]
+  try {
+    mailboxes = (await mailboxesToIngest(provider)).slice(0, MAX_WATCHED_MAILBOXES)
+  } catch (error) {
+    log.error('[imap] failed to resolve mailboxes for watch()', { error: errorName(error) })
+    return []
+  }
+  for (const mailbox of mailboxes) {
     let debounceTimer: ReturnType<typeof setTimeout> | null = null
     const onChange = (): void => {
       if (debounceTimer) clearTimeout(debounceTimer)

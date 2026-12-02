@@ -68,10 +68,11 @@ environment:
   # ...existing vars unchanged...
   MAIL_HOST: mail.${DOMAIN}
   IMAP_TLS_CERT: ${EMAIL_GATEWAY_IMAP_TLS_CERT}
-  GMAIL_IMAP_USER: ${EMAIL_GATEWAY_GMAIL_IMAP_USER}
-  GMAIL_IMAP_APP_PASSWORD: ${EMAIL_GATEWAY_GMAIL_IMAP_APP_PASSWORD}
-  GMAIL_IMAP_MAILBOXES: ${EMAIL_GATEWAY_GMAIL_IMAP_MAILBOXES}
 ```
+
+The Gmail accounts, the second Proton address and `IMAP_MAILBOXES` are already wired in
+`compose.yml` and `.env.tpl` (applied; `IMAP_MAILBOXES` and `GMAIL_IMAP_MAILBOXES` default to
+`*`, so they are left unset). Do not re-add them from the older text below.
 
 ```yaml
 labels:
@@ -99,12 +100,6 @@ Add, matching the existing `EMAIL_GATEWAY_<VAR>=op://vps/email-gateway/<VAR>`
 convention:
 
 ```
-# Gmail IMAP ingest — app password lands separately (docs/waves/PLAN.md Wave 5
-# "Open item for the delivery lead"). Unset user -> Gmail ingest disabled.
-EMAIL_GATEWAY_GMAIL_IMAP_USER=op://vps/email-gateway/GMAIL_IMAP_USER
-EMAIL_GATEWAY_GMAIL_IMAP_APP_PASSWORD=op://vps/email-gateway/GMAIL_IMAP_APP_PASSWORD
-EMAIL_GATEWAY_GMAIL_IMAP_MAILBOXES=op://vps/email-gateway/GMAIL_IMAP_MAILBOXES
-
 # Pinned Bridge server certificate (PEM, literal "\n" — see src/utils/pem.ts),
 # replacing IMAP_TLS_INSECURE once verified.
 EMAIL_GATEWAY_IMAP_TLS_CERT=op://vps/email-gateway/IMAP_TLS_CERT

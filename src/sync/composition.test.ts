@@ -3,7 +3,6 @@ import { openMailDatabase } from '../db/mail-client'
 import { createAccountsRepo } from '../db/accounts'
 import { createMessagesRepo } from '../db/messages'
 import { createFakeMailProvider } from '../test/fake-provider'
-import type { ImapConfig } from '../providers/imap/adapter'
 import type { Envelope, MailProvider } from '../providers/port'
 import { defaultMailboxesFor, runSyncTick } from './composition'
 
@@ -139,6 +138,8 @@ describe('runSyncTick', () => {
 
     expect(result.errors).toEqual(['gmail:me@gmail.com: mailboxesFor exploded'])
     expect(result.new).toBe(1)
+    // The failed account is visible on /api/stats even though no mailbox ran.
+    expect(accounts.getAccount('gmail:me@gmail.com')?.lastError).toBe('mailboxesFor exploded')
   })
 
   test('enqueues classify for every newly ingested key', async () => {
@@ -165,8 +166,8 @@ describe('runSyncTick', () => {
   test('defaultMailboxesFor gives each provider its own configured mailbox list', () => {
     const proton = stubProvider('proton', 'hello@example.com', {})
     const gmail = stubProvider('gmail', 'me@gmail.com', {})
-    const protonConfig = imapConfig(['INBOX', 'Spam'])
-    const gmailConfig = imapConfig(['INBOX', '[Gmail]/All Mail'])
+    const protonConfig = ['INBOX', 'Spam']
+    const gmailConfig = ['INBOX', '[Gmail]/All Mail']
 
     expect(defaultMailboxesFor(proton, { proton: protonConfig, gmail: gmailConfig })).toEqual([
       'INBOX',
@@ -256,8 +257,8 @@ describe('runSyncTick', () => {
       providers: [proton, gmail],
       mailboxesFor: (provider) =>
         defaultMailboxesFor(provider, {
-          proton: imapConfig(['INBOX']),
-          gmail: imapConfig(['INBOX', '[Gmail]/All Mail']),
+          proton: ['INBOX'],
+          gmail: ['INBOX', '[Gmail]/All Mail'],
         }),
     })
 
@@ -279,15 +280,3 @@ describe('runSyncTick', () => {
     ).toBe('\\All')
   })
 })
-
-function imapConfig(mailboxes: string[]): ImapConfig {
-  return {
-    host: 'h',
-    port: 993,
-    user: 'u',
-    password: 'p',
-    mailboxes,
-    tls: 'implicit',
-    tlsInsecure: false,
-  }
-}

@@ -2,30 +2,37 @@ import { accountsRepo as defaultAccounts, messagesRepo as defaultMessages } from
 import type { AccountsRepo } from '../db/accounts'
 import type { MessagesRepo } from '../db/messages'
 import { configuredProviders as defaultConfiguredProviders } from '../providers/from-env'
-import { gmailImapConfigFromEnv, imapConfigFromEnv } from '../providers/imap/config'
+import { gmailImapConfigsFromEnv, imapConfigsFromEnv } from '../providers/imap/config'
+import { env } from '../env'
 import { accountIdFor, ingestMailbox } from './ingest'
-import type { ImapConfig } from '../providers/imap/adapter'
+import { resolveMailboxes } from './mailboxes'
 import type { MailProvider } from '../providers/port'
 import type { JobHandler } from '../jobs/runner'
 import { log } from '../telemetry/log'
 import { errorName } from '../telemetry/otel-format'
 
-// The mailboxes each configured provider ingests, keyed by provider — one
-// account's mailbox list must never be applied to the other. Proton ingests
-// whatever IMAP_MAILBOXES names (env.ts default "INBOX,Spam"), Gmail whatever
-// GMAIL_IMAP_MAILBOXES names. Exported as an injectable default (rather than called directly) so
-// tests can supply a fixed mailbox list per provider without depending on
-// real IMAP env.
+// The mailbox list each provider kind is configured with — one provider's list
+// must never be applied to the other. Proton accounts share IMAP_MAILBOXES
+// (env.ts default "*"), Gmail accounts GMAIL_IMAP_MAILBOXES. "*" stays
+// unexpanded here; mailboxesFor expands it against the server. Exported as an
+// injectable default so tests can supply a fixed list per provider without
+// depending on real IMAP env.
 export function defaultMailboxesFor(
   provider: MailProvider,
-  configs: { proton?: ImapConfig; gmail?: ImapConfig } = {
-    proton: imapConfigFromEnv(),
-    gmail: gmailImapConfigFromEnv(),
+  configs: { proton?: string[]; gmail?: string[] } = {
+    proton: imapConfigsFromEnv()[0]?.mailboxes,
+    gmail: gmailImapConfigsFromEnv()[0]?.mailboxes,
   },
 ): string[] {
-  if (provider.id === 'proton') return configs.proton?.mailboxes ?? []
-  if (provider.id === 'gmail') return configs.gmail?.mailboxes ?? []
+  if (provider.id === 'proton') return configs.proton ?? []
+  if (provider.id === 'gmail') return configs.gmail ?? []
   return []
+}
+
+// What one account actually syncs this tick: its configured list with "*"
+// discovered from the server (a new Bridge folder joins on the next tick).
+export function mailboxesToIngest(provider: MailProvider): Promise<string[]> {
+  return resolveMailboxes(provider, defaultMailboxesFor(provider))
 }
 
 export interface SyncTickResult {
@@ -42,14 +49,17 @@ export async function runSyncTick({
   accounts = defaultAccounts,
   messages = defaultMessages,
   providers = defaultConfiguredProviders(),
-  mailboxesFor = defaultMailboxesFor,
+  mailboxesFor = mailboxesToIngest,
   enqueueClassify = () => {},
+  backfillSince,
 }: {
   accounts?: AccountsRepo
   messages?: MessagesRepo
   providers?: MailProvider[]
-  mailboxesFor?: (provider: MailProvider) => string[]
+  mailboxesFor?: (provider: MailProvider) => string[] | Promise<string[]>
   enqueueClassify?: (key: string) => void
+  // Oldest mail a mailbox's backfill still ingests (src/sync/ingest.ts).
+  backfillSince?: Date
 } = {}): Promise<SyncTickResult> {
   let newCount = 0
   const errors: string[] = []
@@ -63,13 +73,14 @@ export async function runSyncTick({
     // skipping every remaining provider/mailbox — the opposite of this
     // function's documented per-provider/per-mailbox isolation guarantee.
     try {
-      for (const mailbox of mailboxesFor(provider)) {
+      for (const mailbox of await mailboxesFor(provider)) {
         const result = await ingestMailbox({
           provider,
           mailbox,
           accounts,
           messages,
           enqueueClassify,
+          backfillSince,
         })
         newCount += result.new
         errors.push(...result.errors)
@@ -77,6 +88,11 @@ export async function runSyncTick({
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       errors.push(`${accountIdFor(provider)}: ${message}`)
+      // Mailbox discovery failed before any ingest ran, so the account may
+      // have no row yet: make the failure visible on /api/stats.
+      const accountId = accountIdFor(provider)
+      accounts.upsertAccount({ id: accountId, provider: provider.id, address: provider.account })
+      accounts.recordError(accountId, message, new Date().toISOString())
       log.error('[sync] provider failed', {
         provider: provider.id,
         error: errorName(error),
@@ -99,7 +115,8 @@ export function createSyncTickHandler({
   enqueueClassify?: (key: string) => void
 } = {}): JobHandler {
   return async () => {
-    const result = await runSyncTick({ enqueueClassify })
+    const backfillSince = new Date(Date.now() - env.IMAP_BACKFILL_DAYS * 24 * 60 * 60 * 1000)
+    const result = await runSyncTick({ enqueueClassify, backfillSince })
     // Count only: the error strings embed folder paths and account ids. The
     // per-mailbox detail is the role-based imap.sync span / sync.tick event.
     if (result.errors.length > 0) {

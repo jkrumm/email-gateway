@@ -65,6 +65,7 @@ async function ingestMailboxPages({
   accounts,
   messages,
   maxPagesPerRun = DEFAULT_MAX_PAGES_PER_RUN,
+  backfillSince,
   enqueueClassify = () => {},
   now = () => new Date(),
   stats,
@@ -75,6 +76,10 @@ async function ingestMailboxPages({
   messages: MessagesRepo
   // Bounds the backfill pass only — the head pass is always exactly one page.
   maxPagesPerRun?: number
+  // Mail dated before this is not backfilled: the backfill pass drops it and
+  // finishes at the first page that reaches it. Unset -> the whole mailbox.
+  // Undated mail is never "older". The head pass ignores it.
+  backfillSince?: Date
   // Injected rather than done inside ingestMailbox itself, so this module
   // stays provider-agnostic and testable without a real job queue — the
   // composition root (src/sync/composition.ts) wires the real job enqueue.
@@ -92,6 +97,18 @@ async function ingestMailboxPages({
 
   const errors: string[] = []
   let newCount = 0
+
+  const bound = backfillSince?.getTime()
+  const isBeforeBound = (envelope: Envelope): boolean => {
+    if (bound === undefined || !envelope.date) return false
+    return Date.parse(envelope.date) < bound
+  }
+  // A page lists newest first, so one whose oldest message is past the bound
+  // is the last the backfill needs.
+  const reachesBound = (items: Envelope[]): boolean => {
+    const oldest = items.at(-1)
+    return oldest !== undefined && isBeforeBound(oldest)
+  }
 
   // Shared by both passes so a message the head pass already saw this tick
   // is never double-counted or re-enqueued when the backfill pass revisits
@@ -196,7 +213,7 @@ async function ingestMailboxPages({
       // See the comment above: the head pass just ran with skipFastPath, so
       // head.cursor is genuinely "nothing older" when undefined, not an
       // artifact of the fast path.
-      backfillCursor = head.cursor ?? 'done'
+      backfillCursor = head.cursor && !reachesBound(head.items) ? head.cursor : 'done'
       accounts.updateCursor(accountId, key, backfillCursor)
     }
 
@@ -204,9 +221,9 @@ async function ingestMailboxPages({
       let cursor: string | undefined = backfillCursor
       for (let page = 0; page < maxPagesPerRun; page++) {
         const result = await provider.list(mailbox, cursor)
-        ingestPage(result.items)
+        ingestPage(result.items.filter((envelope) => !isBeforeBound(envelope)))
 
-        if (!result.cursor) {
+        if (!result.cursor || reachesBound(result.items)) {
           // "done" is permanent: nothing ever resumes a finished backfill.
           // If this mailbox accumulates more new mail between two ticks than
           // fits in one head page (LIST_PAGE_LIMIT, e.g. the container was

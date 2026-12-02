@@ -269,14 +269,20 @@ The client's Templates page (§Client above) is a thin view over this: list, a 3
 
 Capabilities are detected per connection, never assumed from the provider id. On Gmail (`X-GM-EXT-1`) every listed envelope also carries its `X-GM-THRID` as the generic `threadKey`, and a folder's special-use attribute (`\All`, `\Junk`, `\Trash`, …) maps Archive/Spam/Trash through `listMailboxes()` — folder paths are localized, so special-use is the portable signal and `[Gmail]/…` names are never hardcoded. When the server advertises `CONDSTORE`, the head sync pass uses a `changedSince` fast path bookmarked per mailbox (seed on the first full scan, process-local); every server without it — Bridge — keeps the byte-identical UID-window scan. Gmail labels themselves are not captured yet: there is no `labels` field in the schema, so a folder/special-use move is the in-scope label operation (documented gap).
 
+Every configured account is its own `accounts` row (`<provider>:<address>`), synced in the same tick; `/api/stats` reports each one's last success and error. Up to four Proton addresses (Bridge split mode: one user and password per address, all on `IMAP_HOST`) and three Gmail accounts.
+
 Env vars (all optional; unset `IMAP_HOST` → Proton ingest is off; unset `GMAIL_IMAP_USER` → Gmail ingest is off):
 
-- `IMAP_HOST`, `IMAP_PORT` (default `1143`), `IMAP_USER`, `IMAP_PASSWORD` — Bridge's per-address credentials. A host without user/password fails fast at startup.
-- `IMAP_MAILBOXES` — comma-separated, default `INBOX,Spam`. Syncing Proton's Spam folder lets you compare its filter against our classifier.
+- `IMAP_HOST`, `IMAP_PORT` (default `1143`), `IMAP_USER`, `IMAP_PASSWORD` — Bridge's per-address credentials. A host without user/password fails fast at startup. Further addresses: `IMAP_USER_2`/`IMAP_PASSWORD_2` up to `_4` (a half-set pair, or one without `IMAP_HOST`, fails fast).
+- `IMAP_MAILBOXES` — comma-separated, or `*` (the default) to discover what Bridge lists on every tick. Discovery takes INBOX, Sent, Archive, Spam and `Folders/*`; it skips `Labels/*`, All Mail and Starred (they repeat messages that also sit in a folder, and a message key is per mailbox), Drafts, Trash and the `Folders`/`Labels` parents. An explicit list is used as given; `*` can be mixed with names (`*,Labels/Important`). Applies to every Proton address.
+- `IMAP_BACKFILL_DAYS` — default `365`. A mailbox's backfill ingests only mail this young and finishes at the first page that reaches the bound; the head pass (the newest page) is not bounded. Keeps the per-message classification small until the full-history mirror exists. Applies to both providers.
 - `IMAP_TLS_CERT` — PEM of Bridge's self-signed certificate (`\n`-escaped newlines are accepted, so it fits a one-line secret). The cert is the sole trust anchor **and** the presented certificate's SHA-256 fingerprint must equal the pinned one, so a CA certificate configured by mistake can't vouch for anything else. Hostname matching is skipped: Bridge issues for localhost while we connect over the tailnet.
 - `IMAP_TLS_INSECURE=true` — accept any certificate (one warning at startup). Only acceptable because the path is WireGuard (Tailscale); prefer `IMAP_TLS_CERT`. Ignored when a cert is set.
 - `GMAIL_IMAP_USER`, `GMAIL_IMAP_APP_PASSWORD` — the Gmail address and a 16-character app password (2-Step Verification required). A user without a password (or vice versa) fails fast at startup. Two named vars rather than a `MAIL_ACCOUNTS` JSON blob: they match the `IMAP_*` naming and keep the 1Password template one line per secret.
-- `GMAIL_IMAP_MAILBOXES` — comma-separated, default `INBOX`. INBOX only by default because Gmail's other folder paths are localized; add folders by their exact `LIST` path.
+  Further accounts: `GMAIL_IMAP_USER_2`/`GMAIL_IMAP_APP_PASSWORD_2`, `…_3`.
+- `GMAIL_IMAP_MAILBOXES` — comma-separated, or `*` (the default): the `\All` (All Mail) mailbox alone, found by its special-use flag because its path is localized. It holds every message, so any other Gmail folder would only repeat rows. A server that lists no `\All` mailbox fails that account's tick, visibly. An explicit list is used as given.
+
+IDLE watches at most two mailboxes per account (each holds a connection): INBOX first on Proton, All Mail on Gmail; the 5-minute tick covers the rest.
 
 The Proton connection is `STARTTLS` (login is refused if the upgrade fails); Gmail is implicit TLS to `imap.gmail.com:993` with the system trust store. Both have plain network timeouts (30 s connect, 15 s greeting, 60 s socket inactivity), after which the client is closed, so a stalled server fails the tick instead of holding the job's claim.
 

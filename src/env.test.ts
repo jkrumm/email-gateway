@@ -17,7 +17,8 @@ describe('IMAP env validation', () => {
     const parsed = envSchema.parse(base)
     expect(parsed.IMAP_HOST).toBeUndefined()
     expect(parsed.IMAP_PORT).toBe(1143)
-    expect(parsed.IMAP_MAILBOXES).toBe('INBOX,Spam')
+    expect(parsed.IMAP_MAILBOXES).toBe('*')
+    expect(parsed.IMAP_BACKFILL_DAYS).toBe(365)
     expect(parsed.IMAP_TLS_INSECURE).toBe(false)
   })
 
@@ -96,7 +97,7 @@ describe('Gmail IMAP env validation', () => {
     const parsed = envSchema.parse(base)
     expect(parsed.GMAIL_IMAP_USER).toBeUndefined()
     expect(parsed.GMAIL_IMAP_APP_PASSWORD).toBeUndefined()
-    expect(parsed.GMAIL_IMAP_MAILBOXES).toBe('INBOX')
+    expect(parsed.GMAIL_IMAP_MAILBOXES).toBe('*')
   })
 
   test('user without an app password (or vice versa) fails fast, naming the missing key', () => {
@@ -133,6 +134,43 @@ describe('Gmail IMAP env validation', () => {
     expect(empty.error?.issues.map((issue) => issue.path.join('.'))).toEqual([
       'GMAIL_IMAP_MAILBOXES',
     ])
+  })
+})
+
+describe('additional mail accounts', () => {
+  const bridge = { ...base, IMAP_HOST: 'bridge', IMAP_USER: 'u', IMAP_PASSWORD: 'p' }
+  const issuePaths = (result: ReturnType<typeof envSchema.safeParse>) =>
+    result.error?.issues.map((issue) => issue.path.join('.'))
+
+  test('a second Proton address needs both keys', () => {
+    expect(
+      envSchema.safeParse({ ...bridge, IMAP_USER_2: 'u2', IMAP_PASSWORD_2: 'p2' }).success,
+    ).toBe(true)
+    expect(issuePaths(envSchema.safeParse({ ...bridge, IMAP_USER_2: 'u2' }))).toEqual([
+      'IMAP_PASSWORD_2',
+    ])
+  })
+
+  test('a second Proton address without IMAP_HOST fails fast', () => {
+    const result = envSchema.safeParse({ ...base, IMAP_USER_2: 'u2', IMAP_PASSWORD_2: 'p2' })
+    expect(issuePaths(result)).toEqual(['IMAP_HOST'])
+  })
+
+  test('a further Gmail account needs both keys', () => {
+    const ok = {
+      ...base,
+      GMAIL_IMAP_USER_2: 'two@gmail.com',
+      GMAIL_IMAP_APP_PASSWORD_2: 'p',
+    }
+    expect(envSchema.safeParse(ok).success).toBe(true)
+    expect(issuePaths(envSchema.safeParse({ ...base, GMAIL_IMAP_APP_PASSWORD_3: 'p' }))).toEqual([
+      'GMAIL_IMAP_USER_3',
+    ])
+  })
+
+  test('IMAP_BACKFILL_DAYS is a positive integer', () => {
+    expect(envSchema.parse({ ...base, IMAP_BACKFILL_DAYS: '90' }).IMAP_BACKFILL_DAYS).toBe(90)
+    expect(envSchema.safeParse({ ...base, IMAP_BACKFILL_DAYS: '0' }).success).toBe(false)
   })
 })
 

@@ -1,12 +1,12 @@
-import { gmailImapConfigFromEnv, imapConfigFromEnv } from './imap/config'
+import { gmailImapConfigsFromEnv, imapConfigsFromEnv } from './imap/config'
 import { createImapProvider } from './imap/provider'
 import type { MailProvider } from './port'
 
 let cachedProviders: MailProvider[] | null = null
 
-// Builds (once per process) every MailProvider the env configures — IMAP
-// (Proton, via Bridge; Gmail, via app password) only when the matching env
-// vars are set. Shared by the sync tick and every job handler
+// Builds (once per process) every MailProvider the env configures — one per
+// IMAP account (each Proton address via Bridge, each Gmail account via app
+// password), only for the slots whose env vars are set. Shared by the sync tick and every job handler
 // that re-fetches a message body, so a provider (and the IMAP session pool it
 // owns) is constructed once, not once per job.
 export function configuredProviders(): MailProvider[] {
@@ -14,24 +14,11 @@ export function configuredProviders(): MailProvider[] {
 
   const providers: MailProvider[] = []
 
-  const imapConfig = imapConfigFromEnv()
-  if (imapConfig) {
-    providers.push(
-      createImapProvider(imapConfig, {
-        id: 'proton',
-        account: imapConfig.user,
-      }),
-    )
+  for (const config of imapConfigsFromEnv()) {
+    providers.push(createImapProvider(config, { id: 'proton', account: config.user }))
   }
-
-  const gmailConfig = gmailImapConfigFromEnv()
-  if (gmailConfig) {
-    providers.push(
-      createImapProvider(gmailConfig, {
-        id: 'gmail',
-        account: gmailConfig.user,
-      }),
-    )
+  for (const config of gmailImapConfigsFromEnv()) {
+    providers.push(createImapProvider(config, { id: 'gmail', account: config.user }))
   }
 
   return (cachedProviders = providers)

@@ -32,6 +32,9 @@ export interface Mailbox {
   name: string
   delimiter?: string
   specialUse?: string
+  // The server marked the entry \Noselect (a hierarchy parent such as
+  // Bridge's "Folders"): it holds no messages and cannot be opened.
+  noSelect?: boolean
 }
 
 export interface Envelope {

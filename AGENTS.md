@@ -3,9 +3,9 @@
 Bun + Elysia service on the VPS: the one door to the owner's mail. Today it sends
 app mail through Amazon SES (`/fpp`, `/fpp-daily-analytics`, `/sy-serendipity`,
 `/shutterflow`;
-Resend is gone) and syncs two IMAP accounts — Proton `hello@` through Bridge on
-the homelab (tailnet, STARTTLS) and Gmail through its IMAP endpoint (implicit
-TLS, app password) — into SQLite, classifies with an LLM plus Jev in shadow
+Resend is gone) and syncs every configured IMAP account — each Proton address through
+Bridge on the homelab (tailnet, STARTTLS, one user per address) and each Gmail account
+through its IMAP endpoint (implicit TLS, app password) — into SQLite, classifies with an LLM plus Jev in shadow
 mode, and serves a React client at `/app` plus a bearer JSON API at `/api/*`.
 **README.md is the contract** (endpoints, env vars, storage, sync rules); this
 file is what a dispatched agent needs before touching code.
@@ -108,10 +108,10 @@ manual dry-run before trusting it unattended. Neither is installed on the
 VPS: the cron entry needs a tailnet ACL
 grant (`tag:vps → tag:homelab tcp:22`) this repo cannot add on its own. See
 `docs/vps-cutover.md` for the exact grant and cron entry. Not wired in prod
-today: `IMAP_TLS_CERT` (runs `IMAP_TLS_INSECURE=true`),
-`IMAP_MAILBOXES`, `GMAIL_IMAP_USER`/`GMAIL_IMAP_APP_PASSWORD` (awaiting the app
-password) — `docs/vps-cutover.md` has the ready-to-apply `.env.tpl`/
-`compose.yml` changes for all of these plus the tailnet-only `MAIL_HOST` door.
+today: `IMAP_TLS_CERT` (runs `IMAP_TLS_INSECURE=true`) — `docs/vps-cutover.md`
+has the ready-to-apply `.env.tpl`/`compose.yml` changes for it plus the tailnet-only
+`MAIL_HOST` door. Mailboxes default to `*` (discovered, `src/sync/mailboxes.ts`);
+Gmail joins as soon as its `GMAIL_IMAP_*` secrets exist in 1Password.
 
 ## Verify & Monitor
 

@@ -3,6 +3,23 @@ import { z } from 'zod'
 import { normalizePem } from './utils/pem'
 import { splitMailboxes } from './utils/mailboxes'
 
+// Extra accounts beyond the first of each provider: slot 1 is the unsuffixed
+// name (IMAP_USER, GMAIL_IMAP_USER), the further ones a _2, _3 (and for Proton
+// _4) suffix: Bridge lists one address per alias of the account.
+// Each Proton address has its own Bridge user and password (split mode); each
+// Gmail account its own app password. A slot's two keys are required together.
+const PROTON_SLOTS = [
+  { user: 'IMAP_USER', password: 'IMAP_PASSWORD' },
+  { user: 'IMAP_USER_2', password: 'IMAP_PASSWORD_2' },
+  { user: 'IMAP_USER_3', password: 'IMAP_PASSWORD_3' },
+  { user: 'IMAP_USER_4', password: 'IMAP_PASSWORD_4' },
+] as const
+const GMAIL_SLOTS = [
+  { user: 'GMAIL_IMAP_USER', password: 'GMAIL_IMAP_APP_PASSWORD' },
+  { user: 'GMAIL_IMAP_USER_2', password: 'GMAIL_IMAP_APP_PASSWORD_2' },
+  { user: 'GMAIL_IMAP_USER_3', password: 'GMAIL_IMAP_APP_PASSWORD_3' },
+] as const
+
 // Shared by both IMAP accounts' superRefine checks below: every key in
 // `keys` must be set once any one of them is, so a half-configured account
 // (host but no password, user but no app password) fails fast at startup
@@ -121,7 +138,19 @@ export const envSchema = z
     IMAP_PORT: z.coerce.number().int().min(1).max(65535).default(1143),
     IMAP_USER: z.string().optional(),
     IMAP_PASSWORD: z.string().optional(),
-    IMAP_MAILBOXES: z.string().default('INBOX,Spam'),
+    IMAP_USER_2: z.string().optional(),
+    IMAP_PASSWORD_2: z.string().optional(),
+    IMAP_USER_3: z.string().optional(),
+    IMAP_PASSWORD_3: z.string().optional(),
+    IMAP_USER_4: z.string().optional(),
+    IMAP_PASSWORD_4: z.string().optional(),
+    // Comma-separated, or "*": discover what Bridge lists (src/sync/mailboxes.ts
+    // drops Labels/*, All Mail, Starred, Drafts and Trash). Applies to every
+    // Proton account.
+    IMAP_MAILBOXES: z.string().default('*'),
+    // A newly seen mailbox backfills only this many days of history; the head
+    // pass is unaffected (src/sync/ingest.ts). Both providers.
+    IMAP_BACKFILL_DAYS: z.coerce.number().int().min(1).default(365),
     // PEM of the server certificate to pin (literal "\n" sequences accepted so
     // it fits a one-line secret). Preferred over IMAP_TLS_INSECURE.
     IMAP_TLS_CERT: z.string().optional(),
@@ -132,12 +161,16 @@ export const envSchema = z
 
     // IMAP ingest (Gmail, imap.gmail.com over implicit TLS). Unset user ->
     // Gmail ingest disabled. The port is fixed (993) and the certificate is
-    // not pinned (a public CA). Default mailbox is INBOX only: Gmail's
-    // Archive/Spam/Trash folder paths are localized ("[Gmail]/…"), so the
-    // owner opts into any others by name.
+    // not pinned (a public CA). The default "*" discovers Gmail's \All mailbox
+    // by its special-use flag (the path is localized, never named here); an
+    // explicit list is used as given.
     GMAIL_IMAP_USER: z.string().optional(),
     GMAIL_IMAP_APP_PASSWORD: z.string().optional(),
-    GMAIL_IMAP_MAILBOXES: z.string().default('INBOX'),
+    GMAIL_IMAP_USER_2: z.string().optional(),
+    GMAIL_IMAP_APP_PASSWORD_2: z.string().optional(),
+    GMAIL_IMAP_USER_3: z.string().optional(),
+    GMAIL_IMAP_APP_PASSWORD_3: z.string().optional(),
+    GMAIL_IMAP_MAILBOXES: z.string().default('*'),
   })
   .superRefine((value, context) => {
     if (value.SES_SNS_TOPIC_ARN) {
@@ -149,6 +182,21 @@ export const envSchema = z
           code: 'custom',
           path: ['SES_SNS_TOPIC_ARN'],
           message: 'SES_SNS_TOPIC_ARN must be a topic in SES_REGION',
+        })
+      }
+    }
+
+    // Slot 1 keeps its old rule (below: a host needs credentials, credentials
+    // without a host just leave ingest off). A further address is always an
+    // explicit ask, so a half-set one or one without a host fails fast.
+    for (const slot of PROTON_SLOTS.slice(1)) {
+      if (!value[slot.user] && !value[slot.password]) continue
+      requireTogether(context, value, [slot.user, slot.password], `${slot.user} is configured`)
+      if (!value.IMAP_HOST) {
+        context.addIssue({
+          code: 'custom',
+          path: ['IMAP_HOST'],
+          message: `IMAP_HOST is required when ${slot.user} is configured`,
         })
       }
     }
@@ -169,13 +217,13 @@ export const envSchema = z
       requireNonEmptyMailboxList(context, 'IMAP_MAILBOXES', value.IMAP_MAILBOXES)
     }
 
-    if (value.GMAIL_IMAP_USER || value.GMAIL_IMAP_APP_PASSWORD) {
-      requireTogether(
-        context,
-        value,
-        ['GMAIL_IMAP_USER', 'GMAIL_IMAP_APP_PASSWORD'],
-        'Gmail IMAP is configured',
-      )
+    let gmailConfigured = false
+    for (const slot of GMAIL_SLOTS) {
+      if (!value[slot.user] && !value[slot.password]) continue
+      gmailConfigured = true
+      requireTogether(context, value, [slot.user, slot.password], 'Gmail IMAP is configured')
+    }
+    if (gmailConfigured) {
       requireNonEmptyMailboxList(context, 'GMAIL_IMAP_MAILBOXES', value.GMAIL_IMAP_MAILBOXES)
     }
   })

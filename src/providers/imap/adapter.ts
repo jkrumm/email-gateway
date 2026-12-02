@@ -229,12 +229,14 @@ function toMailboxInfo(entry: {
   name: string
   delimiter: string
   specialUse?: string | undefined
+  flags?: Set<string> | undefined
 }): Mailbox {
   return {
     path: entry.path,
     name: entry.name,
     delimiter: entry.delimiter,
     specialUse: entry.specialUse,
+    ...(entry.flags?.has('\\Noselect') ? { noSelect: true } : {}),
   }
 }
 
