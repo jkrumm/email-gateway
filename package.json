@@ -1,7 +1,8 @@
 {
   "name": "email-gateway",
   "workspaces": [
-    "client"
+    "client",
+    "apps/mail-core"
   ],
   "type": "module",
   "module": "src/index.ts",
@@ -14,7 +15,7 @@
     "typecheck": "tsc --noEmit && bun run client:typecheck",
     "client:typecheck": "cd client && bun run typecheck",
     "lint": "oxlint --type-aware --deny-warnings && cd client && basalt-ui check-theme",
-    "test": "bun test",
+    "test": "bun test --path-ignore-patterns='apps/**'",
     "build": "cd client && bun run build",
     "client:dev": "cd client && bun run dev",
     "pins": "bun node_modules/basalt-config/src/pins.ts",
@@ -28,7 +29,6 @@
     "@aws-sdk/client-sesv2": "3.1176.0",
     "@elysia/openapi": "1.4.17",
     "@elysia/static": "1.4.12",
-    "@modelcontextprotocol/server": "2.4.0",
     "@openrouter/ai-sdk-provider": "3.1.0",
     "@react-email/render": "2.3.1",
     "ai": "7.0.181",

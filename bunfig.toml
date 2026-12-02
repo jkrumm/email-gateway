@@ -1,7 +1,7 @@
 [install]
 exact = true
-# basalt-config is published by the owner's own pipeline; exempt from the release-age hold (only this package).
-minimumReleaseAgeExcludes = ["basalt-config"]
+# basalt-config and basalt-server are published by the owner's own pipeline; exempt from the release-age hold (only these).
+minimumReleaseAgeExcludes = ["basalt-config", "basalt-server"]
 
 [test]
 preload = ["./src/test/setup.ts"]

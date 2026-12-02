@@ -1,0 +1,195 @@
+/** The pure parts: environment, folder choice, identity, header parsing, telemetry headers, error codes. */
+import { expect, test } from 'bun:test'
+import type { FetchMessageObject } from 'imapflow'
+import { accountId, parseEnv } from '../src/env.ts'
+import { selectFolders } from '../src/sync/folders.ts'
+import { identityOf } from '../src/sync/identity.ts'
+import { attachmentsOf, headerValue, toHeaderRecord } from '../src/sync/imap.ts'
+import { parseBody } from '../src/sync/bodies.ts'
+import { errorCode } from '../src/sync/scheduler.ts'
+import { containsPattern } from '../src/read/queries.ts'
+import { parseOtlpHeaders } from '../src/telemetry.ts'
+import { fakeMessage } from './support/fake-imap.ts'
+
+const base = { DATABASE_URL: 'postgres:///mail', MAIL_CORE_TOKENS: `agent:${'a'.repeat(32)}` }
+
+test('every numbered Proton credential becomes an account, with no cap, and Gmail after them', () => {
+  const env = parseEnv({
+    ...base,
+    IMAP_HOST: 'bridge.example.com',
+    IMAP_USER: 'a@example.com',
+    IMAP_PASSWORD: 'p1',
+    IMAP_USER_2: 'b@example.com',
+    IMAP_PASSWORD_2: 'p2',
+    IMAP_USER_7: 'c@example.com',
+    IMAP_PASSWORD_7: 'p7',
+    GMAIL_IMAP_USER: 'd@example.org',
+    GMAIL_IMAP_APP_PASSWORD: 'g',
+    IMAP_TLS_INSECURE: 'true',
+  })
+  expect(
+    env.accounts.map(
+      (account) => `${account.provider}:${account.address}:${account.port}:${account.tls}`,
+    ),
+  ).toEqual([
+    'proton:a@example.com:1143:starttls',
+    'proton:b@example.com:1143:starttls',
+    'proton:c@example.com:1143:starttls',
+    'gmail:d@example.org:993:implicit',
+  ])
+  expect(env.accounts[0]?.tlsInsecure).toBe(true)
+  expect(env.llm).toBeUndefined()
+  expect(env.port).toBe(7742)
+  expect(accountId({ provider: 'proton', address: 'A@Example.com' })).toBe('proton:a@example.com')
+})
+
+test('the environment refuses what cannot run', () => {
+  expect(() => parseEnv({ ...base, IMAP_HOST: 'h', IMAP_USER: 'a@example.com' })).toThrow(
+    'IMAP_PASSWORD',
+  )
+  expect(() => parseEnv({ ...base, GMAIL_IMAP_USER: 'a@example.com' })).toThrow(
+    'GMAIL_IMAP_APP_PASSWORD',
+  )
+  expect(() => parseEnv({ DATABASE_URL: 'x' })).toThrow('MAIL_CORE_TOKENS')
+  expect(() => parseEnv({ ...base, APP_ENV: 'prod', GIT_SHA: 'unknown' })).toThrow('GIT_SHA')
+  expect(
+    parseEnv({
+      ...base,
+      LLM_BASE_URL: 'https://llm.example.com/v1',
+      LLM_API_KEY: 'k',
+      LLM_MODEL: 'm',
+    }).llm,
+  ).toEqual({
+    baseUrl: 'https://llm.example.com/v1',
+    apiKey: 'k',
+    model: 'm',
+  })
+})
+
+test('folder choice: Proton skips All Mail and Starred, Gmail takes All Mail, Spam and Trash', () => {
+  const listed = [
+    { path: 'INBOX', specialUse: '\\Inbox', noSelect: false },
+    { path: 'All Mail', specialUse: '\\All', noSelect: false },
+    { path: 'Starred', specialUse: '\\Flagged', noSelect: false },
+    { path: 'Folders', specialUse: undefined, noSelect: true },
+    { path: 'Labels/Bank', specialUse: undefined, noSelect: false },
+    { path: 'Archive', specialUse: '\\Archive', noSelect: false },
+  ]
+  expect(selectFolders('proton', listed).map((folder) => folder.path)).toEqual([
+    'INBOX',
+    'Archive',
+    'Labels/Bank',
+  ])
+  const gmail = [
+    { path: 'INBOX', specialUse: undefined, noSelect: false },
+    { path: '[Gmail]/Alle Nachrichten', specialUse: '\\All', noSelect: false },
+    { path: '[Gmail]/Spam', specialUse: '\\Junk', noSelect: false },
+    { path: '[Gmail]/Papierkorb', specialUse: '\\Trash', noSelect: false },
+    { path: '[Gmail]/Gesendet', specialUse: '\\Sent', noSelect: false },
+  ]
+  expect(selectFolders('gmail', gmail).map((folder) => folder.path)).toEqual([
+    '[Gmail]/Alle Nachrichten',
+    '[Gmail]/Spam',
+    '[Gmail]/Papierkorb',
+  ])
+  expect(() => selectFolders('gmail', [gmail[0]!])).toThrow('All')
+})
+
+test('identity: Gmail id, else Message-ID, else a hash equal for copies', () => {
+  const record = { ...fakeMessage(), uid: 1 }
+  expect(identityOf({ ...record, gmailMessageId: '42', messageId: 'x@example.com' })).toBe('gm:42')
+  expect(identityOf({ ...record, messageId: 'x@example.com' })).toBe('mid:x@example.com')
+  expect(identityOf(record)).toMatch(/^hash:[0-9a-f]{64}$/)
+  expect(identityOf({ ...record, uid: 9 })).toBe(identityOf(record))
+})
+
+test('header records from an imapflow fetch', () => {
+  const headers = Buffer.from(
+    'References: <a@example.com>\r\n <b@example.com>\r\nList-Id: News <news.example.com>\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n',
+  )
+  const fetched = {
+    seq: 1,
+    uid: 7,
+    size: 1234,
+    flags: new Set(['\\Seen', '\\Recent']),
+    envelope: {
+      date: new Date('2026-11-01T00:00:00Z'),
+      subject: 'Hi',
+      messageId: '<m@example.com>',
+      inReplyTo: '<b@example.com>',
+      from: [{ name: 'Ann', address: 'Ann@Example.com' }],
+      to: [{ address: 'owner@example.com' }],
+      cc: [],
+    },
+    headers,
+    labels: new Set(['\\Inbox']),
+    emailId: '99',
+    threadId: '77',
+    bodyStructure: {
+      type: 'multipart/mixed',
+      childNodes: [
+        { part: '1', type: 'text/plain' },
+        {
+          part: '2',
+          type: 'application/pdf',
+          disposition: 'attachment',
+          dispositionParameters: { filename: 'a.pdf' },
+          size: 10,
+        },
+        { part: '3', type: 'image/png', disposition: 'inline', parameters: { name: 'logo.png' } },
+        { part: '4', type: 'message/rfc822' },
+      ],
+    },
+  } as unknown as FetchMessageObject
+  const record = toHeaderRecord(fetched)
+  expect(record).toMatchObject({
+    uid: 7,
+    flags: ['\\Seen'],
+    fromAddr: 'ann@example.com',
+    fromName: 'Ann',
+    messageId: 'm@example.com',
+    inReplyTo: 'b@example.com',
+    references: ['a@example.com', 'b@example.com'],
+    listId: 'News <news.example.com>',
+    listUnsubscribePost: true,
+    gmailMessageId: '99',
+    gmailThreadId: '77',
+    gmailLabels: ['\\Inbox'],
+  })
+  expect(
+    record.attachments.map((attachment) => [
+      attachment.part,
+      attachment.filename,
+      attachment.inline,
+    ]),
+  ).toEqual([
+    ['2', 'a.pdf', false],
+    ['3', 'logo.png', true],
+    ['4', null, false],
+  ])
+  expect(headerValue(headers, 'list-unsubscribe')).toBeUndefined()
+  expect(attachmentsOf(undefined)).toEqual([])
+})
+
+test('bodies: text part, else text from HTML; NUL removed', async () => {
+  const html = await parseBody(
+    new TextEncoder().encode(
+      'Subject: x\r\nContent-Type: text/html\r\n\r\n<p>Hello&nbsp;<b>world</b></p><style>p{}</style>\r\n',
+    ),
+  )
+  expect(html.text).toBe('Hello world')
+  const text = await parseBody(
+    new TextEncoder().encode('Subject: x\r\nContent-Type: text/plain\r\n\r\nplain\u0000 text\r\n'),
+  )
+  expect(text.text?.trim()).toBe('plain text')
+})
+
+test('small helpers', () => {
+  expect(parseOtlpHeaders('a=1,b=x%20y')).toEqual({ a: '1', b: 'x y' })
+  expect(parseOtlpHeaders(undefined)).toBeUndefined()
+  expect(errorCode({ authenticationFailed: true })).toBe('authentication_failed')
+  expect(errorCode({ code: 'ECONNREFUSED' })).toBe('ECONNREFUSED')
+  expect(errorCode(new TypeError('x'))).toBe('TypeError')
+  expect(errorCode('x')).toBe('unknown')
+  expect(containsPattern('50%_off\\')).toBe('%50\\%\\_off\\\\%')
+})

@@ -1,0 +1,243 @@
+/**
+ * Classification and topics for the classification window only (the last 30 days and new mail): the rest of the
+ * history waits for the cleanup row, so the model never reads fifteen years of junk. A message enters the queue at
+ * ingest (src/sync/ingest.ts) and is classified once its body is stored.
+ */
+import { isNoise, rankMessage } from '../../../../src/enrich/importance.ts'
+import { senderOrganisation } from '../../../../src/enrich/sender-organisation.ts'
+import type { Sql } from '../db/client.ts'
+import { errorCode } from '../sync/scheduler.ts'
+import type { Classification, Classifier } from './model.ts'
+
+export type Tier = 'needs_me' | 'worth_reading' | 'records' | 'noise'
+
+/** Provisional tiers from today's categories, until row mail-triage brings rules first and a model for the rest. */
+export function tierOf(result: Pick<Classification, 'category' | 'actionRequired'>): Tier {
+  if (isNoise(result.category)) return 'noise'
+  if (result.actionRequired) return 'needs_me'
+  if (result.category === 'invoice' || result.category === 'notification') return 'records'
+  return 'worth_reading'
+}
+
+const MAX_ATTEMPTS = 9
+const BACKOFF_MINUTES = [1, 5, 15, 60, 180, 360, 720, 1440]
+/** Topics are searched among the sender's matters active within this many days of the message. */
+const CANDIDATE_WINDOW_DAYS = 180
+const MAX_CANDIDATES = 8
+
+type Queued = {
+  message_id: number
+  subject: string
+  from_addr: string
+  to_addrs: string[]
+  body_text: string | null
+  body_html: string | null
+  address: string
+}
+
+export async function classifyBatch(
+  sql: Sql,
+  classifier: Classifier,
+  limit: number,
+): Promise<number> {
+  const rows = await sql<Queued[]>`
+    SELECT c.message_id, m.subject, m.from_addr, m.to_addrs, m.body_text, m.body_html, a.address
+    FROM classifications c
+    JOIN messages m ON m.id = c.message_id
+    JOIN accounts a ON a.id = m.account_id
+    WHERE c.status = 'pending' AND c.next_attempt_at <= now() AND m.body_fetched_at IS NOT NULL AND m.gone_at IS NULL
+    ORDER BY m.date DESC NULLS LAST
+    LIMIT ${limit}
+  `
+  for (const row of rows) {
+    try {
+      const result = await classifier.classify({
+        direction: row.from_addr === row.address ? 'outbound' : 'inbound',
+        fromAddress: row.from_addr,
+        toAddresses: row.to_addrs,
+        subject: row.subject,
+        text: row.body_text,
+        html: row.body_text ? null : row.body_html,
+      })
+      await sql`
+        UPDATE classifications SET
+          status = 'done', category = ${result.category}, priority = ${result.priority},
+          action_required = ${result.actionRequired}, summary = ${result.summary},
+          suggested_action = ${result.suggestedAction}, language = ${result.language},
+          facts = ${sql.json(result.facts.map((fact) => ({ label: fact.label, value: fact.value })))}, tier = ${tierOf(result)}, model = ${result.model},
+          topic_status = ${isNoise(result.category) ? 'skipped' : 'pending'},
+          classified_at = now(), last_error = NULL, attempts = attempts + 1
+        WHERE message_id = ${row.message_id}
+      `
+    } catch (error) {
+      await fail(sql, row.message_id, errorCode(error))
+    }
+  }
+  return rows.length
+}
+
+async function fail(sql: Sql, messageId: number, code: string): Promise<void> {
+  const [row] = await sql<{ attempts: number }[]>`
+    UPDATE classifications SET attempts = attempts + 1, last_error = ${code} WHERE message_id = ${messageId}
+    RETURNING attempts
+  `
+  const attempts = row?.attempts ?? MAX_ATTEMPTS
+  if (attempts >= MAX_ATTEMPTS) {
+    await sql`UPDATE classifications SET status = 'failed' WHERE message_id = ${messageId}`
+    return
+  }
+  const minutes = BACKOFF_MINUTES[Math.min(attempts - 1, BACKOFF_MINUTES.length - 1)] ?? 60
+  await sql`
+    UPDATE classifications SET next_attempt_at = now() + make_interval(mins => ${minutes}) WHERE message_id = ${messageId}
+  `
+}
+
+type Assignable = {
+  message_id: number
+  subject: string
+  from_addr: string
+  to_addrs: string[]
+  date: Date | null
+  thread_id: number | null
+  address: string
+  category: string | null
+  priority: string | null
+  action_required: boolean | null
+  summary: string | null
+}
+
+type CandidateRow = { id: number; title: string; summary: string | null; last_date: Date | null }
+
+export async function assignTopics(
+  sql: Sql,
+  classifier: Classifier,
+  limit: number,
+): Promise<number> {
+  const rows = await sql<Assignable[]>`
+    SELECT c.message_id, m.subject, m.from_addr, m.to_addrs, m.date, m.thread_id, a.address,
+      c.category, c.priority, c.action_required, c.summary
+    FROM classifications c
+    JOIN messages m ON m.id = c.message_id
+    JOIN accounts a ON a.id = m.account_id
+    WHERE c.status = 'done' AND c.topic_status = 'pending' AND m.topic_id IS NULL
+    ORDER BY m.date ASC NULLS LAST
+    LIMIT ${limit}
+  `
+  for (const row of rows) {
+    try {
+      await assignOne(sql, classifier, row)
+    } catch (error) {
+      await sql`
+        UPDATE classifications SET topic_status = 'failed', last_error = ${errorCode(error)} WHERE message_id = ${row.message_id}
+      `
+    }
+  }
+  return rows.length
+}
+
+async function assignOne(sql: Sql, classifier: Classifier, row: Assignable): Promise<void> {
+  const organisation = senderOrganisation({
+    fromAddress: row.from_addr,
+    toAddresses: row.to_addrs,
+    ownAddress: row.address,
+  })
+  const date = row.date ?? new Date()
+  const [threadTopic] = row.thread_id
+    ? await sql<CandidateRow[]>`
+        SELECT t.id, t.title, t.summary, t.last_date FROM topics t
+        WHERE t.id = (SELECT topic_id FROM messages WHERE thread_id = ${row.thread_id} AND topic_id IS NOT NULL LIMIT 1)
+      `
+    : []
+  const candidates: CandidateRow[] = threadTopic
+    ? [threadTopic]
+    : organisation
+      ? await sql<CandidateRow[]>`
+          SELECT id, title, summary, last_date FROM topics
+          WHERE organisation = ${organisation} AND state = 'open'
+            AND last_date >= ${date}::timestamptz - make_interval(days => ${CANDIDATE_WINDOW_DAYS})
+          ORDER BY last_date DESC
+          LIMIT ${MAX_CANDIDATES}
+        `
+      : []
+  const choice = await classifier.assignTopic({
+    message: {
+      fromAddress: row.from_addr,
+      subject: row.subject,
+      date: date.toISOString(),
+      category: row.category,
+      summary: row.summary,
+    },
+    candidates: candidates.map((candidate) => ({
+      title: candidate.title,
+      summary: candidate.summary ?? '',
+      lastAt: candidate.last_date?.toISOString() ?? date.toISOString(),
+    })),
+    assigned: threadTopic ? 0 : null,
+  })
+  const importance = rankMessage({
+    category: row.category,
+    priority: row.priority,
+    actionRequired: row.action_required,
+  })
+  const target = choice.candidate === null ? undefined : candidates[choice.candidate]
+  await sql.begin(async (tx) => {
+    let topicId = target?.id
+    if (topicId === undefined) {
+      const [created] = await tx<{ id: number }[]>`
+        INSERT INTO topics (title, summary, importance, first_date, last_date, organisation)
+        VALUES (${choice.title}, ${choice.summary}, ${importance}, ${date}, ${date}, ${organisation})
+        RETURNING id
+      `
+      topicId = created?.id
+    } else {
+      await tx`
+        UPDATE topics SET title = ${choice.title}, summary = ${choice.summary},
+          importance = GREATEST(importance, ${importance}),
+          first_date = LEAST(first_date, ${date}), last_date = GREATEST(last_date, ${date}), updated_at = now()
+        WHERE id = ${topicId}
+      `
+    }
+    if (topicId === undefined) throw new Error('topic insert returned no row')
+    await tx`UPDATE messages SET topic_id = ${topicId} WHERE id = ${row.message_id}`
+    await tx`UPDATE classifications SET topic_status = 'done' WHERE message_id = ${row.message_id}`
+  })
+}
+
+export type ClassifyLoop = { readonly stop: () => Promise<void> }
+
+/** Works the queue: a batch to classify, a batch to file into topics, a pause when there was nothing to do. */
+export function startClassifier(deps: {
+  readonly sql: Sql
+  readonly classifier: Classifier
+  readonly idleMs: number
+  readonly log: (line: string) => void
+}): ClassifyLoop {
+  const state = { stopped: false }
+  let wake: (() => void) | undefined
+  const run = (async () => {
+    while (!state.stopped) {
+      let worked = 0
+      try {
+        worked += await classifyBatch(deps.sql, deps.classifier, 5)
+        if (!state.stopped) worked += await assignTopics(deps.sql, deps.classifier, 5)
+      } catch (error) {
+        deps.log(`[classify] batch failed (${errorCode(error)})`)
+      }
+      if (worked > 0 || state.stopped) continue
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, deps.idleMs)
+        wake = () => {
+          clearTimeout(timer)
+          resolve()
+        }
+      })
+    }
+  })()
+  return {
+    async stop() {
+      state.stopped = true
+      wake?.()
+      await run
+    },
+  }
+}

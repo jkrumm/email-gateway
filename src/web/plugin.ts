@@ -32,8 +32,7 @@ async function serveIndex(assets: string, set: Context['set']) {
 }
 
 // Routes serving the SPA at /app plus its session endpoints. The client bundle
-// lives in `client/dist` (built by the Dockerfile's client stage). `/api` and
-// `/mcp` are not here — they stay bearer-first and live in their own plugins.
+// lives in `client/dist` (built by the Dockerfile's client stage). `/api` is not here — it stays bearer-first and lives in its own plugin.
 export function createWebRoutes({
   password,
   cookieSecret,

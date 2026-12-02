@@ -5,7 +5,7 @@
     "./node_modules/basalt-ui/configs/oxlint.json",
     "./node_modules/basalt-config/oxlint.json"
   ],
-  "ignorePatterns": ["client/dist/**", "client/src/routeTree.gen.ts", "docs/**"],
+  "ignorePatterns": ["client/dist/**", "client/src/routeTree.gen.ts", "docs/**", "apps/**"],
   "rules": {
     // The unbound-method pattern is used on purpose across the repo.
     "typescript/unbound-method": "off",

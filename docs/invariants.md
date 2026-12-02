@@ -110,3 +110,18 @@
   other Host once set; the send routes and `/health` are never gated. The
   browser door is the signed `/app` session cookie, accepted by `/api` only for
   same-origin requests; the bearer contract for agents does not change.
+
+## The mail core (`apps/mail-core`)
+
+- **Its sync is read-only** (EXAMINE, PEEK), like the VPS app's. A provider write gets its own connection and key.
+- **One message, one row per account**, keyed on the provider's identity (X-GM-MSGID, Message-ID); folders and
+  labels are locations and `message_labels`. A UID alone never names a message: it is only unique within one
+  mailbox and UIDVALIDITY.
+- **Messages a provider no longer shows are marked `gone_at`, never deleted by the sync**, so a move spread over two
+  passes keeps its row, its classification and its topic.
+- **The model reads only the classification window** (30 days) until the cleanup row: no backfill of the history
+  through an LLM.
+- **Every route is GET; one bearer per consumer.** A key for writes is a separate key; the agents' key stays read-only.
+- **Its migrations are append-only SQL** in `apps/mail-core/migrations`, applied at boot under an advisory lock.
+- **Deploy from the main checkout only**: `scripts/mail-core-deploy.sh` releases `origin/master`; a worktree's
+  deploy would point the LaunchAgent at a directory that is removed with it.

@@ -1,0 +1,165 @@
+/**
+ * The environment, parsed once by the entry file. Mail accounts are read from numbered variables: Proton addresses as
+ * IMAP_USER / IMAP_PASSWORD, then IMAP_USER_2 / IMAP_PASSWORD_2 and on, with no upper bound (Bridge's split mode gives
+ * one credential per address); Gmail as GMAIL_IMAP_USER / GMAIL_IMAP_APP_PASSWORD, likewise numbered.
+ */
+import { parseTokens, type NamedToken } from 'basalt-server/elysia'
+import { z } from 'zod'
+
+export type AccountConfig = {
+  readonly provider: 'proton' | 'gmail'
+  readonly address: string
+  readonly password: string
+  readonly host: string
+  readonly port: number
+  /** 'starttls' for Bridge, 'implicit' for Gmail */
+  readonly tls: 'starttls' | 'implicit'
+  readonly tlsInsecure: boolean
+  readonly tlsCert: string | undefined
+}
+
+export type LlmConfig = {
+  readonly baseUrl: string
+  readonly apiKey: string
+  readonly model: string
+}
+
+export type Env = {
+  readonly port: number
+  readonly host: string
+  readonly appEnv: 'prod' | 'dev'
+  readonly version: string
+  readonly databaseUrl: string
+  readonly tokens: readonly NamedToken[]
+  readonly hostLabel: string | undefined
+  readonly otlpEndpoint: string | undefined
+  readonly otlpHeaders: string | undefined
+  readonly accounts: readonly AccountConfig[]
+  readonly llm: LlmConfig | undefined
+  readonly syncIntervalMs: number
+  readonly classifyWindowDays: number
+}
+
+const flag = z
+  .enum(['true', 'false', '1', '0'])
+  .optional()
+  .transform((value) => value === 'true' || value === '1')
+
+const schema = z.object({
+  PORT: z.coerce.number().int().min(0).max(65_535).default(7742),
+  HOST: z.string().default('127.0.0.1'),
+  APP_ENV: z.enum(['prod', 'dev']).default('dev'),
+  GIT_SHA: z.string().default('unknown'),
+  DATABASE_URL: z.string().min(1),
+  MAIL_CORE_TOKENS: z.string().min(1),
+  HOST_LABEL: z.string().optional(),
+  OTEL_EXPORTER_OTLP_ENDPOINT: z.url().optional(),
+  OTEL_EXPORTER_OTLP_HEADERS: z.string().optional(),
+  IMAP_HOST: z.string().optional(),
+  IMAP_PORT: z.coerce.number().int().min(1).max(65_535).default(1143),
+  IMAP_TLS_INSECURE: flag,
+  IMAP_TLS_CERT: z.string().optional(),
+  GMAIL_IMAP_HOST: z.string().default('imap.gmail.com'),
+  GMAIL_IMAP_PORT: z.coerce.number().int().min(1).max(65_535).default(993),
+  LLM_BASE_URL: z.url().optional(),
+  LLM_API_KEY: z.string().optional(),
+  LLM_MODEL: z.string().optional(),
+  SYNC_INTERVAL_MS: z.coerce.number().int().min(5_000).default(60_000),
+  CLASSIFY_WINDOW_DAYS: z.coerce.number().int().min(0).default(30),
+})
+
+/** IMAP_USER, IMAP_USER_2, IMAP_USER_3, ...: the suffixes present, in order, with no cap. */
+function numbered(source: Readonly<Record<string, string>>, userKey: string): string[] {
+  const suffixes = Object.keys(source)
+    .map((key) => (key === userKey ? 1 : new RegExp(`^${userKey}_(\\d+)$`).exec(key)?.[1]))
+    .filter((value) => value !== undefined)
+    .map(Number)
+    .toSorted((a, b) => a - b)
+  return [...new Set(suffixes)].map((n) => (n === 1 ? '' : `_${n}`))
+}
+
+function accountsFrom(
+  source: Readonly<Record<string, string>>,
+  parsed: z.infer<typeof schema>,
+): AccountConfig[] {
+  const accounts: AccountConfig[] = []
+  if (parsed.IMAP_HOST) {
+    for (const suffix of numbered(source, 'IMAP_USER')) {
+      const address = source[`IMAP_USER${suffix}`]
+      const password = source[`IMAP_PASSWORD${suffix}`]
+      if (!address || !password)
+        throw new Error(`IMAP_PASSWORD${suffix}: required with IMAP_USER${suffix}`)
+      accounts.push({
+        provider: 'proton',
+        address,
+        password,
+        host: parsed.IMAP_HOST,
+        port: parsed.IMAP_PORT,
+        tls: 'starttls',
+        tlsInsecure: parsed.IMAP_TLS_INSECURE,
+        tlsCert: parsed.IMAP_TLS_CERT,
+      })
+    }
+  }
+  for (const suffix of numbered(source, 'GMAIL_IMAP_USER')) {
+    const address = source[`GMAIL_IMAP_USER${suffix}`]
+    const password = source[`GMAIL_IMAP_APP_PASSWORD${suffix}`]
+    if (!address || !password) {
+      throw new Error(`GMAIL_IMAP_APP_PASSWORD${suffix}: required with GMAIL_IMAP_USER${suffix}`)
+    }
+    accounts.push({
+      provider: 'gmail',
+      address,
+      password,
+      host: parsed.GMAIL_IMAP_HOST,
+      port: parsed.GMAIL_IMAP_PORT,
+      tls: 'implicit',
+      tlsInsecure: false,
+      tlsCert: undefined,
+    })
+  }
+  return accounts
+}
+
+function llmFrom(parsed: z.infer<typeof schema>): LlmConfig | undefined {
+  const { LLM_BASE_URL: baseUrl, LLM_API_KEY: apiKey, LLM_MODEL: model } = parsed
+  return baseUrl && apiKey && model ? { baseUrl, apiKey, model } : undefined
+}
+
+export function parseEnv(source: Readonly<Record<string, string | undefined>>): Env {
+  // A variable set to nothing counts as unset, so its default applies.
+  const set = Object.fromEntries(
+    Object.entries(source).filter(
+      (entry): entry is [string, string] => entry[1] !== undefined && entry[1] !== '',
+    ),
+  )
+  const parsed = schema.safeParse(set)
+  if (!parsed.success) {
+    throw new Error(
+      parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; '),
+    )
+  }
+  const env = parsed.data
+  if (env.APP_ENV === 'prod' && !/^[0-9a-f]{7,40}$/.test(env.GIT_SHA)) {
+    throw new Error('GIT_SHA: a commit sha is required with APP_ENV=prod')
+  }
+  return {
+    port: env.PORT,
+    host: env.HOST,
+    appEnv: env.APP_ENV,
+    version: env.GIT_SHA,
+    databaseUrl: env.DATABASE_URL,
+    tokens: parseTokens(env.MAIL_CORE_TOKENS, 'MAIL_CORE_TOKENS'),
+    hostLabel: env.HOST_LABEL,
+    otlpEndpoint: env.OTEL_EXPORTER_OTLP_ENDPOINT,
+    otlpHeaders: env.OTEL_EXPORTER_OTLP_HEADERS,
+    accounts: accountsFrom(set, env),
+    llm: llmFrom(env),
+    syncIntervalMs: env.SYNC_INTERVAL_MS,
+    classifyWindowDays: env.CLASSIFY_WINDOW_DAYS,
+  }
+}
+
+export function accountId(account: Pick<AccountConfig, 'provider' | 'address'>): string {
+  return `${account.provider}:${account.address.toLowerCase()}`
+}

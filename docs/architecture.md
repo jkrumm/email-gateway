@@ -101,6 +101,9 @@ interface MailProvider {
 
 ## Lean store
 
+Superseded for reading mail by D6: the mail core keeps a full mirror (`apps/mail-core/README.md`). The VPS app keeps
+this store until row mail-retire-vps switches its mail surface off.
+
 SQLite, WAL, `${DATA_DIR}/email-gateway.sqlite`, migrations append-only. Rows
 keyed by the stable message key. What each table is allowed to hold:
 
@@ -304,7 +307,7 @@ imports the Mantine layer CSS itself).
     `POST /api/sends` (template send, returns the job), `GET /api/jobs/:id`.
     Existing `/api/emails*` endpoints are kept as aliases until Hermes is
     switched, then removed.
-- **MCP `/mcp`**: `@modelcontextprotocol/server` 2.0.0 via `createMcpHandler`
+- **MCP `/mcp`** (removed 2026-12-02, D6): was `@modelcontextprotocol/server` 2.0.0 via `createMcpHandler`
   exactly as `research-gateway/src/routes/mcp.ts` does (stateless per request,
   `responseMode: 'sse'`, bearer checked before the handler). Tools mirror the
   REST verbs: `search_mail`, `read_message`, `summarize_thread`, `needs_action`,
@@ -491,6 +494,37 @@ The owner's direction for after the migration, verbatim:
 > forth with email gateway and great analytics and features as well as very
 > useful ui for integration with SES and dropped all old stuff and over a
 > super useful API to clients going through clef-eu
+
+### D6 — The mail core: a full mirror on the mini (2026-12-02)
+
+Put to the owner as the concept Report "Mail: one home, every account, an API agents can work with" (revision 2).
+His answers, verbatim:
+
+> generally in a good direction
+
+> we dont need an mcp
+
+> clean up both GMAIL and PRoton where soo much spam and junk accumulated already probably before we do our readmodel
+> OR with that readmodel etc. and ongoingly better shield us against such
+
+What they settle, replacing §Lean store and D1's reading side:
+
+- **Full mirror in Postgres on the mini, no DuckDB.** Headers, bodies (text and HTML), folder and label membership
+  and attachment metadata of every account, in database `mail` on the mini's declared Postgres. It reverses the
+  2026-09-27 "lean" direction: read-through cannot answer a query over every message ("all mail about the credit,
+  across 20 subjects and three years"), and Bridge has no full-text search worth the name. The provider stays the
+  source of truth; the mirror is rebuilt by a sync. Raw source and attachment content are fetched on demand.
+- **A second process, `apps/mail-core`, on the mini; the send door stays on the VPS.** Fifteen years of mail do not
+  sit in the container that answers unauthenticated requests from the internet. The core is a new server on
+  basalt-server and the Elysia 2 candidate; the VPS app keeps Elysia 1.4 until its own move.
+- **Identity per provider, labels as a set.** Gmail by X-GM-MSGID, Proton by Message-ID per account; a move or a
+  label is a change in `locations` and `message_labels`, never a new row (closes the re-key-on-move gap of
+  §Known gaps for the core).
+- **No MCP.** REST with an OpenAPI file and the `mail` CLI; `/mcp` is gone from the VPS app.
+- **Headers first, then bodies; the model reads only the last 30 days** until the cleanup row ships (the filer's
+  default after the owner's cleanup comment): the cleanup decides on cheap data, and the model never reads the junk.
+- **Read-only in this row.** Every route is GET, one bearer per consumer; writes (drafts, labels, trash) come with
+  their own keys and an audit row in later rows.
 
 ## Constraints the design honours
 

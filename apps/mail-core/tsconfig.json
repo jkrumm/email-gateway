@@ -1,0 +1,12 @@
+{
+  "extends": "basalt-config/tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ESNext"],
+    "types": ["bun"],
+    "moduleDetection": "force",
+    // Off as in the root tsconfig: the shared modules under ../../src that the core imports were written without them.
+    "exactOptionalPropertyTypes": false,
+    "noPropertyAccessFromIndexSignature": false
+  },
+  "include": ["src", "test", "scripts"]
+}

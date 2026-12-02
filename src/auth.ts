@@ -19,7 +19,7 @@ function isValidBearer(token: string | undefined): boolean {
   return timingSafeEqualStrings(token, env.SECRET_KEY)
 }
 
-// Shared by every bearer-checking guard (this file's, src/api/plugin.ts, src/mcp/plugin.ts):
+// Shared by every bearer-checking guard (this file's, src/api/plugin.ts):
 // pulls the token out of an `Authorization: Bearer <token>` header, or
 // undefined if the header is missing or a different scheme.
 export function extractBearerToken(authorization: string | null | undefined): string | undefined {

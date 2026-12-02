@@ -7,7 +7,6 @@ import { sySerendipityRequestsRoutes } from './routes/sy-serendipity-requests'
 import { sesWebhookRoutes } from './routes/ses-webhook'
 import { webRoutes } from './web/plugin'
 import { apiRoutes } from './api/plugin'
-import { mcpRoutes } from './mcp/plugin'
 import { env } from './env'
 import { hostAllowed } from './host-gate'
 import { httpTelemetry } from './telemetry/http'
@@ -61,11 +60,11 @@ export function createApp<
       // routes (SNS cannot reach the MAIL_HOST-gated surface); the SNS
       // signature is its only auth, and unset SES_SNS_TOPIC_ARN 404s it.
       .use(ses)
-      // The mail surface (/app, /api, /mcp) sits behind MAIL_HOST; the send
+      // The mail surface (/app, /api) sits behind MAIL_HOST; the send
       // routes above and /health never do. A mismatching Host 404s these
       // routes entirely. A `.guard()` (not a separate plugin used via `.use`,
-      // whose local hook does not propagate) is what scopes the check over
-      // all three sets.
+      // whose local hook does not propagate) is what scopes the check over both
+      // sets.
       .guard(
         {
           beforeHandle: ({ request, set }) => {
@@ -76,7 +75,7 @@ export function createApp<
             return undefined
           },
         },
-        (gated) => gated.use(web).use(api).use(mcpRoutes),
+        (gated) => gated.use(web).use(api),
       )
   )
 }

@@ -162,7 +162,7 @@ describe('scrubText', () => {
 describe('severityFor', () => {
   test('is error for .failed and .error event names', () => {
     expect(severityFor('job.failed', {})).toBe('error')
-    expect(severityFor('mcp.error', {})).toBe('error')
+    expect(severityFor('tool.error', {})).toBe('error')
   })
 
   test('is warn for a truthy error field, .rejected, .rate_limited and .stalled', () => {

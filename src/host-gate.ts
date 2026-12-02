@@ -1,4 +1,4 @@
-// Host gate for the mail surface (/app, /api and, later, /mcp): when MAIL_HOST
+// Host gate for the mail surface (/app and /api): when MAIL_HOST
 // is set those routes answer only on that hostname, so the public tunnel
 // hostname can keep serving the send routes while a tailnet-only hostname
 // serves mail. Unset MAIL_HOST -> a no-op (dev, and prod until Wave 9 sets it).

@@ -1,0 +1,17 @@
+/** The app the contract is checked on: no database, no provider; the document never runs a query. */
+import { parseTokens } from 'basalt-server/elysia'
+import { createHealth } from 'basalt-server/lifecycle'
+import { fileURLToPath } from 'node:url'
+import { createApp } from '../../src/app.ts'
+import type { Sql } from '../../src/db/client.ts'
+
+export function contractApp() {
+  return createApp({
+    health: createHealth('abc1234'),
+    tokens: parseTokens(`ci:${'c'.repeat(32)}`, 'MAIL_CORE_TOKENS'),
+    report: () => {},
+    mail: { sql: {} as Sql, live: { source: async () => null, attachment: async () => null } },
+  })
+}
+
+export const OPENAPI_FILE = fileURLToPath(new URL('../../openapi.json', import.meta.url))

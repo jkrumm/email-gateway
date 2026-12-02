@@ -1,0 +1,160 @@
+/**
+ * The sync loop: every account on its own timer, one pass at a time, a pass every interval (Bridge has no IDLE worth
+ * relying on, so this polls). A pass connects, syncs headers, then spends what is left of its time budget on bodies:
+ * only the classification window's while the header backfill runs, every message after it.
+ */
+import type { Sql } from '../db/client.ts'
+import { accountId, type AccountConfig } from '../env.ts'
+import { syncAccount, type SyncReport } from './account.ts'
+import { bodiesPending, fetchBodies } from './bodies.ts'
+import type { ImapConnect } from './imap.ts'
+
+export type SyncDeps = {
+  readonly sql: Sql
+  readonly accounts: readonly AccountConfig[]
+  readonly connect: ImapConnect
+  readonly intervalMs: number
+  readonly classifyWindowDays: number
+  readonly log: (line: string) => void
+  /** Called with the number of accounts whose last pass failed. */
+  readonly onHealth: (failing: number) => void
+  readonly now?: () => number
+  readonly stopping?: () => boolean
+}
+
+/** How long one pass may spend on bodies before the next header pass. */
+const BODY_BUDGET_MS = 45_000
+const HEADER_BATCH = 200
+const HEADER_BUDGET = 4_000
+
+/** Error class only: a server's message can carry an address. */
+export function errorCode(error: unknown): string {
+  if (typeof error === 'object' && error !== null) {
+    const record = error as { code?: unknown; authenticationFailed?: unknown; name?: unknown }
+    if (record.authenticationFailed === true) return 'authentication_failed'
+    if (typeof record.code === 'string' && /^[A-Za-z_]+$/.test(record.code)) return record.code
+    if (typeof record.name === 'string') return record.name
+  }
+  return 'unknown'
+}
+
+export async function registerAccounts(
+  sql: Sql,
+  accounts: readonly AccountConfig[],
+): Promise<void> {
+  for (const account of accounts) {
+    await sql`
+      INSERT INTO accounts (id, provider, address) VALUES (${accountId(account)}, ${account.provider}, ${account.address.toLowerCase()})
+      ON CONFLICT (id) DO NOTHING
+    `
+  }
+}
+
+/** One pass over one account. */
+export async function runPass(
+  deps: SyncDeps,
+  account: AccountConfig,
+): Promise<SyncReport | undefined> {
+  const now = deps.now ?? Date.now
+  const stopping = deps.stopping ?? (() => false)
+  const id = accountId(account)
+  const started = now()
+  await deps.sql`
+    UPDATE accounts SET status = CASE WHEN status = 'pending' THEN 'syncing' ELSE status END,
+      last_sync_started_at = now(), backfill_started_at = COALESCE(backfill_started_at, now())
+    WHERE id = ${id}
+  `
+  const session = await deps.connect(account)
+  try {
+    const classifyFrom = new Date(started - deps.classifyWindowDays * 86_400_000)
+    const report = await syncAccount(
+      deps.sql,
+      session,
+      { id, provider: account.provider },
+      {
+        batch: HEADER_BATCH,
+        budget: HEADER_BUDGET,
+        classifyFrom,
+        stopping,
+      },
+    )
+    await fetchBodies(deps.sql, session, id, {
+      deadline: started + BODY_BUDGET_MS,
+      since: report.pending > 0 ? classifyFrom : undefined,
+      now,
+      stopping,
+    })
+    const left = report.pending > 0 ? 1 : await bodiesPending(deps.sql, id)
+    await deps.sql`
+      UPDATE accounts SET status = 'ok', last_error = NULL, last_sync_at = now(), last_success_at = now(),
+        bodies_complete_at = CASE WHEN ${left === 0} THEN COALESCE(bodies_complete_at, now()) ELSE bodies_complete_at END
+      WHERE id = ${id}
+    `
+    return report
+  } finally {
+    await session.close()
+  }
+}
+
+export type SyncLoop = { readonly stop: () => Promise<void> }
+
+export function startSync(options: SyncDeps): SyncLoop {
+  let stopped = false
+  const deps: SyncDeps = { ...options, stopping: () => stopped }
+  const running = new Set<Promise<void>>()
+  const timers = new Set<ReturnType<typeof setTimeout>>()
+  const failing = new Set<string>()
+
+  const loop = (account: AccountConfig, label: string) => {
+    const tick = async () => {
+      if (stopped) return
+      const started = Date.now()
+      try {
+        const report = await runPass(deps, account)
+        failing.delete(label)
+        if (report && (report.fetched > 0 || report.removed > 0)) {
+          deps.log(
+            `[sync] ${label}: ${report.fetched} new, ${report.removed} gone, ${report.pending} headers pending`,
+          )
+        }
+      } catch (error) {
+        failing.add(label)
+        const code = errorCode(error)
+        deps.log(`[sync] ${label}: pass failed (${code})`)
+        await deps.sql`
+          UPDATE accounts SET status = 'error', last_error = ${code}, last_sync_at = now() WHERE id = ${accountId(account)}
+        `.catch(() => {})
+      }
+      deps.onHealth(failing.size)
+      if (stopped) return
+      const timer = setTimeout(
+        () => {
+          timers.delete(timer)
+          track(tick())
+        },
+        Math.max(1_000, deps.intervalMs - (Date.now() - started)),
+      )
+      timers.add(timer)
+    }
+    track(tick())
+  }
+
+  const track = (work: Promise<void>) => {
+    running.add(work)
+    void work.finally(() => running.delete(work))
+  }
+
+  const counts = { proton: 0, gmail: 0 }
+  for (const account of deps.accounts) {
+    counts[account.provider] += 1
+    loop(account, `${account.provider}#${counts[account.provider]}`)
+  }
+
+  return {
+    async stop() {
+      stopped = true
+      for (const timer of timers) clearTimeout(timer)
+      await Promise.allSettled(running)
+    },
+  }
+}

@@ -2,9 +2,12 @@
 apiVersion: factory/v2
 name: email-gateway
 deploy:
-  mode: make # a push to master deploys via GitHub Actions + RollHook; `make deploy` only confirms that, `make version` reads the running image's sha
+  mode: make # `make deploy` releases the mail core on the mini; `make version` reads the mini's sha (the VPS sha is `make version-vps`)
   targets:
-    - { name: vps, host: vps, verify: make verify }
+    # The VPS: CI deploys it on every push to master (RollHook); `make deploy` only prints that, and verify-vps probes it.
+    - { name: vps, host: vps, verify: make verify-vps }
+    # The mini: `make deploy` runs scripts/mail-core-deploy.sh, which releases and health-checks it; verify-mini re-proves it.
+    - { name: mini, host: mini, verify: make verify-mini }
   hold: 10m # the rolling update runs after the push; give it time before verify and version
 ship:
   - { via: push }

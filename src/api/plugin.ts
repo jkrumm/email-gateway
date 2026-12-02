@@ -249,8 +249,8 @@ export function createApiRoutes({
   topics?: TopicsRepo
   providerFor?: (accountId: string) => MailProvider | null
   configuredProviders?: () => MailProvider[]
-  // Injectable for tests; defaulted from the repos above so the routes and
-  // (later) the MCP tools share one implementation.
+  // Injectable for tests; defaulted from the repos above so the routes
+  // share one implementation.
   agentApi?: AgentApi
 }) {
   const configured = apiKey !== undefined || topicReadKey !== undefined || session !== undefined

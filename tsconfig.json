@@ -12,5 +12,5 @@
     // Off: 64 errors at basalt-config 1.0.0 (process.env.X and similar index-signature reads); filed on basalt-server.
     "noPropertyAccessFromIndexSignature": false
   },
-  "exclude": ["client", "node_modules", "data"]
+  "exclude": ["client", "apps", "node_modules", "data"]
 }

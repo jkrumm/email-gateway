@@ -2,6 +2,8 @@
 
 The single door to all of my email: Proton Mail (Bridge) and Gmail (IMAP) behind one API and UI, with Amazon SES sending the apps' mail. Direction: [docs/vision.md](docs/vision.md).
 
+Two processes live here. This file documents the VPS app (`src/`): the send routes, SES, the spam gate, and the SQLite mail view that serves `/app` and `/api` until row mail-retire-vps. The **mail core** (`apps/mail-core/`, on the mini) is the full mirror of every account in Postgres with full-text search, a read API and the `mail` CLI: [apps/mail-core/README.md](apps/mail-core/README.md).
+
 ## Local Development
 
 To install dependencies (uses the committed `bun.lock`; the `client/` SPA is a
@@ -107,7 +109,7 @@ Usage tracking: email-gateway reports no usage. Its model spend (the decision la
 - **Templates** — every registered template (`GET /api/templates`), each with a detail page: a 375/600 width preview (`GET /api/templates/:id/preview`, a same-origin `<iframe>`), a "Send test" button (`POST /api/templates/:id/test-send`), the raw preview props, and that template's own send log (`GET /api/send-log?templateId=`).
 - **Accounts & health** — every configured account plus per-account sync health and the job queue counts.
 
-Auth: `POST /app/login` with `{ password }` checks `ADMIN_PASSWORD` and sets a signed, HttpOnly, `SameSite=Strict` session cookie (Elysia core cookie, signed with `COOKIE_SECRET` or, when unset or shorter than 12 chars, `ADMIN_PASSWORD`); the signed payload carries its own 30-day expiry, validated server-side by both `/app` and `/api`; `POST /app/logout` clears it. The browser's same-origin `/api` calls are accepted through that cookie; agent bearer auth is unchanged. Session mutations require a same-origin request (`Sec-Fetch-Site` / `Origin`), the same check the SSR admin used. `/api` and future `/mcp` stay bearer-first.
+Auth: `POST /app/login` with `{ password }` checks `ADMIN_PASSWORD` and sets a signed, HttpOnly, `SameSite=Strict` session cookie (Elysia core cookie, signed with `COOKIE_SECRET` or, when unset or shorter than 12 chars, `ADMIN_PASSWORD`); the signed payload carries its own 30-day expiry, validated server-side by both `/app` and `/api`; `POST /app/logout` clears it. The browser's same-origin `/api` calls are accepted through that cookie; agent bearer auth is unchanged. Session mutations require a same-origin request (`Sec-Fetch-Site` / `Origin`), the same check the SSR admin used. `/api` stays bearer-first.
 
 `MAIL_HOST` — when set, `/app` and `/api` answer only on that hostname; the send routes and `/health` stay reachable on any Host. Unset in dev and in prod until Wave 9 sets it, so today it is a no-op. A mismatching Host 404s the mail surface.
 
@@ -348,9 +350,9 @@ Above threads sit **topics**: one matter, whatever the subjects and senders (a c
 | `POST /api/sync`                      | —                                                                                                                                                                       | Enqueues a `sync_tick` job and returns `{ enqueued: true }` immediately — sync is async now, so there is no result to wait for and no `409 busy`.                                                                                                                                                                              |
 | `GET /api/jobs/:id`                   | —                                                                                                                                                                       | One job's status/attempts/error. `404` if unknown.                                                                                                                                                                                                                                                                             |
 
-The four agent-facing endpoints above (`/threads/:key/summary`, `/drafts`, `/sends`, `/needs-action`) are served by one shared service layer (`src/services/agent-api.ts`) that the REST routes and the MCP tools both call.
+The four agent-facing endpoints above (`/threads/:key/summary`, `/drafts`, `/sends`, `/needs-action`) are served by one shared service layer (`src/services/agent-api.ts`).
 
-A bearer-only MCP door at `/mcp` (`src/mcp/plugin.ts`) exposes the same service layer to MCP clients — seven tools (`search_mail`, `read_message`, `summarize_thread`, `needs_action`, `draft_reply`, `send_template`, `job_status`). Like `/app` and `/api` it sits behind `MAIL_HOST`; unset `API_KEY` 404s the prefix. See `docs/agent-api.md` for the curl examples and the MCP client config.
+There is no MCP door: the owner decided against one (2026-12-02); agents use the REST API or, for the full mirror, the mail core's `mail` CLI.
 
 ```bash
 curl -H "Authorization: Bearer $API_KEY" "https://<host>/api/messages?needs_me=1&limit=10"

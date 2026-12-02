@@ -48,7 +48,7 @@ re-read cannot rebuild.
   test-sent from the UI, and every send is recorded against its template.
 - **A real client.** A React + basalt-ui SPA built with Vite and served by the
   Elysia server itself, so it stays one deployable. It replaces the SSR admin.
-- **An API for agents.** Typed endpoints (and likely an MCP surface) for
+- **An API for agents.** Typed endpoints for
   Hermes: search, read, summarize a thread, list what needs action, draft a
   reply.
 

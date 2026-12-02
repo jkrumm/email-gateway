@@ -1,20 +1,23 @@
 # Agent API
 
+For reading mail, agents use the mail core on the mini: every account, full-text search, threads, topics and
+attachments, through the `mail` CLI or its REST API (`apps/mail-core/README.md`, `apps/mail-core/openapi.json`).
+This page is the VPS app's `/api`, which stays until row mail-retire-vps.
+
 The contract Hermes (and any other agent) uses to read and act on the owner's
-mail. Two doors onto the **same service layer** (`src/services/agent-api.ts`):
-a bearer JSON REST API at `/api/*` and an MCP endpoint at `/mcp`.
+mail: a bearer JSON REST API at `/api/*`, served from the service layer in
+`src/services/agent-api.ts`.
 
-Both are **bearer-only** — `Authorization: Bearer $API_KEY` (min 16 chars,
+The API is **bearer-only** — `Authorization: Bearer $API_KEY` (min 16 chars,
 `API_KEY` in the environment; the topic reads also take `ARGO_READ_KEY`, see
-Topics). Unset `API_KEY` 404s `/mcp`. `/api` 404s only
-when neither `API_KEY`, `ARGO_READ_KEY` nor an admin session secret is configured; with
-`API_KEY` unset but `ADMIN_PASSWORD` set, bearer calls to `/api` get `401`
-and the `/app` session cookie still works. A wrong or missing token is `401`.
-The `/app` session cookie never opens `/api` to an agent, and never opens
-`/mcp` at all: MCP is agent-only.
+Topics). `/api` 404s only when neither `API_KEY`, `ARGO_READ_KEY` nor an admin
+session secret is configured; with `API_KEY` unset but `ADMIN_PASSWORD` set,
+bearer calls to `/api` get `401` and the `/app` session cookie still works. A
+wrong or missing token is `401`. The `/app` session cookie never opens `/api`
+to an agent.
 
-Both doors sit behind the `MAIL_HOST` gate (a mismatching `Host` 404s them) and
-are reached at `https://mail.<domain>`. All examples below use that host.
+The API sits behind the `MAIL_HOST` gate (a mismatching `Host` 404s it) and is
+reached at `https://mail.<domain>`. All examples below use that host.
 
 Not part of this surface: `GET /sy-serendipity/requests` is a separate read-only
 feed for the SY Serendipity admin panel. It takes its own key,
@@ -178,42 +181,6 @@ curl -H "Authorization: Bearer $API_KEY" "https://mail.<domain>/api/ses/suppress
 curl -X DELETE -H "Authorization: Bearer $API_KEY" \
   "https://mail.<domain>/api/ses/suppressions/<email>"
 ```
-
-## MCP `/mcp`
-
-Point an MCP client at the endpoint; it authenticates with the same bearer key:
-
-```json
-{
-  "type": "http",
-  "url": "https://mail.<domain>/mcp",
-  "headers": { "Authorization": "Bearer ${API_KEY}" }
-}
-```
-
-No `timeout` override is needed — every tool call resolves synchronously
-against the service layer (`createMcpHandler` in `src/mcp/plugin.ts`), unlike
-an agent job system where a call may block for minutes.
-
-| Tool               | Wraps                           | Arguments                                                   |
-| ------------------ | ------------------------------- | ----------------------------------------------------------- |
-| `search_mail`      | `GET /api/search`               | `q`, `account?`, `limit?`                                   |
-| `read_message`     | `GET /api/messages/:key`        | `key`, `includeBody?`                                       |
-| `summarize_thread` | `GET /api/threads/:key/summary` | `key`                                                       |
-| `needs_action`     | `GET /api/needs-action`         | `account?`, `since?`, `until?`, `limit?`, `cursor?`         |
-| `draft_reply`      | `POST /api/drafts`              | `key`, `instructions?` (text only — never sends)            |
-| `send_template`    | `POST /api/sends`               | `templateId`, `to`, `templateProps`, `subject?`, `replyTo?` |
-| `job_status`       | `GET /api/jobs/:id`             | `jobId`                                                     |
-
-A tool call that hits a service `{ ok: false, error }` returns an MCP error
-result (`isError: true`) whose text names the error code; a successful call
-returns the same payload as `structuredContent`.
-
-Because REST and MCP are two thin wrappers over the one
-`src/services/agent-api.ts` service layer — neither talks to SQLite or a mail
-provider directly — behavior is identical whichever door you use. The paths
-above and the MCP tools are one implementation, not two; pick whichever fits
-the client.
 
 ## Hermes repoint
 

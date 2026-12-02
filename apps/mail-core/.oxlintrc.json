@@ -1,0 +1,18 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "extends": ["./node_modules/basalt-server/oxlint.json"],
+  "ignorePatterns": ["node_modules", "dist", "coverage"],
+  "overrides": [
+    {
+      // The CLI prints to a terminal: its output is the product.
+      "files": ["src/cli/**"],
+      "rules": { "no-console": "off" }
+    },
+    {
+      // Tests read response bodies (unknown JSON) into the shape they assert on, and hand the contract app a pool it
+      // never queries.
+      "files": ["test/**"],
+      "rules": { "typescript/no-unsafe-type-assertion": "off" }
+    }
+  ]
+}

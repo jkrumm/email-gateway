@@ -28,10 +28,8 @@ import { findTemplateEntry } from '../emails/registry'
 import { enqueueTemplateSend } from './template-send'
 import { log } from '../telemetry/log'
 
-// The one service layer both doors call (docs/architecture.md §Agent API: "Both
-// doors share one service layer; neither talks to SQLite or a provider
-// directly") — the REST routes in src/api/plugin.ts now, the MCP tools in a
-// later episode. Injectable deps default to the production singletons, matching
+// The one service layer the REST routes call (docs/architecture.md §Agent API:
+// "neither talks to SQLite or a provider directly"). Injectable deps default to the production singletons, matching
 // createApiRoutes/createClassifyHandler's own DI style.
 type ThreadRowForSummary = Omit<ThreadMessageForSummary, 'summary'> & {
   classification: Classification | null
@@ -42,9 +40,8 @@ type ThreadRowForSummary = Omit<ThreadMessageForSummary, 'summary'> & {
 // provider error whose raw text must never reach a client, so it collapses to
 // a generic 502 internal_error. `no_location`/`provider_not_found` (a
 // draftable message with no resolvable provider location) share one public
-// code rather than echoing the service's internal literal. Both the REST
-// routes and the MCP tools route their error strings through this, so the two
-// doors never disagree on what a caller sees for the same failure.
+// code rather than echoing the service's internal literal. The REST
+// routes route their error strings through this.
 const AGENT_ERROR_STATUS: Record<string, { status: number; code: string }> = {
   not_found: { status: 404, code: 'not_found' },
   llm_not_configured: { status: 503, code: 'llm_not_configured' },
@@ -63,7 +60,7 @@ export function agentErrorStatus(error: string): {
 
 // src/db/messages.ts, src/db/mail-submissions.ts and src/db/send-log.ts's
 // cursor decoders all throw this same message on a malformed cursor. The
-// cursor arrives straight from a `?cursor=` query param (or an MCP argument)
+// cursor arrives straight from a `?cursor=` query param
 // validated only as an opaque string, so a garbage value would otherwise
 // surface as an unhandled 500 instead of a clean 400.
 export function isInvalidCursorError(error: unknown): boolean {

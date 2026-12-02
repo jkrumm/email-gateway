@@ -1,0 +1,56 @@
+# mail core — Agent Instructions
+
+The mail core mirrors every Proton address (Bridge split mode, one credential each) and every Gmail account into the
+mini's Postgres (database `mail`, schema `mail`), and serves a read API and the `mail` CLI. It is on basalt-server
+(the backend standard): lifecycle, telemetry, bearer guard, request span, contract check and test kit come from that
+package, never from local copies. The VPS app under `../../src` is a separate process on Elysia 1.4; this one runs
+the Elysia 2 candidate that `basalt-server/versions.json` names. The two never share an Elysia import.
+
+## Hold these
+
+- **Sync is read-only.** EXAMINE and PEEK only (`src/sync/imap.ts`). Any write to a provider (drafts, labels, trash)
+  belongs to rows mail-writes and mail-cleanup, on a separate connection, never in the sync.
+- **One row per message per account.** Identity is `gm:<X-GM-MSGID>` for Gmail, `mid:<Message-ID>` for Proton,
+  a hash of date, size, sender and subject otherwise (`src/sync/identity.ts`). Copies in several folders and every
+  `Labels/*` folder are locations of that row; `message_labels` is derived from locations plus X-GM-LABELS
+  (`refreshLabels`). A move is a location change, never a new row. Never key anything on a UID alone.
+- **A vanished message is marked, not deleted** (`gone_at`), so a move seen in two passes keeps its row; every read
+  filters `gone_at IS NULL`.
+- **The model reads only the classification window** (`CLASSIFY_WINDOW_DAYS`, 30): older mail waits for the
+  cleanup row. Model calls have no tools and a 30-minute hang guard, never a budget.
+- **Every route is GET.** One bearer per consumer (`MAIL_CORE_TOKENS`, built by `scripts/launch.sh` from
+  `MAIL_CORE_TOKEN_<NAME>` refs in the host's `~/.mail-core/env.tpl`). A write route needs its own key scope
+  (row mail-writes).
+- **Bodies reach agents marked untrusted**: `body.untrusted` in the API, `<untrusted-mail-content>` in the CLI.
+- **Logs and spans never carry an address, subject or body.** Log an account as `proton#2`, an error by its class
+  (`errorCode`).
+- **This repo is public.** No hostname, address, token or private repo name in code, tests or docs.
+- Migrations in `migrations/` are append-only plain SQL, applied at boot under an advisory lock (`src/db/client.ts`).
+
+## Validate
+
+`make core-check` from the repo root (lint with the basalt-server preset, tsc, `basalt-server doctor`, `bun test`).
+The `*.server.test.ts` files start a private Postgres per run through `basalt-server/test`: PostgreSQL 16+ server
+binaries must be on the host. After a route change run `bun scripts/openapi.ts` to rewrite `openapi.json`; the
+contract test fails on any difference. The IMAP adapter (`connectImap`) is exercised against the providers, not in
+tests: the sync runs on `test/support/fake-imap.ts`.
+
+## Deploy and verify
+
+`make deploy` (repo root, from the main checkout, never a worktree) runs `scripts/mail-core-deploy.sh`: a release
+under `~/.mail-core/releases/<sha>`, `current` switched, the `*.mail-core` LaunchAgent restarted, rolled back when
+`/health` does not report the sha within 90 s, and `~/.local/bin/mail` linked to the release's `bin/mail`. The
+LaunchAgent plist and the host env files come from dotfiles (`make mail-core-setup`). `make verify-mini`,
+`make version-mini`, `make logs-mini` read it back. The API listens on loopback port 7742 behind the tailnet door.
+
+## Where things are
+
+| Path            | Holds                                                                                          |
+| --------------- | ---------------------------------------------------------------------------------------------- |
+| `src/index.ts`  | boot order: env, telemetry, migrate, compose, listen, schedules; the drain                     |
+| `src/sync/`     | IMAP port and adapter, folder choice, per-account pass, ingest, bodies, the loop               |
+| `src/classify/` | the model port (prompts shared with `../../src/enrich`, `../../src/llm`) and the window worker |
+| `src/read/`     | the read queries and the live provider fetch (raw source, attachments)                         |
+| `src/http/`     | routes with `t` schemas per status, problem documents, the OpenAPI route                       |
+| `src/cli/`      | the `mail` CLI over the API                                                                    |
+| `migrations/`   | the schema, the `messages_v` / `attachments_v` views granted to `mail_read`                    |

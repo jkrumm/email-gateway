@@ -200,8 +200,7 @@
   `isSameOrigin`, `sessionValue`/`isSessionValue` — the signed payload carries
   an absolute expiry both doors validate, `sessionSecret`) used by both `src/web`
   and `src/api`; `src/host-gate.ts` the `MAIL_HOST` gate (`hostAllowed` +
-  `createApp`'s scoped `.guard`) — a mismatching Host 404s `/app`, `/api` and
-  `/mcp` while the send routes and `/health` stay on any Host.
+  `createApp`'s scoped `.guard`) — a mismatching Host 404s `/app`, `/api` while the send routes and `/health` stay on any Host.
 - `src/api/plugin.ts` bearer JSON API (Wave 18 added, inside the one route
   chain so Eden types flow: `GET /api/sends/stats`, `GET /api/sends/:id`,
   `GET /api/ses/account`, `GET /api/ses/suppressions`,
@@ -211,7 +210,7 @@
   `GET /api/threads/:key/summary`, `POST /api/drafts`, `POST /api/sends` and
   `GET /api/needs-action`, and removed the legacy `/api/emails*` aliases; the
   four call `src/services/agent-api.ts`'s `createAgentApi` — the one service
-  layer both the REST routes and the MCP tools share, never talking
+  layer the REST routes call, never talking
   to SQLite or a provider directly (injectable deps default to the production
   singletons, `createApiRoutes`'s own DI style). `src/test/` fakes and setup;
   `scripts/seed-demo.ts` (submissions-only fixtures for the old store),
@@ -219,14 +218,10 @@
   `mail.sqlite`), `scripts/ses-provision.ts` (Wave 13: idempotent AWS-CLI provisioning of the SES identities, configuration set, SNS topic and send-only IAM user; prints DNS records, never applies them), `scripts/backup.ts` + `scripts/backup.sh` (Wave 9: VACUUM
   INTO snapshot + off-box rsync — runs on the VPS via cron, not from a dev
   checkout; see `docs/vps-cutover.md`)
-- `src/mcp/plugin.ts` (`createMcpRoutes`/`mcpRoutes`, Wave 8): the `/mcp` door
-  onto the same `createAgentApi` service layer, `@modelcontextprotocol/server`
-  2.0.0 `createMcpHandler` (per-request `McpServer`, `responseMode: 'sse'`,
-  legacy stateless fallback) mounted as `.post('/')` + `.get('/')`. Seven
-  tools — `search_mail`, `read_message`, `summarize_thread`, `needs_action`,
-  `draft_reply`, `send_template`, `job_status` — each a thin wrapper returning
-  `{ content, structuredContent }`, or `{ content, isError: true }` naming the
-  service's error code. Bearer-only (`env.API_KEY` + `timingSafeEqualStrings`,
-  no session cookie), `.onBeforeHandle` before the mount; unset `API_KEY`
-  404s the prefix like `/api`. `createMcpRoutes`'s `apiKey`/`agentApi` are
-  injectable for tests.
+- `apps/mail-core/` — the mail core, a second Bun workspace (Elysia 2 on basalt-server) with its own
+  `AGENTS.md` (read it before changing anything there), `README.md`, `openapi.json` and `migrations/`. It
+  imports only env-free modules from `src/`: `providers/imap/address.ts` and `message-ids.ts`, `utils/pem.ts`,
+  `enrich/importance.ts`, `enrich/sender-organisation.ts`, and the prompts in `enrich/enrich-prompt.ts` and
+  `llm/assign-topic-prompt.ts` (moved out of `enrich-email.ts` and `assign-topic.ts` so a second process can
+  import them without the VPS env). `scripts/launch.sh` is its LaunchAgent's program, `scripts/mail-core-deploy.sh`
+  its deploy, `bin/mail` the CLI launcher.
