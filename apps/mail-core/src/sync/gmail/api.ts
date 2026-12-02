@@ -137,8 +137,10 @@ export function createGmailApi(deps: GmailApiDeps): GmailApi {
     }
     const url = `${BASE}${path}${params.size > 0 ? `?${params.toString()}` : ''}`
     let refreshed = false
+    let retryWithFreshToken = false
     for (let limited = 0; ;) {
-      const token = await deps.accessToken(refreshed ? { fresh: true } : undefined)
+      const token = await deps.accessToken(retryWithFreshToken ? { fresh: true } : undefined)
+      retryWithFreshToken = false
       const response = await doFetch(url, {
         method,
         headers: {
@@ -149,6 +151,7 @@ export function createGmailApi(deps: GmailApiDeps): GmailApi {
       }).catch(unanswered)
       if (response.status === 401 && !refreshed) {
         refreshed = true
+        retryWithFreshToken = true
         continue
       }
       if (response.status === 404 && method !== 'POST') return undefined
