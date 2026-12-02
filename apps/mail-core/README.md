@@ -102,7 +102,7 @@ call is `session`'s, so only the owner's own call can make Google mail an attend
 
 **Audit.** One `audit` row per write, failures included: the key (`actor`), the action (`draft.create`, `draft.update`,
 `draft.discard`, `label.add`, `label.remove`, `flag.set`, `event.create`, `event.update`, `event.delete`), the account and
-message, and `detail.result` (`ok`, or the provider's error class). Ids and label names only; never a subject, address or
+message, and `detail.result` (`ok`, or the provider's error class, with Google's reason token after a colon when it named one). Ids and label names only; never a subject, address or
 body. A trigger refuses `UPDATE` and `DELETE` on the table.
 
 **Mirror.** A write does not touch the mirror: the next sync shows the label or the flag. A provider refusal is 502
