@@ -76,8 +76,11 @@ async function ingestMailboxPages({
   messages: MessagesRepo
   // Bounds the backfill pass only — the head pass is always exactly one page.
   maxPagesPerRun?: number
-  // Mail dated before this is not backfilled: the backfill pass drops it and
-  // finishes at the first page made up entirely of it. Unset -> the whole mailbox.
+  // Mail dated before this is not ingested by the backfill pass. The walk still
+  // goes to the bottom: pages are in UID order, not Date order (mail moved into
+  // a folder or imported late carries an old Date on a high UID), so no page
+  // proves the ones below it are old. Listing is cheap; the cost the bound
+  // saves is the per-message classification. Unset -> the whole mailbox.
   // Undated mail is never "older". The head pass ignores it.
   backfillSince?: Date
   // Injected rather than done inside ingestMailbox itself, so this module
@@ -103,12 +106,6 @@ async function ingestMailboxPages({
     if (bound === undefined || !envelope.date) return false
     return Date.parse(envelope.date) < bound
   }
-  // A page lists newest UID first, not newest date first (a later-arriving
-  // import can carry an old Date), so the walk ends only on a page whose every
-  // message is past the bound; a single old one proves nothing about the pages below.
-  const pastBound = (items: Envelope[]): boolean =>
-    items.length > 0 && items.every((envelope) => isBeforeBound(envelope))
-
   // Shared by both passes so a message the head pass already saw this tick
   // is never double-counted or re-enqueued when the backfill pass revisits
   // it: knownMessageKeys() is queried fresh per page, and upsertMessage()
@@ -212,7 +209,7 @@ async function ingestMailboxPages({
       // See the comment above: the head pass just ran with skipFastPath, so
       // head.cursor is genuinely "nothing older" when undefined, not an
       // artifact of the fast path.
-      backfillCursor = head.cursor && !pastBound(head.items) ? head.cursor : 'done'
+      backfillCursor = head.cursor ?? 'done'
       accounts.updateCursor(accountId, key, backfillCursor)
     }
 
@@ -222,7 +219,7 @@ async function ingestMailboxPages({
         const result = await provider.list(mailbox, cursor)
         ingestPage(result.items.filter((envelope) => !isBeforeBound(envelope)))
 
-        if (!result.cursor || pastBound(result.items)) {
+        if (!result.cursor) {
           // "done" is permanent: nothing ever resumes a finished backfill.
           // If this mailbox accumulates more new mail between two ticks than
           // fits in one head page (LIST_PAGE_LIMIT, e.g. the container was

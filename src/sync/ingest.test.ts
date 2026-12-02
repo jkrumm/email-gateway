@@ -187,8 +187,13 @@ describe('ingestMailbox backfill bound', () => {
   const since = new Date('2026-06-01T00:00:00.000Z')
   const dated = (uid: number, date: string | null) =>
     envelope({ ref: imapRef(uid), date, subject: `m${uid}` })
+  const subjectsOf = (messages: ReturnType<typeof repos>['messages']) =>
+    messages
+      .listMessages({ accountIds: ['proton:hello@example.com'] })
+      .rows.map((row) => row.subject ?? '')
+      .toSorted((a, b) => a.localeCompare(b))
 
-  test('the backfill drops mail before the bound and finishes at the first page made up entirely of it', async () => {
+  test('the backfill ingests only mail inside the bound but still walks to the bottom', async () => {
     const { accounts, messages } = repos()
     const listed: (string | undefined)[] = []
     const provider = fakeProvider({
@@ -196,12 +201,12 @@ describe('ingestMailbox backfill bound', () => {
         INBOX: [
           [dated(9, '2026-11-01T00:00:00.000Z'), dated(8, '2026-10-01T00:00:00.000Z')],
           [dated(7, '2026-08-01T00:00:00.000Z'), dated(6, '2026-07-01T00:00:00.000Z')],
-          // straddles the bound: its newer half is kept, its older half dropped
+          // straddles the bound
           [dated(5, '2026-06-15T00:00:00.000Z'), dated(4, '2026-05-01T00:00:00.000Z')],
-          // all past the bound: nothing stored, and the walk ends here
+          // a whole page past the bound ...
           [dated(3, '2026-04-01T00:00:00.000Z')],
-          // never listed
-          [dated(2, '2026-03-01T00:00:00.000Z')],
+          // ... with in-window mail below it (a late import takes a high UID)
+          [dated(2, '2026-09-01T00:00:00.000Z'), dated(1, '2020-01-01T00:00:00.000Z')],
         ],
       },
       onList: (_mailbox, cursor) => listed.push(cursor),
@@ -215,27 +220,18 @@ describe('ingestMailbox backfill bound', () => {
       backfillSince: since,
     })
 
-    expect(result).toEqual({ new: 5, errors: [] })
-    expect(listed).toEqual([undefined, '1', '2', '3'])
+    expect(result).toEqual({ new: 6, errors: [] })
+    expect(listed).toEqual([undefined, '1', '2', '3', '4'])
     expect(accounts.getAccount('proton:hello@example.com')?.cursors['INBOX#backfill']).toBe('done')
-    const subjects = messages
-      .listMessages({ accountIds: ['proton:hello@example.com'] })
-      .rows.map((row) => row.subject ?? '')
-      .toSorted((a, b) => a.localeCompare(b))
-    expect(subjects).toEqual(['m5', 'm6', 'm7', 'm8', 'm9'])
+    expect(subjectsOf(messages)).toEqual(['m2', 'm5', 'm6', 'm7', 'm8', 'm9'])
   })
 
-  test('a head page made up entirely of old mail seeds backfill as done', async () => {
+  test('the head pass is not bounded', async () => {
     const { accounts, messages } = repos()
-    const listed: (string | undefined)[] = []
     const provider = fakeProvider({
       pages: {
-        INBOX: [
-          [dated(3, '2026-02-01T00:00:00.000Z'), dated(2, '2026-01-01T00:00:00.000Z')],
-          [dated(1, '2025-01-01T00:00:00.000Z')],
-        ],
+        INBOX: [[dated(2, '2026-01-01T00:00:00.000Z'), dated(1, '2025-01-01T00:00:00.000Z')]],
       },
-      onList: (_mailbox, cursor) => listed.push(cursor),
     })
 
     const result = await ingestMailbox({
@@ -246,36 +242,10 @@ describe('ingestMailbox backfill bound', () => {
       backfillSince: since,
     })
 
-    // The head pass is unchanged (both of its messages are stored); no backfill call follows.
     expect(result.new).toBe(2)
-    expect(listed).toEqual([undefined])
-    expect(accounts.getAccount('proton:hello@example.com')?.cursors['INBOX#backfill']).toBe('done')
   })
 
-  test('one old-dated message does not end the walk while newer mail sits below it', async () => {
-    const { accounts, messages } = repos()
-    const provider = fakeProvider({
-      pages: {
-        INBOX: [
-          [dated(4, '2026-11-01T00:00:00.000Z')],
-          // a late import: high UID, old Date, then in-window mail below it
-          [dated(3, '2019-01-01T00:00:00.000Z'), dated(2, '2026-10-01T00:00:00.000Z')],
-          [dated(1, '2026-09-01T00:00:00.000Z')],
-        ],
-      },
-    })
-    const result = await ingestMailbox({
-      provider,
-      mailbox: 'INBOX',
-      accounts,
-      messages,
-      backfillSince: since,
-    })
-    expect(result.new).toBe(3)
-  })
-
-  test('undated mail is never older than the bound, and no bound walks the whole mailbox', async () => {
-    const { accounts, messages } = repos()
+  test('undated mail is never older than the bound, and no bound ingests the whole mailbox', async () => {
     const pages = {
       INBOX: [
         [dated(3, '2026-07-01T00:00:00.000Z')],
@@ -283,23 +253,24 @@ describe('ingestMailbox backfill bound', () => {
         [dated(1, '2020-01-01T00:00:00.000Z')],
       ],
     }
-    const bounded = await ingestMailbox({
+    const bounded = repos()
+    const boundedResult = await ingestMailbox({
       provider: fakeProvider({ pages }),
       mailbox: 'INBOX',
-      accounts,
-      messages,
+      accounts: bounded.accounts,
+      messages: bounded.messages,
       backfillSince: since,
     })
-    expect(bounded.new).toBe(2)
+    expect(boundedResult.new).toBe(2)
 
-    const other = repos()
-    const unbounded = await ingestMailbox({
+    const unbounded = repos()
+    const unboundedResult = await ingestMailbox({
       provider: fakeProvider({ pages }),
       mailbox: 'INBOX',
-      accounts: other.accounts,
-      messages: other.messages,
+      accounts: unbounded.accounts,
+      messages: unbounded.messages,
     })
-    expect(unbounded.new).toBe(3)
+    expect(unboundedResult.new).toBe(3)
   })
 })
 
