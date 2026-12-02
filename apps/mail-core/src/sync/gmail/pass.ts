@@ -4,7 +4,6 @@
  * changes a message on Gmail.
  */
 import type { Sql } from '../../db/client.ts'
-import { GoogleError, ReauthRequired } from '../../google/errors.ts'
 import { setApiLabels, ingestApiMessage } from '../ingest.ts'
 import type { GmailApi } from './api.ts'
 import { decimalId, flagsOf, hexId, labelNames, parseApiMessage } from './message.ts'
@@ -142,6 +141,10 @@ async function followHistory(
     cursor = page.historyId
     pageToken = page.nextPageToken
   } while (pageToken)
+  if (added.size + touched.size + deleted.size === 0) {
+    await sql`UPDATE accounts SET gmail_history_id = ${cursor} WHERE id = ${accountId}`
+    return { removed: 0 }
+  }
   const have = await stored(sql, accountId)
   for (const id of deleted) {
     added.delete(id)
@@ -244,8 +247,9 @@ type Settled =
   | { entry: BacklogRow; outcome: 'failed'; code: string }
 
 /**
- * One backlog entry, alone: its own failure (a message Postgres or the parser refuses) is recorded against it; a failure
- * of the provider or the credential propagates, because it is every entry's.
+ * One backlog entry, alone. Only what the message itself does wrong (a source the parser or Postgres refuses) is
+ * recorded against it; whatever the provider or the credential does, `api` throws as a GoogleError or ReauthRequired
+ * and ends the pass, because it is every entry's problem.
  */
 async function settle(
   options: GmailPassOptions,
@@ -253,10 +257,10 @@ async function settle(
   entry: BacklogRow,
 ): Promise<Settled> {
   const { sql, api, accountId } = options
-  try {
-    if (entry.kind === 'new') {
-      const message = await api.raw(entry.provider_id)
-      if (!message) return { entry, outcome: 'missing' }
+  if (entry.kind === 'new') {
+    const message = await api.raw(entry.provider_id)
+    if (!message) return { entry, outcome: 'missing' }
+    try {
       const parsed = await parseApiMessage(message, userLabels)
       await ingestApiMessage(sql, {
         accountId,
@@ -264,25 +268,24 @@ async function settle(
         body: parsed.body,
         classifyFrom: options.classifyFrom,
       })
-      return { entry, outcome: 'fetched' }
+    } catch (error) {
+      return { entry, outcome: 'failed', code: error instanceof Error ? error.name : 'unknown' }
     }
-    const labels = await api.minimal(entry.provider_id)
-    if (!labels) return { entry, outcome: 'missing' }
-    const rows = await sql<{ id: number }[]>`
-      UPDATE messages SET provider_labels = ${sql.array(labelNames(labels.labelIds, userLabels))}::text[],
-        flags = ${sql.array(flagsOf(labels.labelIds))}::text[], gone_at = NULL, updated_at = now()
-      WHERE account_id = ${accountId} AND identity = ${`gm:${decimalId(entry.provider_id)}`}
-      RETURNING id
-    `
-    await sql.begin((tx) =>
-      setApiLabels(
-        tx,
-        rows.map((row) => row.id),
-      ),
-    )
-    return { entry, outcome: 'relabeled' }
-  } catch (error) {
-    if (error instanceof GoogleError || error instanceof ReauthRequired) throw error
-    return { entry, outcome: 'failed', code: error instanceof Error ? error.name : 'unknown' }
+    return { entry, outcome: 'fetched' }
   }
+  const labels = await api.minimal(entry.provider_id)
+  if (!labels) return { entry, outcome: 'missing' }
+  const rows = await sql<{ id: number }[]>`
+    UPDATE messages SET provider_labels = ${sql.array(labelNames(labels.labelIds, userLabels))}::text[],
+      flags = ${sql.array(flagsOf(labels.labelIds))}::text[], gone_at = NULL, updated_at = now()
+    WHERE account_id = ${accountId} AND identity = ${`gm:${decimalId(entry.provider_id)}`}
+    RETURNING id
+  `
+  await sql.begin((tx) =>
+    setApiLabels(
+      tx,
+      rows.map((row) => row.id),
+    ),
+  )
+  return { entry, outcome: 'relabeled' }
 }

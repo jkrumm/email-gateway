@@ -103,6 +103,8 @@ export function createGoogleAuth(deps: GoogleAuthDeps): GoogleAuth {
         client_secret: config.clientSecret,
         ...body,
       }),
+    }).catch(() => {
+      throw new GoogleError(0)
     })
     return { response, body: asJson(await response.json().catch(() => ({}))) }
   }

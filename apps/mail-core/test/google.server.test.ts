@@ -685,3 +685,16 @@ test('an IMAP fallback pass keeps messages only the API has stored visible', asy
   expect(rows.map((row) => row.gone)).toEqual([false, false])
   expect(rows.map((row) => row.subject).toSorted()).toEqual(['Only the API has it', 'Via IMAP'])
 })
+
+test('a dropped connection fails the pass, not the message: no attempt is counted against it', async () => {
+  const w = world()
+  await w.connect()
+  w.google.add(mail('19a0000000000001', '19a0000000000001', ['INBOX'], 'One'))
+  w.google.dropMessages = true
+  const failure = await w.pass().catch((error: unknown) => error)
+  expect(failure).toMatchObject({ code: 'provider_unavailable' })
+  const [row] = await db.sql<{ attempts: number }[]>`SELECT attempts FROM gmail_backlog`
+  expect(row?.attempts).toBe(0)
+  w.google.dropMessages = false
+  expect(await w.pass()).toMatchObject({ fetched: 1 })
+})

@@ -26,7 +26,8 @@ export class GoogleError extends Error {
     this.name = 'GoogleError'
     this.status = status
     if (status === 429) this.code = 'rate_limited'
-    else if (status >= 500) this.code = 'provider_unavailable'
+    // Status 0: the request never got an answer (a socket error, a reset, a body that was no JSON).
+    else if (status === 0 || status >= 500) this.code = 'provider_unavailable'
     else if (status === 401) this.code = 'unauthorized'
     else if (status === 403) this.code = 'forbidden'
     else this.code = 'google_error'

@@ -6,6 +6,10 @@ import type { FetchLike } from '../google/auth.ts'
 import { GoogleError } from '../google/errors.ts'
 import { asJson, list, text, type Json } from '../google/json.ts'
 
+const unanswered = (): never => {
+  throw new GoogleError(0)
+}
+
 const BASE = 'https://www.googleapis.com/calendar/v3'
 const PAGE_SIZE = 250
 
@@ -72,10 +76,10 @@ export function createCalendar(deps: CalendarDeps): CalendarPort {
       const response = await doFetch(url, {
         method: 'GET',
         headers: { authorization: `Bearer ${token}` },
-      })
+      }).catch(unanswered)
       if (response.status === 401 && attempt === 0) continue
       if (!response.ok) throw new GoogleError(response.status)
-      return asJson(await response.json())
+      return asJson(await response.json().catch(unanswered))
     }
   }
 

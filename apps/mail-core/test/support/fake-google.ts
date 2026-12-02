@@ -78,6 +78,8 @@ export class FakeGoogle {
   historyExpired = false
   /** An HTTP status that messages.get answers instead of the message, or null. */
   failMessages: number | null = null
+  /** messages.get rejects like a dropped socket. */
+  dropMessages = false
   /** The e-mail the next authorization-code exchange reports. */
   codeEmail = 'owner@example.org'
   userLabels = [{ id: 'Label_1', name: 'Bank', type: 'user' }]
@@ -180,6 +182,7 @@ export class FakeGoogle {
         historyId: String(this.historyId),
       })
     }
+    if (this.dropMessages && path.startsWith('/messages/')) throw new TypeError('fetch failed')
     if (this.failMessages !== null && path.startsWith('/messages/')) {
       return json({ error: { code: this.failMessages } }, this.failMessages)
     }

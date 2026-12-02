@@ -8,6 +8,11 @@ import type { FetchLike } from '../../google/auth.ts'
 import { GoogleError } from '../../google/errors.ts'
 import { asJson, list, strings } from '../../google/json.ts'
 
+/** A request that got no answer (a reset socket, a bad body) is the provider's failure, never one message's. */
+const unanswered = (): never => {
+  throw new GoogleError(0)
+}
+
 const BASE = 'https://gmail.googleapis.com/gmail/v1/users/me'
 
 /** The only paths (after the user) a request may name; every one is a GET. */
@@ -90,11 +95,11 @@ export function createGmailApi(deps: GmailApiDeps): GmailApi {
       const response = await doFetch(url, {
         method: 'GET',
         headers: { authorization: `Bearer ${token}` },
-      })
+      }).catch(unanswered)
       if (response.status === 401 && attempt === 0) continue
       if (response.status === 404) return undefined
       if (!response.ok) throw new GoogleError(response.status)
-      return asJson(await response.json())
+      return asJson(await response.json().catch(unanswered))
     }
   }
 
