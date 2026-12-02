@@ -34,13 +34,13 @@ describe('createSesAccountHandler', () => {
     capture.stop()
 
     const [event] = capture.logs
-    expect(event?.body.stringValue).toBe('ses.account')
-    expect(event?.attributes).toEqual([
-      { key: 'sending_enabled', value: { boolValue: true } },
-      { key: 'sent_24h', value: { intValue: '50' } },
-      { key: 'max_24h_send', value: { intValue: '200' } },
-      { key: 'headroom_pct', value: { intValue: '75' } },
-    ])
+    expect(event?.body).toBe('ses.account')
+    expect(event?.attributes).toEqual({
+      sending_enabled: true,
+      sent_24h: 50,
+      max_24h_send: 200,
+      headroom_pct: 75,
+    })
   })
 
   test('stores the snapshot, overwriting the previous one', async () => {

@@ -38,19 +38,13 @@ describe('createLogger', () => {
     logger.error('c', new Error('boom'))
     capture.stop()
 
-    expect(capture.logs.map((r) => [r.body.stringValue, r.severityText])).toEqual([
-      ['a', 'INFO'],
-      ['b', 'WARN'],
-      ['c', 'ERROR'],
+    expect(capture.logs.map((r) => [r.body, r.severity])).toEqual([
+      ['a', 'info'],
+      ['b', 'warn'],
+      ['c', 'error'],
     ])
-    expect(capture.logs[0]?.attributes).toContainEqual({
-      key: 'n',
-      value: { intValue: '1' },
-    })
-    expect(capture.logs[2]?.attributes).toContainEqual({
-      key: 'error',
-      value: { stringValue: 'Error: boom' },
-    })
+    expect(capture.logs[0]?.attributes).toMatchObject({ n: 1 })
+    expect(capture.logs[2]?.attributes).toMatchObject({ error: 'Error: boom' })
   })
 
   test('a non-object meta (an array) is kept under `meta`', () => {
@@ -58,10 +52,7 @@ describe('createLogger', () => {
     logger.error('tick', ['INBOX: failed'])
     capture.stop()
 
-    expect(capture.logs[0]?.attributes).toContainEqual({
-      key: 'meta',
-      value: { stringValue: '["INBOX: failed"]' },
-    })
+    expect(capture.logs[0]?.attributes).toMatchObject({ meta: '["INBOX: failed"]' })
   })
 
   test('event ships an OTLP record only — no stdout line', () => {
@@ -70,8 +61,8 @@ describe('createLogger', () => {
     capture.stop()
 
     expect(out).toEqual([])
-    expect(capture.logs[0]?.body.stringValue).toBe('send.result')
-    expect(capture.logs[0]?.severityText).toBe('INFO')
+    expect(capture.logs[0]?.body).toBe('send.result')
+    expect(capture.logs[0]?.severity).toBe('info')
   })
 
   test('records inside a span carry its trace and span id', async () => {

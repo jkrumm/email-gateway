@@ -44,8 +44,8 @@ const IDLE_DEBOUNCE_MS = 5_000
 // account watches at most this many mailboxes.
 const MAX_WATCHED_MAILBOXES = 2
 
-export function startJobSystem(): void {
-  if (process.env.NODE_ENV === 'test') return
+export function startJobSystem(): () => void {
+  if (process.env.NODE_ENV === 'test') return () => {}
 
   const claimedBy = defaultClaimedBy(hostname(), process.pid)
   const runner = createJobRunner({ db: mailDb, claimedBy, queue })
@@ -101,9 +101,11 @@ export function startJobSystem(): void {
     log.error('[jobs] failed to enqueue topic_backfill', { error })
   }
 
-  startDrainLoop(runner, POLL_INTERVAL_MS)
-  startDrainLoop(syncRunner, POLL_INTERVAL_MS)
-  startDrainLoop(sendRunner, SEND_POLL_INTERVAL_MS)
+  const stopLoops = [
+    startDrainLoop(runner, POLL_INTERVAL_MS),
+    startDrainLoop(syncRunner, POLL_INTERVAL_MS),
+    startDrainLoop(sendRunner, SEND_POLL_INTERVAL_MS),
+  ]
 
   const firstRun = setTimeout(() => {
     tick()
@@ -131,6 +133,13 @@ export function startJobSystem(): void {
   firstRun.unref()
 
   void wireImapIdle(tick)
+
+  // A job that runs when the drain starts finishes or is cut at the exit (its lease goes stale and another run takes
+  // it over); no new one is claimed.
+  return () => {
+    clearTimeout(firstRun)
+    for (const stop of stopLoops) stop()
+  }
 }
 
 // watch() kicks a (debounced) sync_tick per configured IMAP mailbox that

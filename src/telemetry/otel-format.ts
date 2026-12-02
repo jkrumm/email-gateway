@@ -1,6 +1,6 @@
-// Pure mapping and redaction helpers for the OTel exporter — dependency-free (no env, no
-// network) so they are unit-testable on their own. The wiring (span model, queues, OTLP/HTTP
-// JSON over plain fetch) lives in otel.ts, which imports these.
+// Pure mapping and redaction helpers for the telemetry layer — dependency-free (no env, no
+// network) so they are unit-testable on their own. The span and log vocabulary over the OpenTelemetry
+// API lives in otel.ts, which imports these.
 
 /**
  * `OTEL_EXPORTER_OTLP_HEADERS` → header map. `key=value,key=value`; values MAY contain `=`
@@ -20,40 +20,6 @@ export function parseOtlpHeadersEnv(raw: string): Record<string, string> {
 }
 
 /**
- * The standard `OTEL_RESOURCE_ATTRIBUTES` env var (`key=value,key=value`) so compose can
- * override or extend the resource without a code change. Malformed pairs are skipped.
- */
-export function parseResourceAttributesEnv(raw: string): Record<string, string> {
-  const out: Record<string, string> = {}
-  for (const pair of raw.split(',')) {
-    const idx = pair.indexOf('=')
-    if (idx === -1) continue
-    const key = pair.slice(0, idx).trim()
-    const value = pair.slice(idx + 1).trim()
-    if (key) out[key] = value
-  }
-  return out
-}
-
-/**
- * The resource attributes this service sets itself, per the vps telemetry contract: the
- * environment as `deployment.environment.name` (`prod` or `dev`; the deprecated
- * `deployment.environment` key is no longer sent) and the short git sha as `service.version`,
- * which is omitted when no build sha was baked in rather than reported as a placeholder.
- */
-export function ownResourceAttributes(input: {
-  nodeEnv: string | undefined
-  gitSha: string | undefined
-}): Record<string, string> {
-  const out: Record<string, string> = {
-    'deployment.environment.name': input.nodeEnv === 'production' ? 'prod' : 'dev',
-  }
-  const sha = input.gitSha?.trim().slice(0, 7)
-  if (sha) out['service.version'] = sha
-  return out
-}
-
-/**
  * The only part of a caught error that spans may carry: a failure's message and stack can
  * echo the mail being handled (subject, body, an auth code, a prompt), so span status and
  * exception events record the name alone.
@@ -62,19 +28,8 @@ export function errorName(error: unknown): string {
   return error instanceof Error ? error.name : 'Error'
 }
 
-/**
- * A nanosecond wall clock that cannot step backwards: the wall time once at creation plus
- * the elapsed monotonic time, so span durations survive an NTP adjustment mid-span. Both
- * sources are injected so tests are deterministic.
- */
-export function createNanoClock(wallMs: number, monotonicNs: () => number): () => bigint {
-  const origin = BigInt(wallMs) * 1_000_000n
-  const startNs = BigInt(Math.trunc(monotonicNs()))
-  return () => origin + (BigInt(Math.trunc(monotonicNs())) - startNs)
-}
-
 // ── Redaction ────────────────────────────────────────────────────────────────
-// Telemetry is the one place mail content could leak by accident, so the exporter sanitises
+// Telemetry is the one place mail content could leak by accident, so otel.ts sanitises
 // at its single choke point (every span/log attribute, status message, exception and log
 // body passes through here) instead of trusting each call site. Console output is not
 // affected: only the OTLP copy is scrubbed.

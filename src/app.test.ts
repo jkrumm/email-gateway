@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { createHealth } from 'basalt-server/lifecycle'
 import { createApp, app } from './app'
 import { createApiRoutes } from './api/plugin'
 import { openMailDatabase } from './db/mail-client'
@@ -43,11 +44,24 @@ function bearerHeaders(host: string) {
 }
 
 describe('app', () => {
-  test('GET /health returns ok', async () => {
+  test('GET /health answers the lifecycle body', async () => {
     const response = await app.handle(new Request('http://localhost/health'))
 
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ ok: true })
+    expect(await response.json()).toEqual({ status: 'ok', version: 'unknown', reasons: [] })
+  })
+
+  test('GET /health answers what the injected health says, 503 while draining', async () => {
+    const health = createHealth('0123abc')
+    const gated = createApp({ health })
+
+    const ok = await gated.handle(new Request('http://localhost/health'))
+    expect(await ok.json()).toEqual({ status: 'ok', version: '0123abc', reasons: [] })
+
+    health.drain()
+    const draining = await gated.handle(new Request('http://localhost/health'))
+    expect(draining.status).toBe(503)
+    expect(await draining.json()).toMatchObject({ status: 'draining', version: '0123abc' })
   })
 
   test.each([

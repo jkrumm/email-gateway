@@ -1,11 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import {
-  createNanoClock,
   errorName,
   isSensitiveKey,
-  ownResourceAttributes,
   parseOtlpHeadersEnv,
-  parseResourceAttributesEnv,
   scrubText,
   severityFor,
   toLogAttributes,
@@ -33,58 +30,6 @@ describe('parseOtlpHeadersEnv', () => {
 
   test('returns an empty object for the empty string', () => {
     expect(parseOtlpHeadersEnv('')).toEqual({})
-  })
-})
-
-describe('parseResourceAttributesEnv', () => {
-  test('parses comma-separated key=value pairs and trims them', () => {
-    expect(parseResourceAttributesEnv('host.name=vps, deployment.environment=prod')).toEqual({
-      'host.name': 'vps',
-      'deployment.environment': 'prod',
-    })
-  })
-
-  test('skips malformed pairs with no `=` and keeps the rest', () => {
-    expect(parseResourceAttributesEnv('a=1,garbage,b=2')).toEqual({
-      a: '1',
-      b: '2',
-    })
-  })
-
-  test('returns an empty object for the empty string', () => {
-    expect(parseResourceAttributesEnv('')).toEqual({})
-  })
-})
-
-describe('ownResourceAttributes', () => {
-  test('maps NODE_ENV=production to prod and anything else to dev, under the new key only', () => {
-    expect(ownResourceAttributes({ nodeEnv: 'production', gitSha: undefined })).toEqual({
-      'deployment.environment.name': 'prod',
-    })
-    expect(ownResourceAttributes({ nodeEnv: 'development', gitSha: undefined })).toEqual({
-      'deployment.environment.name': 'dev',
-    })
-    expect(ownResourceAttributes({ nodeEnv: undefined, gitSha: undefined })).toEqual({
-      'deployment.environment.name': 'dev',
-    })
-  })
-
-  test('reports the short git sha as service.version', () => {
-    expect(
-      ownResourceAttributes({
-        nodeEnv: 'production',
-        gitSha: '0123456789abcdef0123456789abcdef01234567',
-      }),
-    ).toEqual({
-      'deployment.environment.name': 'prod',
-      'service.version': '0123456',
-    })
-  })
-
-  test('omits service.version when no build sha was baked in', () => {
-    expect(ownResourceAttributes({ nodeEnv: 'production', gitSha: '  ' })).not.toHaveProperty(
-      'service.version',
-    )
   })
 })
 
@@ -184,24 +129,5 @@ describe('errorName', () => {
     expect(errorName(new RangeError('x'))).toBe('RangeError')
     expect(errorName('a string')).toBe('Error')
     expect(errorName(undefined)).toBe('Error')
-  })
-})
-
-describe('createNanoClock', () => {
-  test('is the wall time at creation plus elapsed monotonic time', () => {
-    let monotonic = 5_000
-    const now = createNanoClock(1_000, () => monotonic)
-
-    expect(now()).toBe(1_000_000_000n)
-    monotonic += 2_500
-    expect(now()).toBe(1_000_002_500n)
-  })
-
-  test('never goes backwards while the monotonic source does not', () => {
-    let monotonic = 0
-    const now = createNanoClock(Date.now(), () => monotonic)
-    const first = now()
-    monotonic += 1
-    expect(now() >= first).toBe(true)
   })
 })

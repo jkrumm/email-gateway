@@ -327,7 +327,7 @@ describe('createJobRunner', () => {
 })
 
 describe('job spans', () => {
-  const attr = (span: SpanRecord, key: string) => span.attributes.find((a) => a.key === key)?.value
+  const attr = (span: SpanRecord, key: string) => span.attributes[key]
 
   async function runOne(
     handler: () => Promise<void>,
@@ -359,10 +359,10 @@ describe('job spans', () => {
     const { id, span } = await runOne(async () => {})
 
     expect(span.parentSpanId).toBeUndefined()
-    expect(span.status.code).toBe(1)
-    expect(attr(span, 'job.kind')).toEqual({ stringValue: 'send' })
-    expect(attr(span, 'job.attempt')).toEqual({ intValue: '1' })
-    expect(attr(span, 'outcome')).toEqual({ stringValue: 'ok' })
+    expect(span.status.code).toBe('ok')
+    expect(attr(span, 'job.kind')).toBe('send')
+    expect(attr(span, 'job.attempt')).toBe(1)
+    expect(attr(span, 'outcome')).toBe('ok')
     // A UUID job id is the trace id, dashes stripped.
     expect(span.traceId).toBe(id.replace(/-/g, '').toLowerCase())
   })
@@ -382,15 +382,12 @@ describe('job spans', () => {
       throw new Error('boom')
     })
 
-    expect(span.status).toEqual({ code: 2, message: 'Error' })
-    expect(attr(span, 'outcome')).toEqual({ stringValue: 'retry' })
+    expect(span.status).toEqual({ code: 'error', message: 'Error' })
+    expect(attr(span, 'outcome')).toBe('retry')
     expect(span.events?.some((e) => e.name === 'exception')).toBe(true)
-    const event = logs.find((l) => l.body.stringValue === 'job.failed')!
-    expect(event.severityText).toBe('ERROR')
-    expect(event.attributes).toContainEqual({
-      key: 'outcome',
-      value: { stringValue: 'retry' },
-    })
+    const event = logs.find((l) => l.body === 'job.failed')!
+    expect(event.severity).toBe('error')
+    expect(event.attributes).toMatchObject({ outcome: 'retry' })
     expect(event.traceId).toBe(span.traceId)
   })
 
@@ -399,7 +396,7 @@ describe('job spans', () => {
       throw new RangeError('rejected "482913 is your code" for guest@example.com')
     })
 
-    expect(span.status).toEqual({ code: 2, message: 'RangeError' })
+    expect(span.status).toEqual({ code: 'error', message: 'RangeError' })
     const json = JSON.stringify(span)
     expect(json).not.toContain('482913')
     expect(json).not.toContain('guest@example.com')
@@ -414,11 +411,9 @@ describe('job spans', () => {
       { attempts: JOB_MAX_ATTEMPTS - 1 },
     )
 
-    expect(span.status.code).toBe(2)
-    expect(attr(span, 'outcome')).toEqual({ stringValue: 'error' })
-    expect(attr(span, 'job.attempt')).toEqual({
-      intValue: String(JOB_MAX_ATTEMPTS),
-    })
+    expect(span.status.code).toBe('error')
+    expect(attr(span, 'outcome')).toBe('error')
+    expect(attr(span, 'job.attempt')).toBe(JOB_MAX_ATTEMPTS)
   })
 
   test('a rate limit -> outcome rate_limited and a job.rate_limited event', async () => {
@@ -426,14 +421,11 @@ describe('job spans', () => {
       throw new Error('rate_limit_exceeded')
     })
 
-    expect(span.status.code).toBe(2)
-    expect(attr(span, 'outcome')).toEqual({ stringValue: 'rate_limited' })
-    const event = logs.find((l) => l.body.stringValue === 'job.rate_limited')!
-    expect(event.attributes).toContainEqual({
-      key: 'kind',
-      value: { stringValue: 'send' },
-    })
-    expect(logs.some((l) => l.body.stringValue === 'job.failed')).toBe(false)
+    expect(span.status.code).toBe('error')
+    expect(attr(span, 'outcome')).toBe('rate_limited')
+    const event = logs.find((l) => l.body === 'job.rate_limited')!
+    expect(event.attributes).toMatchObject({ kind: 'send' })
+    expect(logs.some((l) => l.body === 'job.failed')).toBe(false)
   })
 })
 

@@ -4,7 +4,7 @@ import { createApp } from '../app'
 import { httpTelemetry } from './http'
 import { _test, type SpanRecord } from './otel'
 
-const attr = (span: SpanRecord, key: string) => span.attributes.find((a) => a.key === key)?.value
+const attr = (span: SpanRecord, key: string) => span.attributes[key]
 
 function testApp() {
   const sub = new Elysia({ prefix: '/sub' }).get('/items/:id', ({ params }) => ({ id: params.id }))
@@ -44,16 +44,12 @@ describe('httpTelemetry', () => {
     expect(response.status).toBe(200)
     expect(spans).toHaveLength(1)
     const [span] = spans
-    expect(span!.kind).toBe(2)
+    expect(span!.kind).toBe('server')
     expect(span!.name).toBe('GET /sub/items/:id')
-    expect(attr(span!, 'http.request.method')).toEqual({ stringValue: 'GET' })
-    expect(attr(span!, 'http.route')).toEqual({
-      stringValue: '/sub/items/:id',
-    })
-    expect(attr(span!, 'http.response.status_code')).toEqual({
-      intValue: '200',
-    })
-    expect(span!.status.code).toBe(0)
+    expect(attr(span!, 'http.request.method')).toBe('GET')
+    expect(attr(span!, 'http.route')).toBe('/sub/items/:id')
+    expect(attr(span!, 'http.response.status_code')).toBe(200)
+    expect(span!.status.code).toBe('unset')
   })
 
   test('never records the raw URL, query string or headers', async () => {
@@ -73,10 +69,8 @@ describe('httpTelemetry', () => {
 
     expect(response.status).toBe(500)
     const [span] = spans
-    expect(span!.status.code).toBe(2)
-    expect(attr(span!, 'http.response.status_code')).toEqual({
-      intValue: '500',
-    })
+    expect(span!.status.code).toBe('error')
+    expect(attr(span!, 'http.response.status_code')).toBe(500)
     expect(span!.events?.[0]?.name).toBe('exception')
     expect(JSON.stringify(spans)).not.toContain('guest@example.com')
   })
@@ -85,10 +79,8 @@ describe('httpTelemetry', () => {
     const { response, spans } = await spansFor('/unavailable')
 
     expect(response.status).toBe(503)
-    expect(spans[0]!.status.code).toBe(2)
-    expect(attr(spans[0]!, 'http.response.status_code')).toEqual({
-      intValue: '503',
-    })
+    expect(spans[0]!.status.code).toBe('error')
+    expect(attr(spans[0]!, 'http.response.status_code')).toBe(503)
   })
 
   test('4xx stays unset, whether set on the context or returned', async () => {
@@ -99,10 +91,8 @@ describe('httpTelemetry', () => {
     ] as const) {
       const { response, spans } = await spansFor(path)
       expect(response.status).toBe(code)
-      expect(spans[0]!.status.code).toBe(0)
-      expect(attr(spans[0]!, 'http.response.status_code')).toEqual({
-        intValue: String(code),
-      })
+      expect(spans[0]!.status.code).toBe('unset')
+      expect(attr(spans[0]!, 'http.response.status_code')).toBe(code)
     }
   })
 
@@ -112,7 +102,7 @@ describe('httpTelemetry', () => {
     expect(response.status).toBe(404)
     expect(spans[0]!.name).toBe('GET')
     expect(attr(spans[0]!, 'http.route')).toBeUndefined()
-    expect(spans[0]!.status.code).toBe(0)
+    expect(spans[0]!.status.code).toBe('unset')
     expect(JSON.stringify(spans)).not.toContain('wp-login')
   })
 

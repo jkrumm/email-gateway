@@ -3,7 +3,6 @@ import {
   _test,
   activateSpan,
   emitOtelLog,
-  flushOtel,
   getActiveSpan,
   startSpan,
   traceIdFromJobId,
@@ -12,9 +11,8 @@ import {
   type SpanRecord,
 } from './otel'
 
-// OTEL_EXPORTER_OTLP_ENDPOINT is unset under `bun test` (src/test/setup.ts), the
-// production-realistic "disabled" path: every assertion observes the real records through
-// the `_test` hooks, which fire regardless of that gate.
+// Spans and logs are observed through `_test.capture()`: the records the real code path builds,
+// with no OpenTelemetry provider registered, as under `bun test`.
 
 function byName(records: SpanRecord[], name: string): SpanRecord {
   const found = records.find((r) => r.name === name)
@@ -114,10 +112,10 @@ describe('withSpan', () => {
 
     expect(thrown).toBeInstanceOf(Error)
     const span = byName(capture.spans, 'boom')
-    expect(span.status).toEqual({ code: 2, message: 'Error' })
-    expect(span.events?.find((e) => e.name === 'exception')?.attributes).toEqual([
-      { key: 'exception.type', value: { stringValue: 'Error' } },
-    ])
+    expect(span.status).toEqual({ code: 'error', message: 'Error' })
+    expect(span.events?.find((e) => e.name === 'exception')?.attributes).toEqual({
+      'exception.type': 'Error',
+    })
     expect(JSON.stringify(capture.spans)).not.toContain('kaboom')
   })
 
@@ -128,7 +126,7 @@ describe('withSpan', () => {
     })
     capture.stop()
 
-    expect(byName(capture.spans, 'custom').status.code).toBe(2)
+    expect(byName(capture.spans, 'custom').status.code).toBe('error')
   })
 
   test('ends ok when nothing set a status', async () => {
@@ -136,11 +134,11 @@ describe('withSpan', () => {
     await withSpan('fine', {}, async () => {})
     capture.stop()
 
-    expect(byName(capture.spans, 'fine').status.code).toBe(1)
+    expect(byName(capture.spans, 'fine').status.code).toBe('ok')
   })
 })
 
-describe('redaction at the exporter', () => {
+describe('redaction', () => {
   test('sensitive attribute keys never reach a span record', async () => {
     const capture = _test.capture()
     await withSpan(
@@ -195,13 +193,9 @@ describe('emitOtelLog', () => {
     capture.stop()
 
     const [record] = capture.logs
-    expect(record?.body.stringValue).toBe('job.failed')
-    expect(record?.severityText).toBe('ERROR')
-    expect(record?.severityNumber).toBe(17)
-    expect(record?.attributes).toContainEqual({
-      key: 'kind',
-      value: { stringValue: 'send' },
-    })
+    expect(record?.body).toBe('job.failed')
+    expect(record?.severity).toBe('error')
+    expect(record?.attributes).toMatchObject({ kind: 'send' })
   })
 
   test('an explicit severity wins over the name', () => {
@@ -209,7 +203,7 @@ describe('emitOtelLog', () => {
     emitOtelLog('ses.event', {}, 'warn')
     capture.stop()
 
-    expect(capture.logs[0]?.severityText).toBe('WARN')
+    expect(capture.logs[0]?.severity).toBe('warn')
   })
 
   test('stamps the active span ids inside a span and none outside one', async () => {
@@ -222,87 +216,10 @@ describe('emitOtelLog', () => {
     emitOtelLog('outside', {})
     capture.stop()
 
-    const inside = capture.logs.find((r) => r.body.stringValue === 'inside')
+    const inside = capture.logs.find((r) => r.body === 'inside')
     expect(inside?.traceId).toBe(ids.traceId)
     expect(inside?.spanId).toBe(ids.spanId)
-    const outside = capture.logs.find((r) => r.body.stringValue === 'outside')
+    const outside = capture.logs.find((r) => r.body === 'outside')
     expect(outside?.traceId).toBeUndefined()
-  })
-})
-
-describe('OTLP payloads', () => {
-  test('carry the service.name resource on both signals', () => {
-    const resourceOf = (payload: object, key: string) =>
-      JSON.stringify((payload as Record<string, unknown[]>)[key])
-    expect(resourceOf(_test.tracesPayload([]), 'resourceSpans')).toContain(
-      '{"key":"service.name","value":{"stringValue":"email-gateway"}}',
-    )
-    expect(resourceOf(_test.logsPayload([]), 'resourceLogs')).toContain('"service.name"')
-  })
-
-  test('carry the environment as deployment.environment.name, not the deprecated key', () => {
-    const resource = JSON.stringify(_test.tracesPayload([]))
-    expect(resource).toMatch(
-      /"key":"deployment\.environment\.name","value":\{"stringValue":"(prod|dev)"\}/,
-    )
-    expect(resource).not.toContain('"key":"deployment.environment",')
-  })
-})
-
-/** Swap in a `fetch` stub for the duration of `fn`, always restoring the real one. */
-async function withStubbedFetch(
-  stub: () => Promise<unknown>,
-  fn: () => Promise<void>,
-): Promise<void> {
-  const realFetch = globalThis.fetch
-  globalThis.fetch = stub as unknown as typeof fetch
-  try {
-    await fn()
-  } finally {
-    globalThis.fetch = realFetch
-  }
-}
-
-describe('postBatch', () => {
-  test('resolves rather than throwing when the collector is unreachable', async () => {
-    await withStubbedFetch(
-      () => Promise.reject(new Error('connection refused')),
-      async () => {
-        await expect(
-          _test.postBatch('http://collector.invalid/v1/traces', {}),
-        ).resolves.toBeUndefined()
-      },
-    )
-  })
-
-  test('resolves rather than throwing when the collector rejects the batch', async () => {
-    await withStubbedFetch(
-      () =>
-        Promise.resolve({
-          ok: false,
-          status: 503,
-          statusText: 'Service Unavailable',
-        }),
-      async () => {
-        await expect(
-          _test.postBatch('http://collector.invalid/v1/traces', {}),
-        ).resolves.toBeUndefined()
-      },
-    )
-  })
-})
-
-describe('flushOtel', () => {
-  test('resolves without throwing while a post is outstanding', async () => {
-    await withStubbedFetch(
-      () =>
-        new Promise((resolve) =>
-          setTimeout(() => resolve({ ok: true, status: 200, statusText: 'OK' }), 1),
-        ),
-      async () => {
-        void _test.postBatch('http://collector.invalid/v1/logs', {})
-        await expect(flushOtel()).resolves.toBeUndefined()
-      },
-    )
   })
 })

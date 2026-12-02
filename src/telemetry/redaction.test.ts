@@ -63,27 +63,17 @@ describe('a shutterflow-code send in telemetry', () => {
       'ses.send',
     ])
     const ses = capture.spans.find((s) => s.name === 'ses.send')!
-    expect(ses.attributes).toContainEqual({
-      key: 'email.template',
-      value: { stringValue: 'shutterflow-code' },
-    })
-    expect(ses.attributes).toContainEqual({
-      key: 'email.source',
-      value: { stringValue: 'route' },
-    })
-    expect(ses.attributes).toContainEqual({
-      key: 'outcome',
-      value: { stringValue: 'ok' },
+    expect(ses.attributes).toMatchObject({
+      'email.template': 'shutterflow-code',
+      'email.source': 'route',
+      outcome: 'ok',
     })
     // The SES span is a child of the job's span.
     const job = capture.spans.find((s) => s.name === 'job.send')!
     expect(ses.parentSpanId).toBe(job.spanId)
 
-    const result = capture.logs.find((l) => l.body.stringValue === 'send.result')
-    expect(result?.attributes).toContainEqual({
-      key: 'status',
-      value: { stringValue: 'sent' },
-    })
+    const result = capture.logs.find((l) => l.body === 'send.result')
+    expect(result?.attributes).toMatchObject({ status: 'sent' })
 
     const everything = JSON.stringify([capture.spans, capture.logs])
     expect(everything).not.toContain(CODE)
@@ -96,16 +86,13 @@ describe('a shutterflow-code send in telemetry', () => {
 
     expect(response.status).toBe(202)
     const ses = capture.spans.find((s) => s.name === 'ses.send')!
-    expect(ses.status).toEqual({ code: 2, message: 'Error' })
+    expect(ses.status).toEqual({ code: 'error', message: 'Error' })
     expect(ses.events).toBeUndefined()
     const job = capture.spans.find((s) => s.name === 'job.send')!
-    expect(job.status.code).toBe(2)
-    const result = capture.logs.find((l) => l.body.stringValue === 'send.result')
-    expect(result?.attributes).toContainEqual({
-      key: 'status',
-      value: { stringValue: 'failed' },
-    })
-    expect(result?.severityText).toBe('WARN')
+    expect(job.status.code).toBe('error')
+    const result = capture.logs.find((l) => l.body === 'send.result')
+    expect(result?.attributes).toMatchObject({ status: 'failed' })
+    expect(result?.severity).toBe('warn')
 
     const everything = JSON.stringify([capture.spans, capture.logs])
     expect(everything).not.toContain(CODE)

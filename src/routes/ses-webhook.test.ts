@@ -231,12 +231,9 @@ describe('POST /webhooks/ses', () => {
     await postEvent('Bounce', { bounce: { bounceType: 'Permanent' } })
     capture.stop()
 
-    const event = capture.logs.find((l) => l.body.stringValue === 'ses.event')!
-    expect(event.severityText).toBe('WARN')
-    expect(event.attributes).toEqual([
-      { key: 'event_type', value: { stringValue: 'Bounce' } },
-      { key: 'bounce_type', value: { stringValue: 'Permanent' } },
-    ])
+    const event = capture.logs.find((l) => l.body === 'ses.event')!
+    expect(event.severity).toBe('warn')
+    expect(event.attributes).toEqual({ event_type: 'Bounce', bounce_type: 'Permanent' })
     expect(JSON.stringify(capture.logs)).not.toContain('ses-msg-1')
   })
 

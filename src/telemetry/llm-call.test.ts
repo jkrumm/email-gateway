@@ -55,24 +55,12 @@ describe('traceLlmCall', () => {
     expect(result.text).toBe('SECRET-OUTPUT')
     const [span] = capture.spans
     expect(span?.name).toBe('llm.classify')
-    expect(span?.kind).toBe(3)
-    expect(span?.attributes).toContainEqual({
-      key: 'llm.model',
-      value: { stringValue: 'gpt-6-luna' },
-    })
-    expect(span?.attributes).toContainEqual({
-      key: 'outcome',
-      value: { stringValue: 'ok' },
-    })
-    expect(span?.attributes).toContainEqual({
-      key: 'llm.input_tokens',
-      value: { intValue: '10' },
-    })
-    const event = capture.logs.find((l) => l.body.stringValue === 'llm.call')
-    expect(event?.attributes).toContainEqual({
-      key: 'lane',
-      value: { stringValue: 'classify' },
-    })
+    expect(span?.kind).toBe('client')
+    expect(span?.attributes).toMatchObject({ 'llm.model': 'gpt-6-luna' })
+    expect(span?.attributes).toMatchObject({ outcome: 'ok' })
+    expect(span?.attributes).toMatchObject({ 'llm.input_tokens': 10 })
+    const event = capture.logs.find((l) => l.body === 'llm.call')
+    expect(event?.attributes).toMatchObject({ lane: 'classify' })
     expect(JSON.stringify([capture.spans, capture.logs])).not.toContain('SECRET-OUTPUT')
   })
 
@@ -90,8 +78,8 @@ describe('traceLlmCall', () => {
     capture.stop()
 
     expect(capture.spans[0]?.name).toBe('llm.jev')
-    expect(capture.spans[0]?.status).toEqual({ code: 2, message: 'TypeError' })
+    expect(capture.spans[0]?.status).toEqual({ code: 'error', message: 'TypeError' })
     expect(JSON.stringify(capture.spans)).not.toContain('hello@example.com')
-    expect(capture.logs.find((l) => l.body.stringValue === 'llm.call')?.severityText).toBe('WARN')
+    expect(capture.logs.find((l) => l.body === 'llm.call')?.severity).toBe('warn')
   })
 })

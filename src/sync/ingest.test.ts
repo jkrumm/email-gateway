@@ -119,16 +119,16 @@ describe('ingest telemetry', () => {
 
     const [span] = capture.spans
     expect(span?.name).toBe('imap.sync')
-    expect(span?.kind).toBe(3)
-    expect(span?.status.code).toBe(1)
-    expect(span?.attributes).toEqual([
-      { key: 'mail.provider', value: { stringValue: 'proton' } },
-      { key: 'mail.mailbox', value: { stringValue: 'other' } },
-      { key: 'outcome', value: { stringValue: 'ok' } },
-      { key: 'sync.fetched', value: { intValue: '2' } },
-      { key: 'sync.ingested', value: { intValue: '2' } },
-    ])
-    const event = capture.logs.find((l) => l.body.stringValue === 'sync.tick')
+    expect(span?.kind).toBe('client')
+    expect(span?.status.code).toBe('ok')
+    expect(span?.attributes).toEqual({
+      'mail.provider': 'proton',
+      'mail.mailbox': 'other',
+      outcome: 'ok',
+      'sync.fetched': 2,
+      'sync.ingested': 2,
+    })
+    const event = capture.logs.find((l) => l.body === 'sync.tick')
     expect(event?.traceId).toBe(span?.traceId)
     expect(JSON.stringify(capture.logs)).not.toContain('Acme')
     expect(JSON.stringify(capture.logs)).not.toContain('example.com')
@@ -151,7 +151,7 @@ describe('ingest telemetry', () => {
     capture.stop()
 
     expect(capture.spans[0]?.status).toEqual({
-      code: 2,
+      code: 'error',
       message: 'other: sync failed',
     })
     expect(JSON.stringify([capture.spans, capture.logs])).not.toContain('Acme')
@@ -174,12 +174,9 @@ describe('ingest telemetry', () => {
     capture.stop()
 
     expect(result.errors).toHaveLength(1)
-    expect(capture.spans[0]?.status.code).toBe(2)
-    expect(capture.spans[0]?.attributes).toContainEqual({
-      key: 'outcome',
-      value: { stringValue: 'error' },
-    })
-    expect(capture.logs.find((l) => l.body.stringValue === 'sync.tick')?.severityText).toBe('WARN')
+    expect(capture.spans[0]?.status.code).toBe('error')
+    expect(capture.spans[0]?.attributes).toMatchObject({ outcome: 'error' })
+    expect(capture.logs.find((l) => l.body === 'sync.tick')?.severity).toBe('warn')
   })
 })
 

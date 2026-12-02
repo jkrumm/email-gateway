@@ -1,33 +1,67 @@
-import { app } from './app'
-import { env } from './env'
-import { syncTemplateRegistry } from './emails/sync-registry'
-import { startJobSystem } from './jobs/register'
+/**
+ * The process: the VPS server. Boot is environment, telemetry, migrations, composition, listener, schedules, each a
+ * named lifecycle step; the drain is the listener, the job loops, then the telemetry flush. basalt-server owns the
+ * signals, the crash handlers and /health. The modules that read `env` load inside the steps, after the environment
+ * is parsed, so a bad environment ends as one `boot failed at "environment"` line.
+ */
+import { hostname } from 'node:os'
+import { createLifecycle } from 'basalt-server/lifecycle'
+import { startTelemetry } from 'basalt-server/telemetry'
+import { drainListener } from './drain'
 import { log } from './telemetry/log'
-import { flushOtel } from './telemetry/otel'
+import { parseOtlpHeadersEnv } from './telemetry/otel-format'
 
-app.listen(env.PORT)
-// Must never take startJobSystem() down with it — a boot-time DB hiccup here
-// (e.g. SQLITE_BUSY during the two-container deploy overlap) would otherwise
-// leave sync/classify/send all dark behind a health check that
-// only pings the process, not the job system.
-try {
-  syncTemplateRegistry()
-} catch (error) {
-  log.error('[boot] syncTemplateRegistry failed', { error })
-}
-startJobSystem()
+const lifecycle = createLifecycle({ version: process.env['GIT_SHA'] })
 
-// A rolling deploy stops the old container with SIGTERM: ship the last spans
-// and logs before exiting, but never hold the stop up for a slow collector.
-const SHUTDOWN_FLUSH_DEADLINE_MS = 2_000
-for (const signal of ['SIGTERM', 'SIGINT'] as const) {
-  process.once(signal, () => {
-    void Promise.race([flushOtel(), Bun.sleep(SHUTDOWN_FLUSH_DEADLINE_MS)])
-      .catch(() => {})
-      .finally(() => process.exit(0))
-  })
-}
-
-log.info(
-  `🦊 Elysia is running at ${app.server?.hostname}:${app.server?.port} with NODE_ENV=${process.env.NODE_ENV} 🦊`,
+const env = await lifecycle.boot('environment', async () => (await import('./env')).env)
+const telemetry = await lifecycle.boot('telemetry', () =>
+  startTelemetry({
+    serviceName: env.OTEL_SERVICE_NAME,
+    namespace: 'email-gateway',
+    appEnv: env.APP_ENV ?? (env.NODE_ENV === 'production' ? 'prod' : 'dev'),
+    gitSha: env.GIT_SHA,
+    hostName: hostname(),
+    endpoint: env.OTEL_EXPORTER_OTLP_ENDPOINT,
+    headers: parseOtlpHeadersEnv(env.OTEL_EXPORTER_OTLP_HEADERS ?? ''),
+  }),
 )
+// Opening mail.sqlite runs its migrations; the first query would do it later, with the listener already up.
+await lifecycle.boot('migrations', async () => {
+  const { mailDb } = await import('./db/mail-index')
+  mailDb.query('SELECT 1').get()
+})
+const { app, startSchedules } = await lifecycle.boot('composition', async () => {
+  const { createApp } = await import('./app')
+  const { syncTemplateRegistry } = await import('./emails/sync-registry')
+  const { startJobSystem } = await import('./jobs/register')
+  return {
+    app: createApp({ health: lifecycle.health }),
+    startSchedules: () => {
+      // Must never take startJobSystem() down with it — a boot-time DB hiccup here
+      // (e.g. SQLITE_BUSY during the two-container deploy overlap) would otherwise
+      // leave sync/classify/send all dark behind a health check that
+      // only pings the process, not the job system.
+      try {
+        syncTemplateRegistry()
+      } catch (error) {
+        log.error('[boot] syncTemplateRegistry failed', { error })
+      }
+      return startJobSystem()
+    },
+  }
+})
+const server = await lifecycle.boot('listener', () => {
+  const listening = app.listen(env.PORT).server
+  if (!listening) throw new Error('the listener did not start')
+  return listening
+})
+
+lifecycle.onDrain('listener', async () => {
+  await drainListener(server)
+  await app.stop(true)
+})
+const stopSchedules = await lifecycle.boot('schedules', startSchedules)
+lifecycle.onDrain('schedules', stopSchedules)
+lifecycle.onDrain('telemetry', () => telemetry.shutdown())
+
+log.info(`listening on ${server.hostname}:${server.port} (${env.APP_ENV ?? env.NODE_ENV ?? 'dev'})`)

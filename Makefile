@@ -34,15 +34,18 @@ deploy: ## Mini: release origin/master via scripts/mail-core-deploy.sh. The VPS 
 verify: verify-vps verify-mini ## Probe both: the VPS (production /health) and the mini (loaded, healthy, sha, token gate); exit 0 = both live
 
 .PHONY: verify-vps
-verify-vps: ## Probe production /health; exit 0 = live and healthy (HEALTH_URL=… probes the public URL)
+verify-vps: ## Probe production /health; exit 0 = status ok on the build the container runs (HEALTH_URL=… probes the public URL, status only)
 	@if [ -n "$(HEALTH_URL)" ]; then \
-	  curl -fsS "$(HEALTH_URL)" | grep -q '"ok":true' \
+	  curl -fsS "$(HEALTH_URL)" | grep -q '"status":"ok"' \
 	    && echo "email-gateway: healthy ($(HEALTH_URL))" \
 	    || { echo "email-gateway: UNHEALTHY ($(HEALTH_URL))"; exit 1; }; \
 	else \
-	  ssh vps 'docker exec $$(docker ps -q --filter "label=com.docker.compose.service=email-gateway" | head -n1) curl -fsS http://localhost:3010/health' | grep -q '"ok":true' \
-	    && echo "email-gateway: healthy (container /health)" \
-	    || { echo "email-gateway: UNHEALTHY — ssh vps + container /health probe failed"; exit 1; }; \
+	  body=$$(ssh vps 'docker exec $$(docker ps -q --filter "label=com.docker.compose.service=email-gateway" | head -n1) curl -fsS http://localhost:3010/health') \
+	    && sha=$$($(MAKE) --no-print-directory version-vps) \
+	    && echo "$$body" | grep -q '"status":"ok"' \
+	    && echo "$$body" | grep -q "\"version\":\"$$sha\"" \
+	    && echo "email-gateway: healthy on $$sha (container /health)" \
+	    || { echo "email-gateway: UNHEALTHY — container /health is not status ok on the image sha (got: $$body)"; exit 1; }; \
 	fi
 
 .PHONY: verify-mini

@@ -1,3 +1,4 @@
+import { createHealth, type Health } from 'basalt-server/lifecycle'
 import { Elysia, type AnyElysia } from 'elysia'
 import { fppRoutes } from './routes/fpp'
 import { jkrummContactRoutes } from './routes/jkrumm-contact'
@@ -26,6 +27,8 @@ export interface CreateAppOptions<
   // (not generic like web/api): it is mounted before the `.guard`, and a
   // generic instance there leaks into the guard's hook typing and breaks it.
   ses?: typeof sesWebhookRoutes
+  // The lifecycle's health (src/index.ts); unset -> a fresh one that reports ok and an unknown version.
+  health?: Pick<Health, 'response'>
 }
 
 export function createApp<
@@ -36,6 +39,7 @@ export function createApp<
   const web = (options.web ?? webRoutes) as TWeb
   const api = (options.api ?? apiRoutes) as TApi
   const ses = options.ses ?? sesWebhookRoutes
+  const health = options.health ?? createHealth(undefined)
 
   return (
     new Elysia()
@@ -45,7 +49,7 @@ export function createApp<
       // check — never lists accounts here, that's real-address PII. The
       // bearer-guarded GET /api/accounts is where every configured account is
       // listed.
-      .get('/health', () => ({ ok: true }))
+      .get('/health', () => health.response())
       .use(fppRoutes)
       .use(sySerendipityRoutes)
       // Public (no bearer): the static personal site cannot hold a secret.

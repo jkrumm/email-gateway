@@ -106,17 +106,20 @@ export const envSchema = z
     SES_CONFIGURATION_SET: z.string().min(1, 'SES_CONFIGURATION_SET is required!'),
     SES_SNS_TOPIC_ARN: z.string().optional(),
 
-    // OpenTelemetry (src/telemetry): traces and trace-linked logs as OTLP/HTTP
-    // JSON to `<endpoint>/v1/traces` and `/v1/logs`. Unset endpoint -> the
-    // exporter is off (dev, tests); spans and records are still built.
-    // HEADERS is `key=value,key=value` (e.g. a bearer for a public ingest);
-    // RESOURCE_ATTRIBUTES the standard `key=value,key=value` resource extras.
+    // OpenTelemetry (src/index.ts starts basalt-server's telemetry): traces and trace-linked
+    // logs to `<endpoint>/v1/traces` and `/v1/logs`. Unset endpoint -> nothing is exported
+    // (dev, tests); spans and records are still built.
+    // HEADERS is `key=value,key=value` (e.g. a bearer for a public ingest).
     OTEL_EXPORTER_OTLP_ENDPOINT: z.url().optional(),
     OTEL_EXPORTER_OTLP_HEADERS: z.string().optional(),
     OTEL_SERVICE_NAME: z.string().default('email-gateway'),
-    OTEL_RESOURCE_ATTRIBUTES: z.string().optional(),
-    // Short-or-full git sha baked in at image build (Dockerfile ARG, deploy.yml build_args).
-    // Becomes `service.version`; unset in dev, where no version is reported.
+    // `deployment.environment.name`: `prod` or `dev`. Unset -> prod under NODE_ENV=production
+    // (the image), dev otherwise.
+    APP_ENV: z.enum(['prod', 'dev']).optional(),
+    NODE_ENV: z.string().optional(),
+    // The full git sha baked in at image build (Dockerfile ARG, deploy.yml build_args).
+    // `service.version` is its first seven characters, and /health reports it; unset in dev,
+    // where no version is reported. Prod refuses anything that is no commit sha.
     GIT_SHA: z.string().optional(),
 
     // Directory for the SQLite database file. Defaults to ./data so local dev
