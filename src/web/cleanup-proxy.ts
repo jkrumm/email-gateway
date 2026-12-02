@@ -33,10 +33,11 @@ export function createCleanupProxy(options: CleanupProxyOptions) {
     if (request.method !== 'GET' && !isSameOrigin(request)) return json(403, { error: 'forbidden' })
     if (!SAFE_PATH.test(input.path)) return json(404, { error: 'not_found' })
 
-    const body = request.method === 'GET' || request.method === 'DELETE' ? '' : await request.text()
     const target = new URL('/cleanup/' + input.path, options.baseUrl)
     target.search = new URL(request.url).search
     try {
+      const body =
+        request.method === 'GET' || request.method === 'DELETE' ? '' : await request.text()
       const upstream = await send(target, {
         method: request.method,
         headers: {
