@@ -164,6 +164,7 @@ export async function compose(env: Env, options: ComposeOptions): Promise<Compos
       classify = startClassifier({
         sql,
         classifier: env.llm ? createLlmClassifier(env.llm) : undefined,
+        concurrency: env.llm?.concurrency,
         labels: {
           sql,
           accounts: env.accounts,

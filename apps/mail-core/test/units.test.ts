@@ -65,7 +65,17 @@ test('the environment refuses what cannot run', () => {
     baseUrl: 'https://llm.example.com/v1',
     apiKey: 'k',
     model: 'm',
+    concurrency: 16,
   })
+  expect(
+    parseEnv({
+      ...base,
+      LLM_BASE_URL: 'https://llm.example.com/v1',
+      LLM_API_KEY: 'k',
+      LLM_MODEL: 'm',
+      LLM_CONCURRENCY: '4',
+    }).llm?.concurrency,
+  ).toBe(4)
 })
 
 test('attachment settings: a cache under the home directory, export off without DOCUMENTS_DIR, OCR switchable', () => {

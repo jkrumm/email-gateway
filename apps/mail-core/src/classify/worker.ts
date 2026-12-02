@@ -38,8 +38,8 @@ type Queued = {
   address: string
 }
 
-/** Model calls in flight at once: the gateway answers in seconds, a history of tens of thousands must not take days. */
-const MODEL_CONCURRENCY = 6
+/** Model calls in flight at once when the caller names no number (LLM_CONCURRENCY): a call takes seconds. */
+const DEFAULT_CONCURRENCY = 6
 
 /** Runs `work` over the items, `size` at a time. */
 async function inPool<T>(items: readonly T[], size: number, work: (item: T) => Promise<void>) {
@@ -52,6 +52,7 @@ export async function classifyBatch(
   sql: Sql,
   classifier: Classifier,
   limit: number,
+  concurrency = DEFAULT_CONCURRENCY,
 ): Promise<number> {
   const rows = await sql<Queued[]>`
     SELECT c.message_id, m.subject, m.from_addr, m.to_addrs, m.body_text, m.body_html, a.address
@@ -63,7 +64,7 @@ export async function classifyBatch(
     ORDER BY m.date DESC NULLS LAST
     LIMIT ${limit}
   `
-  await inPool(rows, MODEL_CONCURRENCY, async (row) => {
+  await inPool(rows, concurrency, async (row) => {
     try {
       const result = await classifier.classify({
         direction: row.from_addr === row.address ? 'outbound' : 'inbound',
@@ -127,6 +128,7 @@ export async function assignTopics(
   sql: Sql,
   classifier: Classifier,
   limit: number,
+  concurrency = DEFAULT_CONCURRENCY,
 ): Promise<number> {
   const rows = await sql<Assignable[]>`
     SELECT c.message_id, m.subject, m.from_addr, m.to_addrs, m.date, m.thread_id, a.address,
@@ -149,7 +151,7 @@ export async function assignTopics(
       }) ?? `message:${row.message_id}`
     groups.set(key, [...(groups.get(key) ?? []), row])
   }
-  await inPool([...groups.values()], MODEL_CONCURRENCY, async (group) => {
+  await inPool([...groups.values()], concurrency, async (group) => {
     for (const row of group) {
       try {
         await assignOne(sql, classifier, row)
@@ -240,7 +242,8 @@ export type ClassifyLoop = { readonly stop: () => Promise<void> }
 
 /** The rules pass looks at this many pending rows per turn: it costs the database, not a provider. */
 const RULE_BATCH = 200
-const MODEL_BATCH = 24
+/** A batch holds this many rows per call in flight, so a pool never waits on a short batch. */
+const BATCH_PER_CALL = 4
 const LABEL_BATCH = 10
 
 /**
@@ -252,6 +255,8 @@ export function startClassifier(deps: {
   readonly sql: Sql
   readonly classifier: Classifier | undefined
   readonly labels?: LabelDeps | undefined
+  /** Model calls in flight at once. */
+  readonly concurrency?: number | undefined
   readonly idleMs: number
   readonly log: (line: string) => void
 }): ClassifyLoop {
@@ -269,6 +274,8 @@ export function startClassifier(deps: {
   const run = (async () => {
     while (!state.stopped) {
       const { sql, classifier, labels } = deps
+      const concurrency = deps.concurrency ?? DEFAULT_CONCURRENCY
+      const batch = concurrency * BATCH_PER_CALL
       // The rules cost the database only: the whole queue goes through them before a model call is waited on.
       let worked = 0
       for (;;) {
@@ -277,8 +284,8 @@ export function startClassifier(deps: {
         if (looked === 0) break
       }
       if (classifier) {
-        worked += await step('model', () => classifyBatch(sql, classifier, MODEL_BATCH))
-        worked += await step('topics', () => assignTopics(sql, classifier, MODEL_BATCH))
+        worked += await step('model', () => classifyBatch(sql, classifier, batch, concurrency))
+        worked += await step('topics', () => assignTopics(sql, classifier, batch, concurrency))
       }
       if (labels) worked += await step('labels', () => labelBatch(labels, LABEL_BATCH))
       if (worked > 0 || state.stopped) continue

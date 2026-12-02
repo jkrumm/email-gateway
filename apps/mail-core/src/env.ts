@@ -37,6 +37,8 @@ export type LlmConfig = {
   readonly baseUrl: string
   readonly apiKey: string
   readonly model: string
+  /** Calls in flight at once. */
+  readonly concurrency: number
 }
 
 export type Env = {
@@ -102,6 +104,7 @@ const schema = z.object({
   LLM_BASE_URL: z.url().optional(),
   LLM_API_KEY: z.string().optional(),
   LLM_MODEL: z.string().optional(),
+  LLM_CONCURRENCY: z.coerce.number().int().min(1).max(64).default(16),
   SYNC_INTERVAL_MS: z.coerce.number().int().min(5_000).default(60_000),
   CLASSIFY_WINDOW_DAYS: z.coerce.number().int().min(0).default(30),
   // One switch per label: the names listed are written back. 'none' turns the write-back off.
@@ -242,7 +245,9 @@ function triageLabelsFrom(value: string): ReadonlySet<Tier> {
 
 function llmFrom(parsed: z.infer<typeof schema>): LlmConfig | undefined {
   const { LLM_BASE_URL: baseUrl, LLM_API_KEY: apiKey, LLM_MODEL: model } = parsed
-  return baseUrl && apiKey && model ? { baseUrl, apiKey, model } : undefined
+  return baseUrl && apiKey && model
+    ? { baseUrl, apiKey, model, concurrency: parsed.LLM_CONCURRENCY }
+    : undefined
 }
 
 function apiOnlyGmail(address: string, parsed: z.infer<typeof schema>): AccountConfig {
