@@ -7,12 +7,29 @@ import type { Sql } from '../db/client.ts'
 import { accountId, type AccountConfig } from '../env.ts'
 import { syncAccount, type SyncReport } from './account.ts'
 import { bodiesPending, fetchBodies } from './bodies.ts'
+import { ReauthRequired } from '../google/errors.ts'
+import type { GmailReport } from './gmail/pass.ts'
 import type { ImapConnect } from './imap.ts'
+
+/** The Gmail API transport of the one Google account; unset where Google is not configured. */
+export type GmailTransport = {
+  readonly accountId: string
+  /** A stored credential Google has not refused. */
+  readonly credentialValid: () => Promise<boolean>
+  readonly pass: (options: {
+    readonly accountId: string
+    readonly classifyFrom: Date
+    readonly deadline: number
+    readonly now: () => number
+    readonly stopping: () => boolean
+  }) => Promise<GmailReport>
+}
 
 export type SyncDeps = {
   readonly sql: Sql
   readonly accounts: readonly AccountConfig[]
   readonly connect: ImapConnect
+  readonly gmail?: GmailTransport | undefined
   readonly intervalMs: number
   readonly classifyWindowDays: number
   readonly log: (line: string) => void
@@ -50,7 +67,44 @@ export async function registerAccounts(
   }
 }
 
-/** One pass over one account. */
+/** One Gmail API pass; undefined when the credential was refused during it, so the caller falls back. */
+async function runApiPass(
+  deps: SyncDeps,
+  gmail: GmailTransport,
+  id: string,
+): Promise<SyncReport | undefined> {
+  const now = deps.now ?? Date.now
+  const started = now()
+  await deps.sql`
+    UPDATE accounts SET status = CASE WHEN status = 'pending' THEN 'syncing' ELSE status END,
+      last_sync_started_at = now(), backfill_started_at = COALESCE(backfill_started_at, now())
+    WHERE id = ${id}
+  `
+  try {
+    const report = await gmail.pass({
+      accountId: id,
+      classifyFrom: new Date(started - deps.classifyWindowDays * 86_400_000),
+      deadline: started + BODY_BUDGET_MS,
+      now,
+      stopping: deps.stopping ?? (() => false),
+    })
+    await deps.sql`
+      UPDATE accounts SET status = 'ok', last_error = NULL, last_sync_at = now(), last_success_at = now(),
+        headers_complete_at = CASE WHEN ${report.pending === 0} THEN COALESCE(headers_complete_at, now()) ELSE headers_complete_at END,
+        bodies_complete_at = CASE WHEN ${report.pending === 0} THEN COALESCE(bodies_complete_at, now()) ELSE bodies_complete_at END
+      WHERE id = ${id}
+    `
+    return { folders: 0, fetched: report.fetched, removed: report.removed, pending: report.pending }
+  } catch (error) {
+    if (error instanceof ReauthRequired) return undefined
+    throw error
+  }
+}
+
+/**
+ * One pass over one account. A Gmail account with a credential Google has not refused syncs through the API; one whose
+ * credential was refused (or never given) syncs over IMAP when its app password is set, else waits for a consent.
+ */
 export async function runPass(
   deps: SyncDeps,
   account: AccountConfig,
@@ -58,6 +112,15 @@ export async function runPass(
   const now = deps.now ?? Date.now
   const stopping = deps.stopping ?? (() => false)
   const id = accountId(account)
+  const gmail = deps.gmail?.accountId === id ? deps.gmail : undefined
+  if (gmail && (await gmail.credentialValid())) {
+    const report = await runApiPass(deps, gmail, id)
+    if (report) return report
+  }
+  if (account.password === undefined) {
+    await deps.sql`UPDATE accounts SET last_error = 'awaiting_consent', last_sync_at = now() WHERE id = ${id}`
+    return undefined
+  }
   const started = now()
   await deps.sql`
     UPDATE accounts SET status = CASE WHEN status = 'pending' THEN 'syncing' ELSE status END,

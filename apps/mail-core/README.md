@@ -9,6 +9,7 @@ truth; the mirror can be rebuilt by a sync. The repo's root README.md covers the
 | ------------------------------------------- | -------------------------------------------------------- | ---------------------- | ------------------------------ |
 | Proton (Bridge, one credential per address) | every folder, `Labels/*` included; not All Mail, Starred | Message-ID per account | the folders a message sits in  |
 | Gmail (IMAP)                                | All Mail, Spam, Trash (by special-use)                   | X-GM-MSGID             | X-GM-LABELS plus Spam or Trash |
+| Gmail (API)                                 | the whole mailbox, spam and trash included, no folders   | X-GM-MSGID (hex id)    | Gmail's label ids and names    |
 
 A pass per account every `SYNC_INTERVAL_MS` (60 s): UID SEARCH per folder against the stored UIDs, headers of new
 UIDs newest first (4,000 a pass), then bodies for the rest of a 45 s budget: only the classification window's while
@@ -18,21 +19,54 @@ than 25 MB keeps its headers and gets no stored body.
 Mail of the last `CLASSIFY_WINDOW_DAYS` (30) is classified (category, tier, summary) and filed into topics when
 `LLM_BASE_URL`, `LLM_API_KEY` and `LLM_MODEL` are set; older mail waits for the cleanup.
 
+## Gmail through the API
+
+When `GOOGLE_*` is set, the one Google account (`GOOGLE_ACCOUNT`, default the first Gmail IMAP user) is read through
+the Gmail API instead of IMAP, from the owner's Personal-mode Google project. Consent happens once: open
+`/oauth/google/init` on the mail door in a browser; Google returns to `/oauth/google/callback`, which checks that the
+token's e-mail is the configured account and stores the refresh token encrypted (AES-256-GCM, `GOOGLE_TOKEN_KEY`).
+Scopes: `gmail.modify`, `calendar.events`, `calendar.calendarlist.readonly`, `openid`, `email`. Both paths are
+public (no bearer); a one-shot state with PKCE guards the return.
+
+| Step                | What                                                                                                                                                                         |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| First pass          | `history` cursor from `users.getProfile`, then `messages.list` (spam and trash included); ids go to `gmail_backlog` newest first                                             |
+| Every pass          | `history.list` from the stored id (new, label, deleted); then the backlog drains within 45 s: `messages.get` raw once per new message, `minimal` for relabels                |
+| History expired     | HTTP 404 on `history.list` clears the cursor: one full listing, vanished messages are marked gone, known ones are relabelled                                                 |
+| Identity and labels | the API id is the hex of X-GM-MSGID, so rows are `gm:<decimal>` as over IMAP. Labels are Gmail's: system ids (`INBOX`, `CATEGORY_PROMOTIONS`, `UNREAD`) and user label names |
+| Credential refused  | `invalid_grant` marks it invalid once: `/accounts` shows `reauth_required`, nothing retries, IMAP takes over if its app password is set. A new consent clears it             |
+
+Raw source and attachments of an API account are read with `messages.get` (attachments are cut from the source in MIME
+order). The sync is read-only: the Gmail client has an allowlist of GET endpoints and `test/no-send.test.ts` fails when
+either of Gmail's send calls is named anywhere in `src/`.
+
+## Calendar
+
+Live reads from Google Calendar with the same credential; nothing is stored. Titles, descriptions and locations are
+written by other people, so the answer carries `untrusted: true`.
+
+| Route                         | Answer                                                                                                                                                                  |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/calendar/calendars` | id, name, `primary`, `selected`, access role, time zone                                                                                                                 |
+| `GET /api/calendar/events`    | `from`, `to` (a day is its start in UTC; default now and seven days on; at most 366 days), `calendars` (comma list, default the selected ones), `limit` (500, max 2000) |
+
+Recurring events arrive as single events. 409 `reauth_required` when no credential works, 502 `provider_error` when Google fails.
+
 ## API
 
 Bearer on every route but `/health`; errors are problem documents. `openapi.json` is the contract.
 
-| Route                                                | Answer                                                                                                                                                                                        |
-| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /health`                                        | `{status, version, reasons}`; `degraded` with `sync` when an account's last pass failed                                                                                                       |
-| `GET /accounts`                                      | per account: status, last error class, backfill timestamps, messages, stored bytes, bodies pending, per mailbox stored and provider counts                                                    |
-| `GET /search`                                        | `q` (full text over subject, addresses, body; websearch syntax), `from`, `to`, `after`, `before`, `account`, `folder`, `label`, `hasAttachment`, `tier`, `topic`, `thread`, `limit`, `offset` |
-| `GET /messages/:id`                                  | headers, labels, `body` (`untrusted: true`; `?html=true` adds the HTML), attachments, classification                                                                                          |
-| `GET /messages/:id/raw`                              | the RFC 822 source, fetched from the provider                                                                                                                                                 |
-| `GET /messages/:id/attachments`, `/:ordinal`         | the list (hash, text status, export status), and one attachment: from the cache, else once from the provider; `x-content-sha256` carries its hash                                             |
-| `GET /messages/:id/attachments/:ordinal/text`        | the text read from it (`untrusted: true`), or its `text_status`                                                                                                                               |
-| `POST /messages/:id/attachments/:ordinal/export`     | hands the attachment to the documents inbox now (any age, any kind); `503` while `DOCUMENTS_DIR` is unset                                                                                     |
-| `GET /threads/:id`, `GET /topics`, `GET /topics/:id` | a thread or topic with its messages                                                                                                                                                           |
+| Route                                                | Answer                                                                                                                                                                                                                                                                      |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /health`                                        | `{status, version, reasons}`; `degraded` with `sync` when an account's last pass failed                                                                                                                                                                                     |
+| `GET /accounts`                                      | per account: status (`reauth_required` when Google refused the credential), `transport` (`gmail_api` or `imap`), backlog of Gmail ids not stored yet, last error class, backfill timestamps, messages, stored bytes, bodies pending, per mailbox stored and provider counts |
+| `GET /search`                                        | `q` (full text over subject, addresses, body; websearch syntax), `from`, `to`, `after`, `before`, `account`, `folder`, `label`, `hasAttachment`, `tier`, `topic`, `thread`, `limit`, `offset`                                                                               |
+| `GET /messages/:id`                                  | headers, labels, `body` (`untrusted: true`; `?html=true` adds the HTML), attachments, classification                                                                                                                                                                        |
+| `GET /messages/:id/raw`                              | the RFC 822 source, fetched from the provider                                                                                                                                                                                                                               |
+| `GET /messages/:id/attachments`, `/:ordinal`         | the list (hash, text status, export status), and one attachment: from the cache, else once from the provider; `x-content-sha256` carries its hash                                                                                                                           |
+| `GET /messages/:id/attachments/:ordinal/text`        | the text read from it (`untrusted: true`), or its `text_status`                                                                                                                                                                                                             |
+| `POST /messages/:id/attachments/:ordinal/export`     | hands the attachment to the documents inbox now (any age, any kind); `503` while `DOCUMENTS_DIR` is unset                                                                                                                                                                   |
+| `GET /threads/:id`, `GET /topics`, `GET /topics/:id` | a thread or topic with its messages                                                                                                                                                                                                                                         |
 
 ## CLI
 
@@ -44,22 +78,24 @@ into the documents inbox. `MAIL_URL` (default the loopback port) and `MAIL_TOKEN
 
 ## Environment
 
-| Variable                                                                  | Default                      | What                                                                          |
-| ------------------------------------------------------------------------- | ---------------------------- | ----------------------------------------------------------------------------- |
-| `DATABASE_URL`                                                            | required                     | the launch script sets the socket URL of database `mail`                      |
-| `MAIL_CORE_TOKENS`                                                        | required                     | `name:token` pairs, 32+ characters each                                       |
-| `IMAP_HOST`, `IMAP_PORT`                                                  | unset, 1143                  | Bridge; unset skips Proton                                                    |
-| `IMAP_USER`, `IMAP_PASSWORD`, `IMAP_USER_<n>`, `IMAP_PASSWORD_<n>`        |                              | one pair per Proton address, any number                                       |
-| `IMAP_TLS_INSECURE`, `IMAP_TLS_CERT`                                      |                              | Bridge's self-signed certificate: accept it on the tailnet, or pin it (PEM)   |
-| `GMAIL_IMAP_USER`, `GMAIL_IMAP_APP_PASSWORD` (`_<n>`)                     |                              | one pair per Gmail account                                                    |
-| `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`                                | unset                        | classification and topics; unset leaves them off                              |
-| `SYNC_INTERVAL_MS`, `CLASSIFY_WINDOW_DAYS`                                | 60000, 30                    |                                                                               |
-| `ATTACHMENT_CACHE_DIR`                                                    | `~/.mail-core/attachments`   | content-addressed attachment cache, `<aa>/<sha256>`                           |
-| `DOCUMENTS_DIR`                                                           | unset                        | the Dokumente share root; unset turns the documents export off                |
-| `EXPORT_HORIZON_MONTHS`                                                   | 24                           | how far back the export reaches                                               |
-| `HC_BIN`, `OCR_BIN`, `OCR_LANGUAGES`                                      | `hc`, `ocrmypdf`, `deu+eng`  | the herdr core client the share is written through; OCRmyPDF (`off` disables) |
-| `PORT`, `HOST`, `APP_ENV`, `GIT_SHA`                                      | 7742, loopback, dev, unknown | `APP_ENV=prod` needs a commit sha                                             |
-| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `HOST_LABEL` | unset                        | telemetry through basalt-server                                               |
+| Variable                                                                              | Default                      | What                                                                               |
+| ------------------------------------------------------------------------------------- | ---------------------------- | ---------------------------------------------------------------------------------- |
+| `DATABASE_URL`                                                                        | required                     | the launch script sets the socket URL of database `mail`                           |
+| `MAIL_CORE_TOKENS`                                                                    | required                     | `name:token` pairs, 32+ characters each                                            |
+| `IMAP_HOST`, `IMAP_PORT`                                                              | unset, 1143                  | Bridge; unset skips Proton                                                         |
+| `IMAP_USER`, `IMAP_PASSWORD`, `IMAP_USER_<n>`, `IMAP_PASSWORD_<n>`                    |                              | one pair per Proton address, any number                                            |
+| `IMAP_TLS_INSECURE`, `IMAP_TLS_CERT`                                                  |                              | Bridge's self-signed certificate: accept it on the tailnet, or pin it (PEM)        |
+| `GMAIL_IMAP_USER`, `GMAIL_IMAP_APP_PASSWORD` (`_<n>`)                                 |                              | one pair per Gmail account                                                         |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URL`, `GOOGLE_TOKEN_KEY` | unset                        | the OAuth client and the 32-byte base64 key for the stored token; all four or none |
+| `GOOGLE_ACCOUNT`                                                                      | first Gmail IMAP user        | the Gmail address the consent must belong to; needs no app password                |
+| `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`                                            | unset                        | classification and topics; unset leaves them off                                   |
+| `SYNC_INTERVAL_MS`, `CLASSIFY_WINDOW_DAYS`                                            | 60000, 30                    |                                                                                    |
+| `ATTACHMENT_CACHE_DIR`                                                                | `~/.mail-core/attachments`   | content-addressed attachment cache, `<aa>/<sha256>`                                |
+| `DOCUMENTS_DIR`                                                                       | unset                        | the Dokumente share root; unset turns the documents export off                     |
+| `EXPORT_HORIZON_MONTHS`                                                               | 24                           | how far back the export reaches                                                    |
+| `HC_BIN`, `OCR_BIN`, `OCR_LANGUAGES`                                                  | `hc`, `ocrmypdf`, `deu+eng`  | the herdr core client the share is written through; OCRmyPDF (`off` disables)      |
+| `PORT`, `HOST`, `APP_ENV`, `GIT_SHA`                                                  | 7742, loopback, dev, unknown | `APP_ENV=prod` needs a commit sha                                                  |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `HOST_LABEL`             | unset                        | telemetry through basalt-server                                                    |
 
 ## Attachments
 

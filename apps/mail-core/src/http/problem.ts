@@ -3,6 +3,7 @@
  * `problem()`, so the route's response schema and Eden see it; `errorProblem` maps what was thrown.
  */
 import { Problem, problemResponse } from 'basalt-server/elysia'
+import { GoogleError, ReauthRequired } from '../google/errors.ts'
 import { problem as elysiaProblem, ValidationError } from 'elysia'
 
 export { Problem }
@@ -34,6 +35,22 @@ function clientError(error: unknown, status: number) {
     return { type: 'not_found', title: 'Not Found', detail: 'No route serves this request.' }
   }
   return { type: 'bad_request', title: 'Bad Request', detail: 'The request could not be read.' }
+}
+
+/** What a failed Google call answers: 409 when the consent is gone, 502 when Google fails; anything else is thrown on. */
+export function googleProblem(error: unknown) {
+  if (error instanceof ReauthRequired) {
+    return problem(
+      409,
+      'reauth_required',
+      'Conflict',
+      'The Google account needs its consent again.',
+    )
+  }
+  if (error instanceof GoogleError) {
+    return problem(502, 'provider_error', 'Bad Gateway', `Google answered ${error.code}.`)
+  }
+  throw error
 }
 
 /** The answer to a thrown error. Nothing of the error reaches the body of a server error. */

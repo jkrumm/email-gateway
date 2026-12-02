@@ -16,6 +16,16 @@ export function contractApp() {
       files: { fetch: async () => ({ kind: 'not_found' }), pathOf: () => '' },
       exportOne: async () => ({ status: 'not_found' }),
     },
+    google: {
+      auth: {
+        accountId: 'gmail:owner@example.org',
+        authorizeUrl: () => 'https://accounts.example/auth',
+        complete: async () => ({ ok: true }),
+        accessToken: async () => 'token',
+        credentialValid: async () => true,
+      },
+      calendar: { calendars: async () => [], events: async () => [] },
+    },
   })
 }
 

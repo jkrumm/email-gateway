@@ -16,7 +16,10 @@ export type AccountStatus = {
   id: string
   provider: 'proton' | 'gmail'
   address: string
-  status: 'pending' | 'syncing' | 'ok' | 'error'
+  /** 'reauth_required': Google refused the stored credential; the owner opens the consent link again. */
+  status: 'pending' | 'syncing' | 'ok' | 'error' | 'reauth_required'
+  /** How the account is read now: the Gmail API with a valid credential, IMAP otherwise. */
+  transport: 'gmail_api' | 'imap'
   lastError: string | null
   lastSyncAt: string | null
   lastSuccessAt: string | null
@@ -26,6 +29,8 @@ export type AccountStatus = {
   messages: number
   storedBytes: number
   bodiesPending: number
+  /** Gmail API ids named and not yet stored. */
+  backlog: number
   mailboxes: MailboxStatus[]
 }
 
@@ -135,7 +140,9 @@ export async function listAccounts(sql: Sql): Promise<AccountStatus[]> {
       id: string
       provider: 'proton' | 'gmail'
       address: string
-      status: AccountStatus['status']
+      status: Exclude<AccountStatus['status'], 'reauth_required'>
+      credential: 'none' | 'valid' | 'invalid'
+      backlog: number
       last_error: string | null
       last_sync_at: Date | null
       last_success_at: Date | null
@@ -151,8 +158,10 @@ export async function listAccounts(sql: Sql): Promise<AccountStatus[]> {
       (SELECT count(*) FROM messages m WHERE m.account_id = a.id AND m.gone_at IS NULL) AS messages,
       (SELECT coalesce(sum(pg_column_size(m.*)), 0) FROM messages m WHERE m.account_id = a.id) AS stored_bytes,
       (SELECT count(*) FROM messages m WHERE m.account_id = a.id AND m.gone_at IS NULL AND m.body_fetched_at IS NULL)
-        AS bodies_pending
-    FROM accounts a ORDER BY a.provider DESC, a.address
+        AS bodies_pending,
+      (SELECT count(*) FROM gmail_backlog b WHERE b.account_id = a.id AND b.kind = 'new' AND b.attempts < 5) AS backlog,
+      CASE WHEN c.account_id IS NULL THEN 'none' WHEN c.invalid_at IS NULL THEN 'valid' ELSE 'invalid' END AS credential
+    FROM accounts a LEFT JOIN google_credentials c ON c.account_id = a.id ORDER BY a.provider DESC, a.address
   `
   const mailboxes = await sql<
     {
@@ -172,7 +181,9 @@ export async function listAccounts(sql: Sql): Promise<AccountStatus[]> {
     id: account.id,
     provider: account.provider,
     address: account.address,
-    status: account.status,
+    status: account.credential === 'invalid' ? 'reauth_required' : account.status,
+    transport:
+      account.provider === 'gmail' && account.credential === 'valid' ? 'gmail_api' : 'imap',
     lastError: account.last_error,
     lastSyncAt: iso(account.last_sync_at),
     lastSuccessAt: iso(account.last_success_at),
@@ -182,6 +193,7 @@ export async function listAccounts(sql: Sql): Promise<AccountStatus[]> {
     messages: account.messages,
     storedBytes: account.stored_bytes,
     bodiesPending: account.bodies_pending,
+    backlog: account.backlog,
     mailboxes: mailboxes
       .filter((mailbox) => mailbox.account_id === account.id)
       .map((mailbox) => ({
@@ -484,20 +496,38 @@ export async function messageExists(sql: Sql, id: number): Promise<boolean> {
   return row !== undefined
 }
 
-export type Location = { accountId: string; mailbox: string; uid: number }
+/** An IMAP place (mailbox and UID), or a Gmail API id: the provider is fetched the way the account is synced. */
+export type Location =
+  | { kind: 'imap'; accountId: string; mailbox: string; uid: number }
+  | { kind: 'gmail'; accountId: string; providerId: string }
 
-/** Where to fetch a message from on the provider, the inbox first. */
+/** Where to fetch a message from on the provider: its Gmail id when the account runs on the API, else the inbox first. */
 export async function locate(sql: Sql, id: number): Promise<Location | null> {
+  const [api] = await sql<{ account_id: string; identity: string }[]>`
+    SELECT m.account_id, m.identity FROM messages m
+    JOIN google_credentials c ON c.account_id = m.account_id AND c.invalid_at IS NULL
+    WHERE m.id = ${id} AND m.gone_at IS NULL AND m.identity LIKE 'gm:%'
+  `
+  if (api) {
+    return {
+      kind: 'gmail',
+      accountId: api.account_id,
+      providerId: BigInt(api.identity.slice(3)).toString(16),
+    }
+  }
   const [row] = await sql<{ account_id: string; mailbox: string; uid: number }[]>`
     SELECT l.account_id, l.mailbox, l.uid FROM locations l JOIN messages m ON m.id = l.message_id
     WHERE l.message_id = ${id} AND m.gone_at IS NULL
     ORDER BY (l.mailbox = 'INBOX') DESC, l.mailbox LIMIT 1
   `
-  return row ? { accountId: row.account_id, mailbox: row.mailbox, uid: row.uid } : null
+  return row
+    ? { kind: 'imap', accountId: row.account_id, mailbox: row.mailbox, uid: row.uid }
+    : null
 }
 
 export type AttachmentPart = {
   part: string
+  ordinal: number
   filename: string | null
   contentType: string
   sha256: string | null
@@ -514,7 +544,13 @@ export async function attachmentPart(
     SELECT part, filename, content_type, sha256 FROM attachments WHERE message_id = ${id} AND ordinal = ${ordinal}
   `
   return row
-    ? { part: row.part, filename: row.filename, contentType: row.content_type, sha256: row.sha256 }
+    ? {
+        part: row.part,
+        ordinal,
+        filename: row.filename,
+        contentType: row.content_type,
+        sha256: row.sha256,
+      }
     : null
 }
 

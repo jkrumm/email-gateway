@@ -101,6 +101,8 @@ export type Account = {
   readonly provider: string
   readonly address: string
   readonly status: string
+  readonly transport: string
+  readonly backlog: number
   readonly lastError: string | null
   readonly lastSyncAt: string | null
   readonly lastSuccessAt: string | null

@@ -8,7 +8,8 @@ the Elysia 2 candidate that `basalt-server/versions.json` names. The two never s
 
 ## Hold these
 
-- **Sync is read-only.** EXAMINE and PEEK only (`src/sync/imap.ts`). Any write to a provider (drafts, labels, trash)
+- **Sync is read-only.** EXAMINE and PEEK only (`src/sync/imap.ts`); the Gmail client (`src/sync/gmail/api.ts`) sends GETs from an
+  allowlist and nothing in `src/` names Gmail's send calls (`test/no-send.test.ts`). Mail is never sent from here. Any write to a provider (drafts, labels, trash)
   belongs to rows mail-writes and mail-cleanup, on a separate connection, never in the sync.
 - **One row per message per account.** Identity is `gm:<X-GM-MSGID>` for Gmail, `mid:<Message-ID>` for Proton,
   a hash of date, size, sender and subject otherwise (`src/sync/identity.ts`). Copies in several folders and every
@@ -18,7 +19,11 @@ the Elysia 2 candidate that `basalt-server/versions.json` names. The two never s
   filters `gone_at IS NULL`.
 - **The model reads only the classification window** (`CLASSIFY_WINDOW_DAYS`, 30): older mail waits for the
   cleanup row. Model calls have no tools and a 30-minute hang guard, never a budget.
-- **Every route is GET, except one:** `POST …/attachments/:ordinal/export` writes only the local cache, the
+- **Gmail API accounts**: the API id (hex) and X-GM-MSGID (decimal) are the same number, so identity stays `gm:<decimal>`
+  across transports. Their rows have no `locations`; reads go by provider id. A credential Google refuses
+  (`invalid_grant`) is marked once and never retried; `reauth_required` in `/accounts` is derived from it. Tokens, codes
+  and authorization URLs are never logged.
+- **Every route is GET, except one** (the consent paths `/oauth/google/*` are the only ones without a bearer): `POST …/attachments/:ordinal/export` writes only the local cache, the
   `attachment_exports` table and the documents inbox, never the provider. One bearer per consumer (`MAIL_CORE_TOKENS`,
   built by `scripts/launch.sh` from `MAIL_CORE_TOKEN_<NAME>` refs in the host's `~/.mail-core/env.tpl`). A route that
   writes to a provider needs its own key scope (row mail-writes).
@@ -50,13 +55,15 @@ LaunchAgent plist and the host env files come from dotfiles (`make mail-core-set
 
 ## Where things are
 
-| Path               | Holds                                                                                          |
-| ------------------ | ---------------------------------------------------------------------------------------------- |
-| `src/index.ts`     | boot order: env, telemetry, migrate, compose, listen, schedules; the drain                     |
-| `src/sync/`        | IMAP port and adapter, folder choice, per-account pass, ingest, bodies, the loop               |
-| `src/classify/`    | the model port (prompts shared with `../../src/enrich`, `../../src/llm`) and the window worker |
-| `src/read/`        | the read queries and the live provider fetch (raw source, attachments)                         |
-| `src/attachments/` | the blob cache, text and OCR, the text worker, document rules and export, the share writer     |
-| `src/http/`        | routes with `t` schemas per status, problem documents, the OpenAPI route                       |
-| `src/cli/`         | the `mail` CLI over the API                                                                    |
-| `migrations/`      | the schema, the `messages_v` / `attachments_v` views granted to `mail_read`                    |
+| Path               | Holds                                                                                                                               |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `src/index.ts`     | boot order: env, telemetry, migrate, compose, listen, schedules; the drain                                                          |
+| `src/sync/`        | IMAP port and adapter, folder choice, per-account pass, ingest, bodies, the loop; `gmail/` the API client, message mapping and pass |
+| `src/google/`      | OAuth (consent, token store, refresh), token encryption, the errors the Google adapters throw                                       |
+| `src/calendar/`    | the Calendar read adapter                                                                                                           |
+| `src/classify/`    | the model port (prompts shared with `../../src/enrich`, `../../src/llm`) and the window worker                                      |
+| `src/read/`        | the read queries and the live provider fetch (raw source, attachments)                                                              |
+| `src/attachments/` | the blob cache, text and OCR, the text worker, document rules and export, the share writer                                          |
+| `src/http/`        | routes with `t` schemas per status, problem documents, the OpenAPI route                                                            |
+| `src/cli/`         | the `mail` CLI over the API                                                                                                         |
+| `migrations/`      | the schema, the `messages_v` / `attachments_v` views granted to `mail_read`                                                         |

@@ -7,6 +7,12 @@ import { initialTextStatus } from '../attachments/kinds.ts'
 import { identityOf } from './identity.ts'
 import type { HeaderRecord } from './imap.ts'
 
+/** A message as the provider describes it, without where it sits (an IMAP UID). */
+export type MessageRecord = Omit<HeaderRecord, 'uid'>
+
+/** Where an IMAP message sits; the Gmail API has no such place. */
+type Placement = { readonly mailbox: string; readonly uid: number }
+
 export type IngestContext = {
   readonly accountId: string
   readonly mailbox: string
@@ -17,8 +23,9 @@ export type IngestContext = {
 /** Inserts or re-sights one message and its location; returns the message's row id. */
 async function upsertMessage(
   tx: Tx,
-  context: IngestContext,
-  record: HeaderRecord,
+  accountId: string,
+  placement: Placement | null,
+  record: MessageRecord,
 ): Promise<{ id: number; inserted: boolean }> {
   const identity = identityOf(record)
   const addresses = [record.fromAddr, record.fromName ?? '', ...record.to, ...record.cc].join(' ')
@@ -29,7 +36,7 @@ async function upsertMessage(
       account_id, identity, message_id, in_reply_to, refs, subject, from_addr, from_name, to_addrs, cc_addrs,
       addresses, date, size, has_attachments, flags, provider_labels, list_id, list_unsubscribe, list_unsubscribe_post
     ) VALUES (
-      ${context.accountId}, ${identity}, ${record.messageId ?? null}, ${record.inReplyTo ?? null},
+      ${accountId}, ${identity}, ${record.messageId ?? null}, ${record.inReplyTo ?? null},
       ${tx.array([...record.references])}::text[], ${record.subject}, ${record.fromAddr}, ${record.fromName},
       ${tx.array([...record.to])}::text[], ${tx.array([...record.cc])}::text[], ${addresses}, ${record.date},
       ${record.size}, ${hasAttachments}, ${tx.array([...record.flags])}::text[], ${tx.array([...labels])}::text[],
@@ -43,15 +50,18 @@ async function upsertMessage(
     RETURNING id, (xmax = 0) AS inserted
   `
   if (!row) throw new Error('message upsert returned no row')
-  await tx`
-    INSERT INTO locations (account_id, mailbox, uid, message_id)
-    VALUES (${context.accountId}, ${context.mailbox}, ${record.uid}, ${row.id})
-    ON CONFLICT (account_id, mailbox, uid) DO UPDATE SET message_id = EXCLUDED.message_id
-  `
+  if (placement) {
+    await tx`UPDATE messages SET imap_seen = true WHERE id = ${row.id} AND NOT imap_seen`
+    await tx`
+      INSERT INTO locations (account_id, mailbox, uid, message_id)
+      VALUES (${accountId}, ${placement.mailbox}, ${placement.uid}, ${row.id})
+      ON CONFLICT (account_id, mailbox, uid) DO UPDATE SET message_id = EXCLUDED.message_id
+    `
+  }
   return row
 }
 
-async function insertAttachments(tx: Tx, messageId: number, record: HeaderRecord): Promise<void> {
+async function insertAttachments(tx: Tx, messageId: number, record: MessageRecord): Promise<void> {
   for (const attachment of record.attachments) {
     await tx`
       INSERT INTO attachments (message_id, ordinal, part, filename, content_type, size, inline, text_status)
@@ -71,7 +81,7 @@ export async function linkThread(
   tx: Tx,
   accountId: string,
   messageId: number,
-  record: HeaderRecord,
+  record: MessageRecord,
 ): Promise<number> {
   if (record.gmailThreadId) {
     const [thread] = await tx<{ id: number }[]>`
@@ -130,7 +140,12 @@ export async function ingestHeaders(
   return sql.begin(async (tx) => {
     const touched: number[] = []
     for (const record of records) {
-      const { id, inserted } = await upsertMessage(tx, context, record)
+      const { id, inserted } = await upsertMessage(
+        tx,
+        context.accountId,
+        { mailbox: context.mailbox, uid: record.uid },
+        record,
+      )
       touched.push(id)
       if (!inserted) continue
       await insertAttachments(tx, id, record)
@@ -173,8 +188,59 @@ export async function markGone(sql: Sql, accountId: string): Promise<number[]> {
   const rows = await sql<{ id: number }[]>`
     UPDATE messages m SET gone_at = now()
     WHERE m.account_id = ${accountId} AND m.gone_at IS NULL
-      AND NOT EXISTS (SELECT 1 FROM locations l WHERE l.message_id = m.id)
+      AND m.imap_seen AND NOT EXISTS (SELECT 1 FROM locations l WHERE l.message_id = m.id)
     RETURNING m.id
   `
   return rows.map((row) => row.id)
+}
+
+/** What the Gmail API gave for one message beyond its headers: the parsed body, ready to store. */
+export type ApiBody = { readonly text: string | null; readonly html: string | null }
+
+/**
+ * Writes one message the Gmail API delivered: the row, attachments, thread, body and its place in the classification
+ * queue, with its labels set from the provider's list alone (the API has no folders). Safe to run again: a message the
+ * IMAP sync stored first is updated, not duplicated, because both name it by X-GM-MSGID.
+ */
+export async function ingestApiMessage(
+  sql: Sql,
+  input: {
+    readonly accountId: string
+    readonly record: MessageRecord
+    readonly body: ApiBody
+    readonly classifyFrom: Date
+  },
+): Promise<number> {
+  const { accountId, record, body } = input
+  return sql.begin(async (tx) => {
+    const { id, inserted } = await upsertMessage(tx, accountId, null, record)
+    await tx`
+      UPDATE messages SET body_text = ${body.text}, body_html = ${body.html}, body_fetched_at = now(),
+        body_error = NULL, gone_at = NULL, size = COALESCE(size, ${record.size}),
+        provider_labels = ${tx.array([...(record.gmailLabels ?? [])])}::text[],
+        flags = ${tx.array([...record.flags])}::text[], updated_at = now()
+      WHERE id = ${id}
+    `
+    if (inserted) {
+      await insertAttachments(tx, id, record)
+      await linkThread(tx, accountId, id, record)
+      if (record.date && record.date >= input.classifyFrom) {
+        await tx`INSERT INTO classifications (message_id) VALUES (${id}) ON CONFLICT (message_id) DO NOTHING`
+      }
+    }
+    await setApiLabels(tx, [id])
+    return id
+  })
+}
+
+/** The label set of Gmail API messages is the provider's list as stored: there are no folders to add. */
+export async function setApiLabels(tx: Tx, messageIds: readonly number[]): Promise<void> {
+  if (messageIds.length === 0) return
+  const ids = tx.array([...new Set(messageIds)])
+  await tx`DELETE FROM message_labels WHERE message_id = ANY(${ids}::int[])`
+  await tx`
+    INSERT INTO message_labels (message_id, label)
+    SELECT m.id, label FROM messages m, unnest(m.provider_labels) AS label WHERE m.id = ANY(${ids}::int[])
+    ON CONFLICT DO NOTHING
+  `
 }

@@ -16,7 +16,7 @@ import {
   messageExists,
   searchMessages,
 } from '../read/queries.ts'
-import { guardedProblems, Problem, problem } from './problem.ts'
+import { googleProblem, guardedProblems, Problem, problem } from './problem.ts'
 
 export type MailPorts = {
   readonly sql: Sql
@@ -48,7 +48,9 @@ const account = t.Object({
     t.Literal('syncing'),
     t.Literal('ok'),
     t.Literal('error'),
+    t.Literal('reauth_required'),
   ]),
+  transport: t.Union([t.Literal('gmail_api'), t.Literal('imap')]),
   lastError: nullableString,
   lastSyncAt: nullableString,
   lastSuccessAt: nullableString,
@@ -58,6 +60,7 @@ const account = t.Object({
   messages: t.Number(),
   storedBytes: t.Number(),
   bodiesPending: t.Number(),
+  backlog: t.Number(),
   mailboxes: t.Array(mailbox),
 })
 
@@ -275,6 +278,7 @@ export function mailRoutes(ports: MailPorts) {
         response: {
           200: binary('MessageSource'),
           404: Problem,
+          409: Problem,
           422: Problem,
           502: Problem,
           ...guardedProblems,
@@ -283,7 +287,12 @@ export function mailRoutes(ports: MailPorts) {
       async ({ params }) => {
         const location = await locate(sql, params.id)
         if (!location) return notFound('message')
-        const source = await live.source(location)
+        const fetched = await live.source(location).then(
+          (value) => ({ value }),
+          (error: unknown) => ({ error }),
+        )
+        if ('error' in fetched) return googleProblem(fetched.error)
+        const source = fetched.value
         if (!source)
           return problem(
             502,
@@ -317,13 +326,19 @@ export function mailRoutes(ports: MailPorts) {
         response: {
           200: binary('AttachmentContent'),
           404: Problem,
+          409: Problem,
           422: Problem,
           502: Problem,
           ...guardedProblems,
         },
       },
       async ({ params }) => {
-        const outcome = await files.fetch(params.id, params.ordinal)
+        const fetched = await files.fetch(params.id, params.ordinal).then(
+          (value) => ({ value }),
+          (error: unknown) => ({ error }),
+        )
+        if ('error' in fetched) return googleProblem(fetched.error)
+        const outcome = fetched.value
         if (outcome.kind === 'not_found') return notFound('attachment')
         if (outcome.kind === 'provider_missing')
           return problem(

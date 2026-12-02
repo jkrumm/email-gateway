@@ -7,17 +7,29 @@ import { parseTokens, type NamedToken } from 'basalt-server/elysia'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
+import { parseTokenKey } from './google/crypto.ts'
 
 export type AccountConfig = {
   readonly provider: 'proton' | 'gmail'
   readonly address: string
-  readonly password: string
+  /** Undefined for a Gmail account that is read through the API only (no app password). */
+  readonly password: string | undefined
   readonly host: string
   readonly port: number
   /** 'starttls' for Bridge, 'implicit' for Gmail */
   readonly tls: 'starttls' | 'implicit'
   readonly tlsInsecure: boolean
   readonly tlsCert: string | undefined
+}
+
+export type GoogleConfig = {
+  readonly clientId: string
+  readonly clientSecret: string
+  readonly redirectUrl: string
+  /** AES-256 key for the stored refresh token. */
+  readonly tokenKey: Buffer
+  /** The Gmail address the consent must belong to, lowercase. */
+  readonly account: string
 }
 
 export type LlmConfig = {
@@ -37,6 +49,7 @@ export type Env = {
   readonly otlpEndpoint: string | undefined
   readonly otlpHeaders: string | undefined
   readonly accounts: readonly AccountConfig[]
+  readonly google: GoogleConfig | undefined
   readonly llm: LlmConfig | undefined
   readonly syncIntervalMs: number
   readonly classifyWindowDays: number
@@ -73,6 +86,11 @@ const schema = z.object({
   IMAP_TLS_CERT: z.string().optional(),
   GMAIL_IMAP_HOST: z.string().default('imap.gmail.com'),
   GMAIL_IMAP_PORT: z.coerce.number().int().min(1).max(65_535).default(993),
+  GOOGLE_CLIENT_ID: z.string().optional(),
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
+  GOOGLE_REDIRECT_URL: z.url().optional(),
+  GOOGLE_TOKEN_KEY: z.string().optional(),
+  GOOGLE_ACCOUNT: z.string().optional(),
   LLM_BASE_URL: z.url().optional(),
   LLM_API_KEY: z.string().optional(),
   LLM_MODEL: z.string().optional(),
@@ -139,9 +157,57 @@ function accountsFrom(
   return accounts
 }
 
+/**
+ * The Google OAuth client and the one account it serves. All four of client id, secret, redirect URL and token key
+ * turn it on; some of them alone is a mistake worth stopping the boot for. The account is GOOGLE_ACCOUNT, else the
+ * first Gmail IMAP user.
+ */
+function googleFrom(
+  parsed: z.infer<typeof schema>,
+  accounts: readonly AccountConfig[],
+): GoogleConfig | undefined {
+  const named = {
+    GOOGLE_CLIENT_ID: parsed.GOOGLE_CLIENT_ID,
+    GOOGLE_CLIENT_SECRET: parsed.GOOGLE_CLIENT_SECRET,
+    GOOGLE_REDIRECT_URL: parsed.GOOGLE_REDIRECT_URL,
+    GOOGLE_TOKEN_KEY: parsed.GOOGLE_TOKEN_KEY,
+  }
+  const missing = Object.entries(named).filter(([, value]) => !value)
+  if (missing.length === Object.keys(named).length) return undefined
+  if (missing.length > 0) {
+    throw new Error(
+      `${missing.map(([key]) => key).join(', ')}: required with the other GOOGLE_ variables`,
+    )
+  }
+  const account =
+    parsed.GOOGLE_ACCOUNT?.toLowerCase() ??
+    accounts.find((candidate) => candidate.provider === 'gmail')?.address.toLowerCase()
+  if (!account) throw new Error('GOOGLE_ACCOUNT: required when no Gmail IMAP account is set')
+  return {
+    clientId: parsed.GOOGLE_CLIENT_ID!,
+    clientSecret: parsed.GOOGLE_CLIENT_SECRET!,
+    redirectUrl: parsed.GOOGLE_REDIRECT_URL!,
+    tokenKey: parseTokenKey(parsed.GOOGLE_TOKEN_KEY!),
+    account,
+  }
+}
+
 function llmFrom(parsed: z.infer<typeof schema>): LlmConfig | undefined {
   const { LLM_BASE_URL: baseUrl, LLM_API_KEY: apiKey, LLM_MODEL: model } = parsed
   return baseUrl && apiKey && model ? { baseUrl, apiKey, model } : undefined
+}
+
+function apiOnlyGmail(address: string, parsed: z.infer<typeof schema>): AccountConfig {
+  return {
+    provider: 'gmail',
+    address,
+    password: undefined,
+    host: parsed.GMAIL_IMAP_HOST,
+    port: parsed.GMAIL_IMAP_PORT,
+    tls: 'implicit',
+    tlsInsecure: false,
+    tlsCert: undefined,
+  }
 }
 
 export function parseEnv(source: Readonly<Record<string, string | undefined>>): Env {
@@ -158,6 +224,14 @@ export function parseEnv(source: Readonly<Record<string, string | undefined>>): 
     )
   }
   const env = parsed.data
+  const imapAccounts = accountsFrom(set, env)
+  const google = googleFrom(env, imapAccounts)
+  // The Google account is a Gmail account even when it has no app password: the API reads it.
+  const accounts =
+    google &&
+    !imapAccounts.some((a) => a.provider === 'gmail' && a.address.toLowerCase() === google.account)
+      ? [...imapAccounts, apiOnlyGmail(google.account, env)]
+      : imapAccounts
   if (env.APP_ENV === 'prod' && !/^[0-9a-f]{7,40}$/.test(env.GIT_SHA)) {
     throw new Error('GIT_SHA: a commit sha is required with APP_ENV=prod')
   }
@@ -171,7 +245,8 @@ export function parseEnv(source: Readonly<Record<string, string | undefined>>): 
     hostLabel: env.HOST_LABEL,
     otlpEndpoint: env.OTEL_EXPORTER_OTLP_ENDPOINT,
     otlpHeaders: env.OTEL_EXPORTER_OTLP_HEADERS,
-    accounts: accountsFrom(set, env),
+    accounts,
+    google,
     llm: llmFrom(env),
     syncIntervalMs: env.SYNC_INTERVAL_MS,
     classifyWindowDays: env.CLASSIFY_WINDOW_DAYS,

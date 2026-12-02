@@ -195,7 +195,17 @@ async function readAll(stream: NodeJS.ReadableStream): Promise<Uint8Array> {
   return Buffer.concat(chunks)
 }
 
+/** The account has no IMAP credential (a Gmail account read through the API only). */
+export class ImapNotConfigured extends Error {
+  readonly code = 'imap_not_configured'
+  constructor() {
+    super('imap: no credential configured')
+    this.name = 'ImapNotConfigured'
+  }
+}
+
 export const connectImap: ImapConnect = async (account) => {
+  if (account.password === undefined) throw new ImapNotConfigured()
   const implicit = account.tls === 'implicit'
   const client = new ImapFlow({
     host: account.host,

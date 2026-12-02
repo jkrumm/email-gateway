@@ -9,9 +9,13 @@ import { hcShareWriter } from './attachments/share.ts'
 import { extractBatch, startLoop, type Loop } from './attachments/worker.ts'
 import { createLlmClassifier } from './classify/model.ts'
 import { startClassifier, type ClassifyLoop } from './classify/worker.ts'
+import { createCalendar } from './calendar/google.ts'
 import { createSql } from './db/client.ts'
 import type { Env } from './env.ts'
+import { createGoogleAuth } from './google/auth.ts'
 import { createLiveMail } from './read/live.ts'
+import { createGmailApi } from './sync/gmail/api.ts'
+import { createGmailTransport } from './sync/gmail/transport.ts'
 import { connectImap, type ImapConnect } from './sync/imap.ts'
 import { registerAccounts, startSync, type SyncLoop } from './sync/scheduler.ts'
 
@@ -29,6 +33,8 @@ export type ComposeOptions = {
   readonly log: (line: string) => void
   /** replaces the IMAP connection; for tests */
   readonly connect?: ImapConnect
+  /** replaces fetch for every Google call; for tests */
+  readonly fetch?: (input: string, init?: RequestInit) => Promise<Response>
 }
 
 const CLASSIFY_IDLE_MS = 30_000
@@ -41,10 +47,30 @@ export async function compose(env: Env, options: ComposeOptions): Promise<Compos
   const sql = createSql(env.databaseUrl)
   const connect = options.connect ?? connectImap
   await registerAccounts(sql, env.accounts)
+  const google = env.google && {
+    auth: createGoogleAuth({
+      sql,
+      config: env.google,
+      accountId: `gmail:${env.google.account}`,
+      ...(options.fetch ? { fetch: options.fetch } : {}),
+    }),
+  }
+  const gmailApi =
+    google &&
+    createGmailApi({
+      accessToken: (fresh) => google.auth.accessToken(fresh),
+      ...(options.fetch ? { fetch: options.fetch } : {}),
+    })
+  const gmail =
+    google && gmailApi ? createGmailTransport({ sql, auth: google.auth, api: gmailApi }) : undefined
   let sync: SyncLoop | undefined
   let classify: ClassifyLoop | undefined
   const loops: Loop[] = []
-  const live = createLiveMail(env.accounts, connect)
+  const live = createLiveMail(
+    env.accounts,
+    connect,
+    google && gmailApi ? { accountId: google.auth.accountId, api: gmailApi } : undefined,
+  )
   const files = createAttachmentFiles({ sql, live, blobs: createBlobStore(env.attachmentCacheDir) })
   const ocr = env.ocrBin
     ? createOcrmypdf({ bin: env.ocrBin, languages: env.ocrLanguages })
@@ -69,12 +95,20 @@ export async function compose(env: Env, options: ComposeOptions): Promise<Compos
         files,
         exportOne: exporter ? (target) => exportOne(exporter, target) : undefined,
       },
+      google: google && {
+        auth: google.auth,
+        calendar: createCalendar({
+          accessToken: (fresh) => google.auth.accessToken(fresh),
+          ...(options.fetch ? { fetch: options.fetch } : {}),
+        }),
+      },
     },
     start: () => {
       sync = startSync({
         sql,
         accounts: env.accounts,
         connect,
+        gmail,
         intervalMs: env.syncIntervalMs,
         classifyWindowDays: env.classifyWindowDays,
         log: options.log,

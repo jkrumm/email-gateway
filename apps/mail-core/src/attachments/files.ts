@@ -56,7 +56,7 @@ export function createAttachmentFiles(deps: {
           }
         }
       }
-      const download = await live.attachment(location, part.part)
+      const download = await live.attachment(location, part)
       if (!download) return { kind: 'provider_missing' }
       const sha256 =
         options.keep === false ? sha256Hex(download.content) : await blobs.put(download.content)

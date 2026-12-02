@@ -365,6 +365,8 @@ describe('text output', () => {
       provider: 'proton',
       address: 'me@example.com',
       status: 'error',
+      transport: 'imap',
+      backlog: 0,
       lastError: 'login failed',
       lastSyncAt: null,
       lastSuccessAt: null,
@@ -384,8 +386,8 @@ describe('text output', () => {
     })
     expect(result.stdout).toBe(
       [
-        'acc-1  me@example.com  proton  error',
-        '  messages 10, bodies pending 2, stored 2048 bytes',
+        'acc-1  me@example.com  proton  error  via imap',
+        '  messages 10, bodies pending 2, backlog 0, stored 2048 bytes',
         '  last sync never, last success never',
         '  error: login failed',
         '  INBOX  stored 10/?  pending headers 0',

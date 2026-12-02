@@ -144,8 +144,8 @@ function attachmentsOf(attachments: readonly AttachmentInfo[]): string {
 function accountLines(account: Account): string[] {
   const error = account.lastError ? [`  error: ${oneLine(account.lastError)}`] : []
   return [
-    `${account.id}  ${oneLine(account.address)}  ${account.provider}  ${account.status}`,
-    `  messages ${account.messages}, bodies pending ${account.bodiesPending}, stored ${account.storedBytes} bytes`,
+    `${account.id}  ${oneLine(account.address)}  ${account.provider}  ${account.status}  via ${account.transport}`,
+    `  messages ${account.messages}, bodies pending ${account.bodiesPending}, backlog ${account.backlog}, stored ${account.storedBytes} bytes`,
     `  last sync ${account.lastSyncAt ?? 'never'}, last success ${account.lastSuccessAt ?? 'never'}`,
     ...error,
     ...mailboxLines(account.mailboxes),

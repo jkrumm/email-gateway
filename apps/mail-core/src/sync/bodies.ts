@@ -3,7 +3,7 @@
  * stored, so search covers the body and a read needs no provider round trip. Newest first; a message the server no
  * longer has is tried again on a later pass, at most five times.
  */
-import PostalMime from 'postal-mime'
+import PostalMime, { type Email } from 'postal-mime'
 import type { Sql } from '../db/client.ts'
 import type { ImapSession } from './imap.ts'
 
@@ -26,13 +26,16 @@ type Pending = { id: number; size: number | null; mailbox: string; uid: number }
 
 const clean = (value: string | null | undefined) => (value ? value.replaceAll('\u0000', '') : null)
 
-export async function parseBody(
-  source: Uint8Array,
-): Promise<{ text: string | null; html: string | null }> {
-  const email = await PostalMime.parse(source)
+export function bodyOf(email: Email): { text: string | null; html: string | null } {
   const html = clean(email.html)
   const text = clean(email.text) ?? (html ? htmlToText(html) : null)
   return { text, html }
+}
+
+export async function parseBody(
+  source: Uint8Array,
+): Promise<{ text: string | null; html: string | null }> {
+  return bodyOf(await PostalMime.parse(source))
 }
 
 function htmlToText(html: string): string {
