@@ -3,6 +3,7 @@
  * attachments, its thread, its place in the classification queue. Runs inside the caller's transaction.
  */
 import type { Sql, Tx } from '../db/client.ts'
+import { initialTextStatus } from '../attachments/kinds.ts'
 import { identityOf } from './identity.ts'
 import type { HeaderRecord } from './imap.ts'
 
@@ -53,9 +54,9 @@ async function upsertMessage(
 async function insertAttachments(tx: Tx, messageId: number, record: HeaderRecord): Promise<void> {
   for (const attachment of record.attachments) {
     await tx`
-      INSERT INTO attachments (message_id, ordinal, part, filename, content_type, size, inline)
+      INSERT INTO attachments (message_id, ordinal, part, filename, content_type, size, inline, text_status)
       VALUES (${messageId}, ${attachment.ordinal}, ${attachment.part}, ${attachment.filename},
-              ${attachment.contentType}, ${attachment.size}, ${attachment.inline})
+              ${attachment.contentType}, ${attachment.size}, ${attachment.inline}, ${initialTextStatus(attachment)})
       ON CONFLICT (message_id, ordinal) DO NOTHING
     `
   }

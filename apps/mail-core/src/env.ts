@@ -4,6 +4,8 @@
  * one credential per address); Gmail as GMAIL_IMAP_USER / GMAIL_IMAP_APP_PASSWORD, likewise numbered.
  */
 import { parseTokens, type NamedToken } from 'basalt-server/elysia'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { z } from 'zod'
 
 export type AccountConfig = {
@@ -38,6 +40,16 @@ export type Env = {
   readonly llm: LlmConfig | undefined
   readonly syncIntervalMs: number
   readonly classifyWindowDays: number
+  /** where attachment bytes are cached */
+  readonly attachmentCacheDir: string
+  /** the Dokumente share root; unset leaves the export to the documents inbox off */
+  readonly documentsDir: string | undefined
+  readonly exportHorizonMonths: number
+  /** the herdr core's client, through which the share is written */
+  readonly hcBin: string
+  /** OCRmyPDF; undefined when OCR is off */
+  readonly ocrBin: string | undefined
+  readonly ocrLanguages: string
 }
 
 const flag = z
@@ -66,6 +78,12 @@ const schema = z.object({
   LLM_MODEL: z.string().optional(),
   SYNC_INTERVAL_MS: z.coerce.number().int().min(5_000).default(60_000),
   CLASSIFY_WINDOW_DAYS: z.coerce.number().int().min(0).default(30),
+  ATTACHMENT_CACHE_DIR: z.string().optional(),
+  DOCUMENTS_DIR: z.string().optional(),
+  EXPORT_HORIZON_MONTHS: z.coerce.number().int().min(1).max(600).default(24),
+  HC_BIN: z.string().default('hc'),
+  OCR_BIN: z.string().default('ocrmypdf'),
+  OCR_LANGUAGES: z.string().default('deu+eng'),
 })
 
 /** IMAP_USER, IMAP_USER_2, IMAP_USER_3, ...: the suffixes present, in order, with no cap. */
@@ -157,7 +175,17 @@ export function parseEnv(source: Readonly<Record<string, string | undefined>>): 
     llm: llmFrom(env),
     syncIntervalMs: env.SYNC_INTERVAL_MS,
     classifyWindowDays: env.CLASSIFY_WINDOW_DAYS,
+    attachmentCacheDir: cacheDir(env),
+    documentsDir: env.DOCUMENTS_DIR,
+    exportHorizonMonths: env.EXPORT_HORIZON_MONTHS,
+    hcBin: env.HC_BIN,
+    ocrBin: env.OCR_BIN === 'off' ? undefined : env.OCR_BIN,
+    ocrLanguages: env.OCR_LANGUAGES,
   }
+}
+
+function cacheDir(env: z.infer<typeof schema>): string {
+  return env.ATTACHMENT_CACHE_DIR ?? join(homedir(), '.mail-core', 'attachments')
 }
 
 export function accountId(account: Pick<AccountConfig, 'provider' | 'address'>): string {

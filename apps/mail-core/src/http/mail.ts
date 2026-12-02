@@ -1,9 +1,11 @@
 /** The read API: accounts, search, a message with its raw source and attachments, threads and topics. */
 import { Elysia, t } from 'elysia'
 import type { Sql } from '../db/client.ts'
+import type { AttachmentFiles } from '../attachments/files.ts'
+import type { ExportOutcome } from '../attachments/export.ts'
 import type { LiveMail } from '../read/live.ts'
 import {
-  attachmentPart,
+  attachmentText,
   getMessage,
   getThread,
   getTopic,
@@ -16,7 +18,15 @@ import {
 } from '../read/queries.ts'
 import { guardedProblems, Problem, problem } from './problem.ts'
 
-export type MailPorts = { readonly sql: Sql; readonly live: LiveMail }
+export type MailPorts = {
+  readonly sql: Sql
+  readonly live: LiveMail
+  readonly files: AttachmentFiles
+  /** hands one attachment to the documents inbox; undefined while DOCUMENTS_DIR is unset */
+  readonly exportOne:
+    | ((target: { messageId: number; ordinal: number }) => Promise<ExportOutcome>)
+    | undefined
+}
 
 const nullableString = t.Union([t.String(), t.Null()])
 const nullableNumber = t.Union([t.Number(), t.Null()])
@@ -76,6 +86,30 @@ const attachment = t.Object({
   contentType: t.String(),
   size: nullableNumber,
   inline: t.Boolean(),
+  sha256: nullableString,
+  textStatus: t.Union([
+    t.Literal('pending'),
+    t.Literal('done'),
+    t.Literal('scan'),
+    t.Literal('skipped'),
+    t.Literal('failed'),
+  ]),
+  exportStatus: t.Union([
+    t.Literal('exported'),
+    t.Literal('duplicate'),
+    t.Literal('failed'),
+    t.Null(),
+  ]),
+})
+
+const topicDocument = t.Object({
+  messageId: t.Number(),
+  ordinal: t.Number(),
+  filename: nullableString,
+  sha256: t.String(),
+  name: nullableString,
+  status: t.Union([t.Literal('exported'), t.Literal('duplicate')]),
+  date: nullableString,
 })
 
 const classification = t.Object({
@@ -147,6 +181,10 @@ const searchQuery = t.Object({
 })
 
 const idParams = t.Object({ id: t.Numeric({ minimum: 1 }) })
+const ordinalParams = t.Object({
+  id: t.Numeric({ minimum: 1 }),
+  ordinal: t.Numeric({ minimum: 1 }),
+})
 
 /** A binary answer; the contract maps the title to its content type. */
 const binary = (title: string) => t.Unsafe<Response>(t.String({ format: 'binary', title }))
@@ -168,7 +206,7 @@ function headerFilename(name: string | null, fallback: string): string {
 }
 
 export function mailRoutes(ports: MailPorts) {
-  const { sql, live } = ports
+  const { sql, live, files } = ports
   return new Elysia()
     .get(
       '/accounts',
@@ -275,7 +313,7 @@ export function mailRoutes(ports: MailPorts) {
     .get(
       '/messages/:id/attachments/:ordinal',
       {
-        params: t.Object({ id: t.Numeric({ minimum: 1 }), ordinal: t.Numeric({ minimum: 1 }) }),
+        params: ordinalParams,
         response: {
           200: binary('AttachmentContent'),
           404: Problem,
@@ -285,30 +323,103 @@ export function mailRoutes(ports: MailPorts) {
         },
       },
       async ({ params }) => {
-        const [location, part] = await Promise.all([
-          locate(sql, params.id),
-          attachmentPart(sql, params.id, params.ordinal),
-        ])
-        if (!location || !part) return notFound('attachment')
-        const download = await live.attachment(location, part.part)
-        if (!download)
+        const outcome = await files.fetch(params.id, params.ordinal)
+        if (outcome.kind === 'not_found') return notFound('attachment')
+        if (outcome.kind === 'provider_missing')
           return problem(
             502,
             'provider_missing',
             'Bad Gateway',
             'The provider no longer has this attachment.',
           )
-        const filename = headerFilename(
-          part.filename ?? download.filename,
-          `attachment-${params.ordinal}`,
-        )
-        return new Response(download.content, {
+        const { file } = outcome
+        const filename = headerFilename(file.filename, `attachment-${params.ordinal}`)
+        return new Response(file.bytes, {
           headers: {
-            'content-type': part.contentType || download.contentType,
+            'content-type': file.contentType,
             'content-disposition': `attachment; filename="${filename}"`,
+            'x-content-sha256': file.sha256,
             'x-content-type-options': 'nosniff',
           },
         })
+      },
+    )
+    .get(
+      '/messages/:id/attachments/:ordinal/text',
+      {
+        params: ordinalParams,
+        response: {
+          200: t.Object({
+            untrusted: t.Literal(true),
+            status: t.String(),
+            pages: nullableNumber,
+            text: nullableString,
+          }),
+          404: Problem,
+          422: Problem,
+          ...guardedProblems,
+        },
+      },
+      async ({ params }) => {
+        const found = await attachmentText(sql, params.id, params.ordinal)
+        if (!found) return notFound('attachment')
+        // Attachment text is as hostile as the mail it came with.
+        return { untrusted: true as const, ...found }
+      },
+    )
+    .post(
+      '/messages/:id/attachments/:ordinal/export',
+      {
+        params: ordinalParams,
+        response: {
+          200: t.Object({
+            status: t.Union([t.Literal('exported'), t.Literal('duplicate')]),
+            sha256: t.String(),
+            name: nullableString,
+          }),
+          404: Problem,
+          413: Problem,
+          422: Problem,
+          502: Problem,
+          503: Problem,
+          ...guardedProblems,
+        },
+      },
+      async ({ params }) => {
+        if (!ports.exportOne) {
+          return problem(
+            503,
+            'export_off',
+            'Service Unavailable',
+            'The documents inbox is not configured (DOCUMENTS_DIR).',
+          )
+        }
+        const outcome = await ports
+          .exportOne({ messageId: params.id, ordinal: params.ordinal })
+          .catch(() => null)
+        if (outcome === null)
+          return problem(
+            502,
+            'share_failed',
+            'Bad Gateway',
+            'The documents inbox could not be written.',
+          )
+        if (outcome.status === 'not_found') return notFound('attachment')
+        if (outcome.status === 'too_large')
+          return problem(
+            413,
+            'too_large',
+            'Content Too Large',
+            'The attachment is over the size limit.',
+          )
+        if (outcome.status === 'provider_missing')
+          return problem(
+            502,
+            'provider_missing',
+            'Bad Gateway',
+            'The provider no longer has this attachment.',
+          )
+        return { status: outcome.status, sha256: outcome.sha256, name: outcome.name }
       },
     )
     .get(
@@ -346,7 +457,12 @@ export function mailRoutes(ports: MailPorts) {
       {
         params: idParams,
         response: {
-          200: t.Object({ ...topicFields, messages: t.Number(), items: t.Array(summary) }),
+          200: t.Object({
+            ...topicFields,
+            messages: t.Number(),
+            items: t.Array(summary),
+            documents: t.Array(topicDocument),
+          }),
           404: Problem,
           422: Problem,
           ...guardedProblems,

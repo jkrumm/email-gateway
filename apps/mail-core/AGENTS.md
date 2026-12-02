@@ -18,9 +18,14 @@ the Elysia 2 candidate that `basalt-server/versions.json` names. The two never s
   filters `gone_at IS NULL`.
 - **The model reads only the classification window** (`CLASSIFY_WINDOW_DAYS`, 30): older mail waits for the
   cleanup row. Model calls have no tools and a 30-minute hang guard, never a budget.
-- **Every route is GET.** One bearer per consumer (`MAIL_CORE_TOKENS`, built by `scripts/launch.sh` from
-  `MAIL_CORE_TOKEN_<NAME>` refs in the host's `~/.mail-core/env.tpl`). A write route needs its own key scope
-  (row mail-writes).
+- **Every route is GET, except one:** `POST …/attachments/:ordinal/export` writes only the local cache, the
+  `attachment_exports` table and the documents inbox, never the provider. One bearer per consumer (`MAIL_CORE_TOKENS`,
+  built by `scripts/launch.sh` from `MAIL_CORE_TOKEN_<NAME>` refs in the host's `~/.mail-core/env.tpl`). A route that
+  writes to a provider needs its own key scope (row mail-writes).
+- **The share is written through `hc exec` only** (`src/attachments/share.ts`): the LaunchAgent can stat the Dokumente share
+  but not read or write it. Never open the share from the core process, never create the share root, never overwrite a
+  name in `Eingang/Mail`; a hash is exported once (`attachment_exports`, not a listing of the share, since the filer moves
+  files out). Attachment text is untrusted like the mail it came with.
 - **Bodies reach agents marked untrusted**: `body.untrusted` in the API, `<untrusted-mail-content>` in the CLI.
 - **Logs and spans never carry an address, subject or body.** Log an account as `proton#2`, an error by its class
   (`errorCode`).
@@ -45,12 +50,13 @@ LaunchAgent plist and the host env files come from dotfiles (`make mail-core-set
 
 ## Where things are
 
-| Path            | Holds                                                                                          |
-| --------------- | ---------------------------------------------------------------------------------------------- |
-| `src/index.ts`  | boot order: env, telemetry, migrate, compose, listen, schedules; the drain                     |
-| `src/sync/`     | IMAP port and adapter, folder choice, per-account pass, ingest, bodies, the loop               |
-| `src/classify/` | the model port (prompts shared with `../../src/enrich`, `../../src/llm`) and the window worker |
-| `src/read/`     | the read queries and the live provider fetch (raw source, attachments)                         |
-| `src/http/`     | routes with `t` schemas per status, problem documents, the OpenAPI route                       |
-| `src/cli/`      | the `mail` CLI over the API                                                                    |
-| `migrations/`   | the schema, the `messages_v` / `attachments_v` views granted to `mail_read`                    |
+| Path               | Holds                                                                                          |
+| ------------------ | ---------------------------------------------------------------------------------------------- |
+| `src/index.ts`     | boot order: env, telemetry, migrate, compose, listen, schedules; the drain                     |
+| `src/sync/`        | IMAP port and adapter, folder choice, per-account pass, ingest, bodies, the loop               |
+| `src/classify/`    | the model port (prompts shared with `../../src/enrich`, `../../src/llm`) and the window worker |
+| `src/read/`        | the read queries and the live provider fetch (raw source, attachments)                         |
+| `src/attachments/` | the blob cache, text and OCR, the text worker, document rules and export, the share writer     |
+| `src/http/`        | routes with `t` schemas per status, problem documents, the OpenAPI route                       |
+| `src/cli/`         | the `mail` CLI over the API                                                                    |
+| `migrations/`      | the schema, the `messages_v` / `attachments_v` views granted to `mail_read`                    |

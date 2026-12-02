@@ -52,6 +52,20 @@ export type AttachmentInfo = {
   contentType: string
   size: number | null
   inline: boolean
+  sha256: string | null
+  textStatus: 'pending' | 'done' | 'scan' | 'skipped' | 'failed'
+  /** whether the documents inbox has it: exported, duplicate (same bytes exported before), failed; null when never tried */
+  exportStatus: 'exported' | 'duplicate' | 'failed' | null
+}
+
+export type TopicDocument = {
+  messageId: number
+  ordinal: number
+  filename: string | null
+  sha256: string
+  name: string | null
+  status: 'exported' | 'duplicate'
+  date: string | null
 }
 
 export type ClassificationInfo = {
@@ -214,10 +228,19 @@ const toSummary = (row: SummaryRow): MessageSummary => ({
   snippet: row.snippet,
 })
 
+const HEADLINE = 'MaxFragments=1, MaxWords=24, MinWords=8, StartSel=«, StopSel=»'
+
 function summaryColumns(sql: Sql, q: string | undefined) {
+  // A hit in the body shows the body; a message found only by an attachment shows that attachment's name and passage.
   const snippet = q
-    ? sql`ts_headline('simple', left(coalesce(m.body_text, ''), 20000), websearch_to_tsquery('simple', ${q}),
-        'MaxFragments=1, MaxWords=24, MinWords=8, StartSel=«, StopSel=»')`
+    ? sql`CASE WHEN m.search @@ websearch_to_tsquery('simple', ${q})
+        THEN ts_headline('simple', left(coalesce(m.body_text, ''), 20000), websearch_to_tsquery('simple', ${q}), ${HEADLINE})
+        ELSE (
+          SELECT coalesce(x.filename, 'attachment') || ': '
+            || ts_headline('simple', left(coalesce(x.text_content, x.filename, ''), 20000), websearch_to_tsquery('simple', ${q}), ${HEADLINE})
+          FROM attachments x WHERE x.message_id = m.id AND x.search @@ websearch_to_tsquery('simple', ${q})
+          ORDER BY x.ordinal LIMIT 1
+        ) END`
     : sql`left(regexp_replace(coalesce(m.body_text, ''), '[[:space:]]+', ' ', 'g'), 160)`
   return sql`
     m.id, a.address, m.subject, m.from_addr, m.from_name, m.to_addrs, m.date, m.has_attachments, m.thread_id, m.topic_id,
@@ -229,7 +252,11 @@ function summaryColumns(sql: Sql, q: string | undefined) {
 
 function conditions(sql: Sql, filters: SearchFilters) {
   const where = [sql`m.gone_at IS NULL`]
-  if (filters.q) where.push(sql`m.search @@ websearch_to_tsquery('simple', ${filters.q})`)
+  if (filters.q) {
+    where.push(sql`(m.search @@ websearch_to_tsquery('simple', ${filters.q}) OR EXISTS (
+      SELECT 1 FROM attachments x WHERE x.message_id = m.id AND x.search @@ websearch_to_tsquery('simple', ${filters.q})
+    ))`)
+  }
   if (filters.from) {
     const pattern = containsPattern(filters.from)
     where.push(sql`(m.from_addr ILIKE ${pattern} OR m.from_name ILIKE ${pattern})`)
@@ -268,7 +295,11 @@ export async function searchMessages(
   filters: SearchFilters,
 ): Promise<{ total: number; messages: MessageSummary[] }> {
   const order = filters.q
-    ? sql`ts_rank(m.search, websearch_to_tsquery('simple', ${filters.q})) DESC, m.date DESC NULLS LAST`
+    ? sql`greatest(
+        ts_rank(m.search, websearch_to_tsquery('simple', ${filters.q})),
+        coalesce((SELECT max(ts_rank(x.search, websearch_to_tsquery('simple', ${filters.q})))
+                  FROM attachments x WHERE x.message_id = m.id), 0)
+      ) DESC, m.date DESC NULLS LAST`
     : sql`m.date DESC NULLS LAST, m.id DESC`
   const rows = await sql<(SummaryRow & { total: number })[]>`
     SELECT ${summaryColumns(sql, filters.q)}, count(*) OVER () AS total
@@ -371,9 +402,15 @@ export async function listAttachments(sql: Sql, messageId: number): Promise<Atta
       content_type: string
       size: number | null
       inline: boolean
+      sha256: string | null
+      text_status: AttachmentInfo['textStatus']
+      export_status: AttachmentInfo['exportStatus']
     }[]
   >`
-    SELECT ordinal, filename, content_type, size, inline FROM attachments WHERE message_id = ${messageId} ORDER BY ordinal
+    SELECT t.ordinal, t.filename, t.content_type, t.size, t.inline, t.sha256, t.text_status, e.status AS export_status
+    FROM attachments t
+    LEFT JOIN attachment_exports e ON e.message_id = t.message_id AND e.ordinal = t.ordinal
+    WHERE t.message_id = ${messageId} ORDER BY t.ordinal
   `
   return rows.map((row) => ({
     ordinal: row.ordinal,
@@ -381,6 +418,64 @@ export async function listAttachments(sql: Sql, messageId: number): Promise<Atta
     contentType: row.content_type,
     size: row.size,
     inline: row.inline,
+    sha256: row.sha256,
+    textStatus: row.text_status,
+    exportStatus: row.export_status,
+  }))
+}
+
+/** The text read from one attachment, for agents; null when the attachment does not exist. */
+export async function attachmentText(
+  sql: Sql,
+  id: number,
+  ordinal: number,
+): Promise<{
+  status: AttachmentInfo['textStatus']
+  pages: number | null
+  text: string | null
+} | null> {
+  const [row] = await sql<
+    {
+      text_status: AttachmentInfo['textStatus']
+      text_pages: number | null
+      text_content: string | null
+    }[]
+  >`
+    SELECT t.text_status, t.text_pages, t.text_content
+    FROM attachments t JOIN messages m ON m.id = t.message_id
+    WHERE t.message_id = ${id} AND t.ordinal = ${ordinal} AND m.gone_at IS NULL
+  `
+  return row ? { status: row.text_status, pages: row.text_pages, text: row.text_content } : null
+}
+
+/** The documents a topic's messages handed to the documents inbox (and the ones recognised as already there). */
+export async function topicDocuments(sql: Sql, topicId: number): Promise<TopicDocument[]> {
+  const rows = await sql<
+    {
+      message_id: number
+      ordinal: number
+      filename: string | null
+      sha256: string
+      name: string | null
+      status: 'exported' | 'duplicate'
+      date: Date | null
+    }[]
+  >`
+    SELECT e.message_id, e.ordinal, t.filename, e.sha256, e.name, e.status, m.date
+    FROM attachment_exports e
+    JOIN attachments t ON t.message_id = e.message_id AND t.ordinal = e.ordinal
+    JOIN messages m ON m.id = e.message_id
+    WHERE m.topic_id = ${topicId} AND m.gone_at IS NULL AND e.status IN ('exported', 'duplicate')
+    ORDER BY m.date ASC NULLS FIRST, e.message_id, e.ordinal
+  `
+  return rows.map((row) => ({
+    messageId: row.message_id,
+    ordinal: row.ordinal,
+    filename: row.filename,
+    sha256: row.sha256,
+    name: row.name,
+    status: row.status,
+    date: iso(row.date),
   }))
 }
 
@@ -401,15 +496,26 @@ export async function locate(sql: Sql, id: number): Promise<Location | null> {
   return row ? { accountId: row.account_id, mailbox: row.mailbox, uid: row.uid } : null
 }
 
+export type AttachmentPart = {
+  part: string
+  filename: string | null
+  contentType: string
+  sha256: string | null
+}
+
 export async function attachmentPart(
   sql: Sql,
   id: number,
   ordinal: number,
-): Promise<{ part: string; filename: string | null; contentType: string } | null> {
-  const [row] = await sql<{ part: string; filename: string | null; content_type: string }[]>`
-    SELECT part, filename, content_type FROM attachments WHERE message_id = ${id} AND ordinal = ${ordinal}
+): Promise<AttachmentPart | null> {
+  const [row] = await sql<
+    { part: string; filename: string | null; content_type: string; sha256: string | null }[]
+  >`
+    SELECT part, filename, content_type, sha256 FROM attachments WHERE message_id = ${id} AND ordinal = ${ordinal}
   `
-  return row ? { part: row.part, filename: row.filename, contentType: row.content_type } : null
+  return row
+    ? { part: row.part, filename: row.filename, contentType: row.content_type, sha256: row.sha256 }
+    : null
 }
 
 export async function getThread(
@@ -469,7 +575,9 @@ export async function listTopics(
 export async function getTopic(
   sql: Sql,
   id: number,
-): Promise<(TopicSummary & { messages_list: MessageSummary[] }) | null> {
+): Promise<
+  (TopicSummary & { messages_list: MessageSummary[]; documents: TopicDocument[] }) | null
+> {
   const [row] = await sql<TopicRow[]>`
     SELECT t.*, (SELECT count(*) FROM messages m WHERE m.topic_id = t.id AND m.gone_at IS NULL) AS messages
     FROM topics t WHERE t.id = ${id}
@@ -482,5 +590,9 @@ export async function getTopic(
     WHERE m.topic_id = ${id} AND m.gone_at IS NULL
     ORDER BY m.date ASC NULLS FIRST, m.id
   `
-  return { ...toTopic(row), messages_list: messages.map(toSummary) }
+  return {
+    ...toTopic(row),
+    messages_list: messages.map(toSummary),
+    documents: await topicDocuments(sql, id),
+  }
 }

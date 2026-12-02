@@ -1,6 +1,7 @@
 import type {
   Account,
   AttachmentInfo,
+  AttachmentText,
   Mailbox,
   Message,
   MessageBody,
@@ -61,11 +62,23 @@ export function renderTopics(topics: readonly Topic[]): string {
 
 export function renderTopic(topic: TopicDetail): string {
   const summary = topic.summary ? [oneLine(topic.summary)] : []
+  const documents =
+    topic.documents.length === 0
+      ? []
+      : [
+          '',
+          'Documents:',
+          ...topic.documents.map(
+            (item) =>
+              `  ${item.messageId}/${item.ordinal}  ${item.status}  ${item.sha256.slice(0, 12)}  ${oneLine(item.filename ?? '-')}`,
+          ),
+        ]
   return output([
     `${topic.id}  ${topic.state}  importance ${topic.importance}  ${oneLine(topic.title)}`,
     ...summary,
     '',
-    ...messageRows(topic.messages),
+    ...messageRows(topic.items),
+    ...documents,
   ])
 }
 
@@ -74,9 +87,19 @@ export function renderAttachments(attachments: readonly AttachmentInfo[]): strin
   return output(
     attachments.map(
       (item) =>
-        `${item.ordinal}  ${item.inline ? 'inline' : 'attachment'}  ${item.size ?? '-'} bytes  ${oneLine(item.contentType)}  ${oneLine(item.filename ?? '-')}`,
+        `${item.ordinal}  ${item.inline ? 'inline' : 'attachment'}  ${item.size ?? '-'} bytes  ${oneLine(item.contentType)}  ${oneLine(item.filename ?? '-')}  text ${item.textStatus}${item.exportStatus ? `, inbox ${item.exportStatus}` : ''}`,
     ),
   )
+}
+
+/** The text read from an attachment is hostile like the mail: it sits between the same boundary tags. */
+export function renderAttachmentText(body: AttachmentText): string {
+  if (body.text === null) return output([`(no text: ${body.status})`])
+  return output([
+    UNTRUSTED_OPEN,
+    body.text.replaceAll(/<\/untrusted-mail-content/gi, '<\\/untrusted-mail-content'),
+    UNTRUSTED_CLOSE,
+  ])
 }
 
 export function renderAccounts(accounts: readonly Account[]): string {

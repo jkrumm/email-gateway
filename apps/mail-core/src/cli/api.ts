@@ -3,7 +3,10 @@ import { resolveToken } from './token.ts'
 
 export type Query = Readonly<Record<string, string | undefined>>
 
-export type MailApi = { readonly get: (path: string, query?: Query) => Promise<Response> }
+export type MailApi = {
+  readonly get: (path: string, query?: Query) => Promise<Response>
+  readonly post: (path: string) => Promise<Response>
+}
 
 const DEFAULT_BASE_URL = 'http://127.0.0.1:7742'
 
@@ -18,19 +21,19 @@ export async function connect(ports: CliPorts): Promise<MailApi> {
       1,
     )
   const baseUrl = (ports.env.MAIL_URL || DEFAULT_BASE_URL).replace(/\/+$/, '')
+  const send = async (path: string, init?: { readonly method: 'POST' }) => {
+    let response: Response
+    try {
+      response = await ports.fetch(`${baseUrl}${path}`, { Authorization: `Bearer ${token}` }, init)
+    } catch {
+      throw new CliError(`cannot reach the mail core at ${baseUrl}`, 1)
+    }
+    if (!response.ok) throw await failure(response)
+    return response
+  }
   return {
-    async get(path, query = {}) {
-      let response: Response
-      try {
-        response = await ports.fetch(`${baseUrl}${path}${queryString(query)}`, {
-          Authorization: `Bearer ${token}`,
-        })
-      } catch {
-        throw new CliError(`cannot reach the mail core at ${baseUrl}`, 1)
-      }
-      if (!response.ok) throw await failure(response)
-      return response
-    },
+    get: (path, query = {}) => send(`${path}${queryString(query)}`),
+    post: (path) => send(path, { method: 'POST' }),
   }
 }
 

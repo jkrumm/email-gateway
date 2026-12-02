@@ -10,7 +10,12 @@ export function contractApp() {
     health: createHealth('abc1234'),
     tokens: parseTokens(`ci:${'c'.repeat(32)}`, 'MAIL_CORE_TOKENS'),
     report: () => {},
-    mail: { sql: {} as Sql, live: { source: async () => null, attachment: async () => null } },
+    mail: {
+      sql: {} as Sql,
+      live: { source: async () => null, attachment: async () => null },
+      files: { fetch: async () => ({ kind: 'not_found' }), pathOf: () => '' },
+      exportOne: async () => ({ status: 'not_found' }),
+    },
   })
 }
 

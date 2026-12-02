@@ -66,6 +66,29 @@ test('the environment refuses what cannot run', () => {
   })
 })
 
+test('attachment settings: a cache under the home directory, export off without DOCUMENTS_DIR, OCR switchable', () => {
+  const env = parseEnv(base)
+  expect(env.attachmentCacheDir.endsWith('/.mail-core/attachments')).toBe(true)
+  expect(env.documentsDir).toBeUndefined()
+  expect(env.exportHorizonMonths).toBe(24)
+  expect(env.ocrBin).toBe('ocrmypdf')
+  const set = parseEnv({
+    ...base,
+    ATTACHMENT_CACHE_DIR: '/example/cache',
+    DOCUMENTS_DIR: '/example/documents',
+    EXPORT_HORIZON_MONTHS: '12',
+    OCR_BIN: 'off',
+    HC_BIN: '/example/hc',
+  })
+  expect(set).toMatchObject({
+    attachmentCacheDir: '/example/cache',
+    documentsDir: '/example/documents',
+    exportHorizonMonths: 12,
+    ocrBin: undefined,
+    hcBin: '/example/hc',
+  })
+})
+
 test('folder choice: Proton skips All Mail and Starred, Gmail takes All Mail, Spam and Trash', () => {
   const listed = [
     { path: 'INBOX', specialUse: '\\Inbox', noSelect: false },

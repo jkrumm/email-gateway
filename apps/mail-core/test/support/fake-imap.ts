@@ -8,7 +8,11 @@ import type {
   ImapSession,
 } from '../../src/sync/imap.ts'
 
-export type FakeMessage = Omit<HeaderRecord, 'uid'> & { readonly source: string }
+export type FakeMessage = Omit<HeaderRecord, 'uid'> & {
+  readonly source: string
+  /** attachment bytes by body part; a part not listed downloads as the text `part <n>` */
+  readonly parts?: Readonly<Record<string, Uint8Array>>
+}
 
 type Folder = {
   specialUse: string | undefined
@@ -54,7 +58,7 @@ export function fakeMessage(overrides: Partial<FakeMessage> = {}): FakeMessage {
 }
 
 function record(uid: number, message: FakeMessage): HeaderRecord {
-  const { source: _source, ...rest } = message
+  const { source: _source, parts: _parts, ...rest } = message
   return { ...rest, uid }
 }
 
@@ -172,7 +176,7 @@ export class FakeImap {
         const message = opened().messages.get(uid)
         if (!message) return null
         return {
-          content: new TextEncoder().encode(`part ${part ?? 'all'}`),
+          content: message.parts?.[part ?? ''] ?? new TextEncoder().encode(`part ${part ?? 'all'}`),
           contentType: 'application/pdf',
           filename: 'x.pdf',
         }

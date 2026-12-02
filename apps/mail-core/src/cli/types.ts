@@ -22,6 +22,32 @@ export type AttachmentInfo = {
   readonly contentType: string
   readonly size: number | null
   readonly inline: boolean
+  readonly sha256: string | null
+  readonly textStatus: string
+  readonly exportStatus: string | null
+}
+
+export type TopicDocument = {
+  readonly messageId: number
+  readonly ordinal: number
+  readonly filename: string | null
+  readonly sha256: string
+  readonly name: string | null
+  readonly status: string
+  readonly date: string | null
+}
+
+export type AttachmentText = {
+  readonly untrusted: true
+  readonly status: string
+  readonly pages: number | null
+  readonly text: string | null
+}
+
+export type ExportResult = {
+  readonly status: 'exported' | 'duplicate'
+  readonly sha256: string
+  readonly name: string | null
 }
 
 export type MessageBody = {
@@ -56,7 +82,11 @@ export type Topic = {
   readonly messages: number
 }
 
-export type TopicDetail = Omit<Topic, 'messages'> & { readonly messages: readonly MessageSummary[] }
+export type TopicDetail = Omit<Topic, 'messages'> & {
+  readonly messages: number
+  readonly items: readonly MessageSummary[]
+  readonly documents: readonly TopicDocument[]
+}
 
 export type Mailbox = {
   readonly path: string

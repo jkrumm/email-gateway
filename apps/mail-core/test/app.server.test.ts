@@ -2,7 +2,12 @@
 import { parseTokens } from 'basalt-server/elysia'
 import { createHealth } from 'basalt-server/lifecycle'
 import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createApp } from '../src/app.ts'
+import { createBlobStore } from '../src/attachments/blobs.ts'
+import { createAttachmentFiles } from '../src/attachments/files.ts'
 import type { AccountConfig } from '../src/env.ts'
 import { createLiveMail } from '../src/read/live.ts'
 import { registerAccounts, runPass } from '../src/sync/scheduler.ts'
@@ -22,6 +27,7 @@ const account: AccountConfig = {
   tlsCert: undefined,
 }
 
+const blobDir = mkdtempSync(join(tmpdir(), 'mail-core-app-'))
 let db: TestDb
 let call: (path: string, as?: string | null) => Promise<Response>
 let app: ReturnType<typeof createApp>
@@ -80,7 +86,16 @@ beforeAll(async () => {
     health: createHealth('abc1234'),
     tokens: parseTokens(`agent:${token}`, 'MAIL_CORE_TOKENS'),
     report: () => {},
-    mail: { sql: db.sql, live: createLiveMail([account], imap.connect) },
+    mail: {
+      sql: db.sql,
+      live: createLiveMail([account], imap.connect),
+      files: createAttachmentFiles({
+        sql: db.sql,
+        live: createLiveMail([account], imap.connect),
+        blobs: createBlobStore(blobDir),
+      }),
+      exportOne: undefined,
+    },
   })
   call = (path, as = token) =>
     app.handle(
@@ -100,7 +115,7 @@ test.each(['/accounts', '/search?q=quokka', `/messages/1`, '/topics', '/openapi.
   },
 )
 
-test('no route answers anything but GET: the read key has no write route', async () => {
+test('no route answers anything but GET, except the export of one attachment to the documents inbox', async () => {
   for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
     for (const path of ['/accounts', `/messages/${ids.statement}`, '/search']) {
       const response = await app.handle(

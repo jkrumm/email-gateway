@@ -1,10 +1,13 @@
 import { resolve } from 'node:path'
 import { choiceFlag, numberFlag, wholeArg, type OptionSpec, type ParsedArgs } from './args.ts'
-import { connect, type Query } from './api.ts'
+import { createHash } from 'node:crypto'
+import { connect, type MailApi, type Query } from './api.ts'
 import { attachmentFileName } from './download.ts'
 import { CliError, type CliPorts } from './ports.ts'
 import {
+  oneLine,
   renderAccounts,
+  renderAttachmentText,
   renderAttachments,
   renderMessage,
   renderSearch,
@@ -15,6 +18,8 @@ import {
 import type {
   Account,
   AttachmentInfo,
+  AttachmentText,
+  ExportResult,
   Message,
   SearchResult,
   Thread,
@@ -199,32 +204,109 @@ const attachments: Verb = {
 
 const attachment: Verb = {
   name: 'attachment',
-  synopsis: 'attachment <id> <ordinal>',
-  summary: 'download one attachment',
+  synopsis: 'attachment <id> [<ordinal>]',
+  summary: "download an attachment, or all of a message's, or print the text read from one",
   options: {
     out: {
       placeholder: 'PATH',
-      describe: 'where to write it (default: its filename in the current directory)',
+      describe:
+        'a file (one attachment) or a directory (any number); default: the filename in the current directory',
     },
     force: { describe: 'overwrite an existing file' },
+    text: { describe: 'print the text extracted from the attachment instead of saving it' },
   },
-  min: 2,
+  min: 1,
   max: 2,
-  example: 'mail attachment 42 1 --out invoice.pdf',
+  example: 'mail attachment 42 --out ~/Downloads',
   async run({ args, ports }) {
     const id = wholeArg('message id', args.positionals[0])
-    const ordinal = wholeArg('attachment ordinal', args.positionals[1])
+    const ordinal =
+      args.positionals[1] === undefined
+        ? undefined
+        : wholeArg('attachment ordinal', args.positionals[1])
     const api = await connect(ports)
-    const response = await api.get(`/messages/${id}/attachments/${ordinal}`)
-    const bytes = new Uint8Array(await response.arrayBuffer())
-    const fallback = `attachment-${id}-${ordinal}`
-    const name =
-      args.values.out ?? attachmentFileName(response.headers.get('content-disposition'), fallback)
-    const target = resolve(ports.cwd, name)
-    if (!(await ports.writeFile(target, bytes, args.switches.has('force')))) {
-      throw new CliError(`${target} exists; pass --force to overwrite`, 1)
+    if (args.switches.has('text')) {
+      if (ordinal === undefined) throw new CliError('--text needs an attachment ordinal', 2)
+      const body = await json<AttachmentText>(
+        await api.get(`/messages/${id}/attachments/${ordinal}/text`),
+      )
+      ports.stdout(renderAttachmentText(body))
+      return
     }
-    ports.stdout(`saved ${target} (${bytes.length} bytes)\n`)
+    const ordinals = ordinal === undefined ? await fileOrdinals(api, id) : [ordinal]
+    const out = args.values.out === undefined ? undefined : resolve(ports.cwd, args.values.out)
+    const directory =
+      out === undefined ||
+      (args.values.out?.endsWith('/') ?? false) ||
+      (await ports.isDirectory(out))
+    if (!directory && ordinals.length !== 1) {
+      throw new CliError('--out names a file; give a directory to save several attachments', 2)
+    }
+    const used = new Set<string>()
+    for (const next of ordinals) {
+      const response = await api.get(`/messages/${id}/attachments/${next}`)
+      const bytes = new Uint8Array(await response.arrayBuffer())
+      const expected = response.headers.get('x-content-sha256')
+      const actual = createHash('sha256').update(bytes).digest('hex')
+      if (expected !== null && expected !== actual) {
+        throw new CliError(`attachment ${next}: checksum differs from what the core sent`, 1)
+      }
+      const fallback = `attachment-${id}-${next}`
+      const name = attachmentFileName(response.headers.get('content-disposition'), fallback)
+      const unique = used.has(name) ? `${next}-${name}` : name
+      used.add(name)
+      const target = directory ? resolve(out ?? ports.cwd, unique) : (out ?? '')
+      if (!(await ports.writeFile(target, bytes, args.switches.has('force')))) {
+        throw new CliError(`${target} exists; pass --force to overwrite`, 1)
+      }
+      ports.stdout(
+        `saved ${target} (${bytes.length} bytes${expected === null ? '' : `, sha256 ${actual}`})\n`,
+      )
+    }
+  },
+}
+
+/** The ordinals of a message's attachments that are files (not inline parts). */
+async function fileOrdinals(api: MailApi, id: string, only?: (item: AttachmentInfo) => boolean) {
+  const body = await json<{ readonly attachments: readonly AttachmentInfo[] }>(
+    await api.get(`/messages/${id}/attachments`),
+  )
+  const found = body.attachments.filter((item) => !item.inline && (only?.(item) ?? true))
+  if (found.length === 0) throw new CliError('the message has no attachment to take', 3)
+  return found.map((item) => String(item.ordinal))
+}
+
+const exportDocument: Verb = {
+  name: 'export',
+  synopsis: 'export <id> [<ordinal>]',
+  summary:
+    'hand a PDF attachment to the Dokumente inbox (Eingang/Mail); without an ordinal, every PDF of the message',
+  options: {},
+  min: 1,
+  max: 2,
+  example: 'mail export 42 1',
+  async run({ args, format, ports }) {
+    const id = wholeArg('message id', args.positionals[0])
+    const api = await connect(ports)
+    const ordinals =
+      args.positionals[1] === undefined
+        ? await fileOrdinals(api, id, (item) => item.contentType === 'application/pdf')
+        : [wholeArg('attachment ordinal', args.positionals[1])]
+    const results: { ordinal: string; status: string; sha256: string; name: string | null }[] = []
+    for (const ordinal of ordinals) {
+      const done = await json<ExportResult>(
+        await api.post(`/messages/${id}/attachments/${ordinal}/export`),
+      )
+      results.push({ ordinal, ...done })
+    }
+    emit(ports, format, { exported: results }, (body) =>
+      body.exported
+        .map(
+          (item) =>
+            `${item.ordinal}  ${item.status}  ${item.sha256.slice(0, 12)}  ${oneLine(item.name ?? '-')}\n`,
+        )
+        .join(''),
+    )
   },
 }
 
@@ -251,6 +333,7 @@ export const VERBS: readonly Verb[] = [
   topic,
   attachments,
   attachment,
+  exportDocument,
   accounts,
 ]
 
