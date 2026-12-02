@@ -8,7 +8,13 @@ const PASSWORD = 'local-admin-pass-123'
 const TOKEN = 't'.repeat(40)
 const BASE = 'http://core.test:7742'
 
-type Seen = { url: string; method: string | undefined; auth: string | null; body: unknown }
+type Seen = {
+  url: string
+  method: string | undefined
+  auth: string | null
+  body: unknown
+  contentType: string | null
+}
 
 async function setup(options: { configured?: boolean; upstream?: Response | Error } = {}) {
   const assets = await mkdtemp(join(tmpdir(), 'eg-cleanup-'))
@@ -20,6 +26,7 @@ async function setup(options: { configured?: boolean; upstream?: Response | Erro
       method: init?.method,
       auth: new Headers(init?.headers).get('authorization'),
       body: init?.body,
+      contentType: new Headers(init?.headers).get('content-type'),
     })
     const upstream =
       options.upstream ??
@@ -82,18 +89,22 @@ describe('cleanup proxy', () => {
         method: 'GET',
         auth: 'Bearer ' + TOKEN,
         body: undefined,
+        contentType: null,
       },
+      // No body, no content type: the core's JSON parser has nothing to read.
       {
         url: BASE + '/cleanup/batches/9/execute',
         method: 'POST',
         auth: 'Bearer ' + TOKEN,
-        body: '',
+        body: undefined,
+        contentType: null,
       },
       {
         url: BASE + '/cleanup/proposals',
         method: 'POST',
         auth: 'Bearer ' + TOKEN,
         body: JSON.stringify({ account: 'a', kind: 'sender', key: 'k', action: 'trash' }),
+        contentType: 'application/json',
       },
     ])
   })

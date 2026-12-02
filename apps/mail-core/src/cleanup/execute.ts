@@ -184,21 +184,31 @@ export async function runBatch(deps: ExecuteDeps, id: number): Promise<void> {
         reason: error instanceof Error ? error.name : 'unknown',
       }))
     : { trashed: 0, failed: 0, reason: undefined }
-  const unsubscribed = !includesUnsubscribe(batch.action) || unsubscribeStatus === 'sent'
-  const worked = includesTrash(batch.action) ? tally.trashed > 0 : unsubscribed
+  const trashWorked = includesTrash(batch.action) && tally.trashed > 0
+  const unsubscribeWorked = includesUnsubscribe(batch.action) && unsubscribeStatus === 'sent'
+  const worked = trashWorked || unsubscribeWorked
+  // The rule records what happened: a failed unsubscribe leaves the sender trashed, not unsubscribed.
+  const done: BatchAction | undefined =
+    trashWorked && unsubscribeWorked
+      ? 'trash_unsubscribe'
+      : trashWorked
+        ? 'trash'
+        : unsubscribeWorked
+          ? 'unsubscribe'
+          : undefined
   const ok = await finish({
     trashed: tally.trashed,
     failed: tally.failed,
     unsubscribeStatus,
     error: worked ? null : (tally.reason ?? unsubscribeStatus ?? 'nothing_done'),
   })
-  if (ok) {
+  if (ok && done) {
     const previous = await currentAction(sql, batch.account_id, batch.kind, batch.key)
     await upsertRule(sql, {
       accountId: batch.account_id,
       kind: batch.kind,
       key: batch.key,
-      action: mergeAction(previous, batch.action),
+      action: mergeAction(previous, done),
       actor: batch.executed_by,
     })
   }

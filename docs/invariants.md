@@ -121,7 +121,9 @@
   passes keeps its row, its classification and its topic.
 - **The model reads only the classification window** (30 days) until the cleanup row: no backfill of the history
   through an LLM.
-- **Every route is GET; one bearer per consumer.** A key for writes is a separate key; the agents' key stays read-only.
+- **Reads are GET; one bearer per consumer; a change that acts on a mailbox is the owner's.** Any token may read and
+  propose a cleanup batch; executing or dismissing one and changing a rule need the caller named `session`, which only
+  the owner's signed-in app holds. Other writes get their own key scope; the agents' key stays read-only for them.
 - **Its migrations are append-only SQL** in `apps/mail-core/migrations`, applied at boot under an advisory lock.
 - **Deploy from the main checkout only**: `scripts/mail-core-deploy.sh` releases `origin/master`; a worktree's
   deploy would point the LaunchAgent at a directory that is removed with it.

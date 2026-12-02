@@ -159,8 +159,14 @@ export async function runPass(
     `
     if (deps.writer) {
       // A failed sweep must not fail the pass: the next pass finds the same candidates.
-      const archived = await archiveSweep(deps.sql, deps.writer, account).catch(() => 0)
-      if (archived > 0) deps.log(`[sync] ${id.split(':')[0]}: ${archived} archived by rule`)
+      const label = id.split(':')[0]
+      const archived = await archiveSweep(deps.sql, deps.writer, account).catch(
+        (error: unknown) => {
+          deps.log(`[sync] ${label}: archive sweep failed (${errorCode(error)})`)
+          return 0
+        },
+      )
+      if (archived > 0) deps.log(`[sync] ${label}: ${archived} archived by rule`)
     }
     return report
   } finally {

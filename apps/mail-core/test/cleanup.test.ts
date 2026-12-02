@@ -24,6 +24,10 @@ test('what a List-Unsubscribe header offers', () => {
   expect(offerOf('<https://a.example/u>', false)).toBe('link')
   expect(offerOf('<mailto:u@a.example>', true)).toBe('mailto')
   expect(offerOf(null, null)).toBe('none')
+  // Offered only when the request would be made: the executor's own test decides.
+  expect(offerOf('<https://a.example:8443/u>', true)).toBe('none')
+  expect(offerOf('<https://a.example:8443/u>, <mailto:u@a.example>', true)).toBe('mailto')
+  expect(offerOf('<https://127.0.0.1/u>', true)).toBe('none')
 })
 
 test.each([

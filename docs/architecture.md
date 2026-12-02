@@ -521,10 +521,11 @@ What they settle, replacing §Lean store and D1's reading side:
   label is a change in `locations` and `message_labels`, never a new row (closes the re-key-on-move gap of
   §Known gaps for the core).
 - **No MCP.** REST with an OpenAPI file and the `mail` CLI; `/mcp` is gone from the VPS app.
-- **Headers first, then bodies; the model reads only the last 30 days** until the cleanup row ships (the filer's
-  default after the owner's cleanup comment): the cleanup decides on cheap data, and the model never reads the junk.
-- **Read-only in this row.** Every route is GET, one bearer per consumer; writes (drafts, labels, trash) come with
-  their own keys and an audit row in later rows.
+- **Headers first, then bodies; the model reads only the last 30 days** until the triage row reads what the cleanup
+  left (the filer's default after the owner's cleanup comment): the cleanup decides on cheap data, and the model
+  never reads the junk.
+- **Read-only in the first row.** Every route was GET, one bearer per consumer; writes came later with their own
+  keys and an audit row: D7 adds trash and archive, drafts and labels follow with row mail-writes.
 
 ### D7 — Cleanup: the owner approves, the core carries it out (2026-12-02)
 

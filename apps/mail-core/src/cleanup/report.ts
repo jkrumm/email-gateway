@@ -1,6 +1,7 @@
 /** The cleanup report: senders and mailing lists ranked by volume, from the header mirror alone. */
 import type { Sql } from '../db/client.ts'
 import { liveSql, listKeySql, type Action, type Kind } from './keys.ts'
+import { oneClickUrl } from './unsubscribe.ts'
 
 export type UnsubscribeOffer = 'one_click' | 'link' | 'mailto' | 'none'
 
@@ -50,10 +51,11 @@ const iso = (value: Date | null) => (value ? value.toISOString() : null)
 /** What the newest List-Unsubscribe header lets the gateway do. */
 export function offerOf(header: string | null, post: boolean | null): UnsubscribeOffer {
   if (!header) return 'none'
+  // The executor's own test decides what counts as https: an offer is only as good as what can be requested.
+  if (oneClickUrl(header)) return post ? 'one_click' : 'link'
   const targets = [...header.matchAll(/<([^>]+)>/g)].map(
     (match) => match[1]?.trim().toLowerCase() ?? '',
   )
-  if (targets.some((target) => target.startsWith('https://'))) return post ? 'one_click' : 'link'
   return targets.some((target) => target.startsWith('mailto:')) ? 'mailto' : 'none'
 }
 

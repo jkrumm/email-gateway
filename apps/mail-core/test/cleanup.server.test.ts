@@ -385,6 +385,54 @@ test('a sender with only a mailto unsubscribe cannot be unsubscribed, only trash
   expect(unsubscribeCalls).toHaveLength(before)
 })
 
+test('a failed unsubscribe leaves the rule at trash, not unsubscribe', async () => {
+  imap.add('INBOX', newsletter('Issue 9'))
+  await db.sql`DELETE FROM cleanup_rules WHERE key = ${NEWS}`
+  await sync()
+  const broken = cleanupPorts({
+    sql: db.sql,
+    accounts: [account],
+    imap,
+    unsubscribe: async () => ({ ok: false, status: 'http_500' }),
+  })
+  const failing = createApp({
+    health: createHealth('abc1234'),
+    tokens: parseTokens(`agent:${agent},session:${session}`, 'MAIL_CORE_TOKENS'),
+    report: () => {},
+    mail: { sql: db.sql, live: createLiveMail([account], imap.connect) },
+    cleanup: broken,
+  })
+  const ask = (path: string, init: RequestInit = {}) =>
+    failing.handle(
+      new Request(`http://localhost${path}`, {
+        ...init,
+        headers: { authorization: `Bearer ${session}`, 'content-type': 'application/json' },
+      }),
+    )
+  const proposed = await json<Batch>(
+    await ask('/cleanup/proposals', {
+      method: 'POST',
+      body: JSON.stringify({
+        account: 'owner@example.com',
+        kind: 'sender',
+        key: NEWS,
+        action: 'trash_unsubscribe',
+      }),
+    }),
+  )
+  await ask(`/cleanup/batches/${proposed.id}/execute`, { method: 'POST' })
+  const done = await until(async () => {
+    const batch = await json<Batch>(await ask(`/cleanup/batches/${proposed.id}`))
+    return batch.status === 'running' ? undefined : batch
+  }, 'the batch with a failing unsubscribe')
+  expect(done).toMatchObject({ status: 'executed', unsubscribeStatus: 'http_500' })
+  expect(done.trashed).toBeGreaterThan(0)
+  const [rule] = await db.sql<
+    { action: string }[]
+  >`SELECT action FROM cleanup_rules WHERE key = ${NEWS}`
+  expect(rule?.action).toBe('trash')
+})
+
 test('a message the provider refuses to move is audited as failed and counted', async () => {
   const uid = [...imap.folders.get('INBOX')!.messages.entries()].find(
     ([, message]) => message.subject === 'Hi 1',

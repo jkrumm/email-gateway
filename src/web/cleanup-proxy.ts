@@ -33,6 +33,7 @@ export function createCleanupProxy(options: CleanupProxyOptions) {
     if (request.method !== 'GET' && !isSameOrigin(request)) return json(403, { error: 'forbidden' })
     if (!SAFE_PATH.test(input.path)) return json(404, { error: 'not_found' })
 
+    const body = request.method === 'GET' || request.method === 'DELETE' ? '' : await request.text()
     const target = new URL('/cleanup/' + input.path, options.baseUrl)
     target.search = new URL(request.url).search
     try {
@@ -40,14 +41,10 @@ export function createCleanupProxy(options: CleanupProxyOptions) {
         method: request.method,
         headers: {
           authorization: 'Bearer ' + options.token,
-          ...(request.method === 'GET' || request.method === 'DELETE'
-            ? {}
-            : { 'content-type': 'application/json' }),
+          // Only with a body: the core's JSON parser has nothing to read in an execute or dismiss.
+          ...(body === '' ? {} : { 'content-type': 'application/json' }),
         },
-        body:
-          request.method === 'GET' || request.method === 'DELETE'
-            ? undefined
-            : await request.text(),
+        body: body === '' ? undefined : body,
         signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
       })
       return new Response(await upstream.text(), {
