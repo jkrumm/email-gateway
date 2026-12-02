@@ -32,6 +32,12 @@ const NAV = defineNav({
         link: linkOptions({ to: '/submissions' }),
       },
       {
+        id: 'cleanup',
+        label: 'Cleanup',
+        mobile: 'tab',
+        link: linkOptions({ to: '/cleanup' }),
+      },
+      {
         id: 'accounts',
         label: 'Accounts',
         mobile: 'tab',

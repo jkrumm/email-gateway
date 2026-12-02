@@ -82,6 +82,10 @@ export const envSchema = z
     DECISION_BASE_URL: z.string().url().optional(),
     DECISION_MODEL: z.string().default('pplx-decider-v1-27b'),
     ADMIN_PASSWORD: z.string().optional(),
+    // The mail core's tailnet door and the bearer it knows as the owner session (cleanup page, src/web/cleanup-proxy.ts).
+    // Unset -> the page's data routes answer 503.
+    MAIL_CORE_URL: z.url().optional(),
+    MAIL_CORE_SESSION_TOKEN: z.string().min(32).optional(),
     // Signing secret for the /app session cookie. Falls back to
     // ADMIN_PASSWORD when unset or shorter than 12 chars (src/session.ts's
     // sessionSecret), so there is no new required secret and a weak override
