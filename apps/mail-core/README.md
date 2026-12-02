@@ -87,7 +87,7 @@ Senders and mailing lists ranked from the header mirror, trash and one-click uns
 
 **Rules.** New mail from a ruled sender is stored with tier `noise` (model `rule:cleanup`) and never reaches the classifier. With a rule's `archive` switch on, the pass that ingested it moves it out of the inbox (Proton to Archive, Gmail drops the Inbox label), once per message (the `archive` audit row is the mark).
 
-**Limits.** A batch holds at most 20,000 messages. A batch that was running when the process stopped is marked failed (`interrupted`); its moves are audited, and a new proposal skips what is already in Trash. The write adapter (`src/write/mail-writer.ts`) is exercised against the providers, not in tests.
+**Limits.** A batch holds at most 20,000 messages. A batch that was running when the process stopped is marked failed (`interrupted`); its moves are audited, and a new proposal skips what is already in Trash. The write adapter (`src/write/mail-writer.ts`) is exercised against the providers, not in tests. **A Gmail account read only through the API** (no app password) has messages without `locations`: the report does not list them and a batch cannot move them (the writer answers `imap_not_configured`); the Gmail API write path (`messages.batchModify`) is a follow-up to the row that opens that client to writes.
 
 ## CLI
 
