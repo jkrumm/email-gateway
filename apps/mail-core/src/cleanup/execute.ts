@@ -89,6 +89,10 @@ async function trashMessages(
     const failedIds = entries
       .filter((entry) => outcome.failed.includes(entry.uid))
       .map((entry) => entry.message_id)
+    // Counted before the mirror is touched: a database error after this point must not hide moves the provider made.
+    tally.trashed += movedIds.length
+    tally.failed += failedIds.length
+    tally.reason ??= outcome.reason
     if (outcome.moved.length > 0) {
       await sql`
         DELETE FROM locations WHERE account_id = ${batch.account_id} AND mailbox = ${mailbox}
@@ -110,9 +114,6 @@ async function trashMessages(
       ids: failedIds,
       detail: { batch: batch.id, reason: outcome.reason ?? 'not_moved' },
     })
-    tally.trashed += movedIds.length
-    tally.failed += failedIds.length
-    tally.reason ??= outcome.reason
   }
 }
 
