@@ -65,16 +65,17 @@ async function audit(
 
 type TrashTally = { trashed: number; failed: number; reason: string | undefined }
 
+/** Adds to the caller's tally group by group, so a failure part-way still reports what was already moved. */
 async function trashMessages(
   deps: ExecuteDeps,
   batch: Claimed,
   account: AccountConfig,
-): Promise<TrashTally> {
+  tally: TrashTally,
+): Promise<void> {
   const { sql } = deps
   const actor = batch.executed_by
   const located = await primaryLocations(sql, batch.message_ids)
   const groups = Map.groupBy(located, (entry) => entry.mailbox)
-  const tally: TrashTally = { trashed: 0, failed: 0, reason: undefined }
   for (const [mailbox, entries] of groups) {
     const uids = entries.map((entry) => entry.uid)
     const outcome = await deps.writer.trash(account, {
@@ -113,7 +114,6 @@ async function trashMessages(
     tally.failed += failedIds.length
     tally.reason ??= outcome.reason
   }
-  return tally
 }
 
 async function unsubscribeStep(deps: ExecuteDeps, batch: Claimed): Promise<string> {
@@ -177,13 +177,13 @@ export async function runBatch(deps: ExecuteDeps, id: number): Promise<void> {
   `
   let unsubscribeStatus: string | null = null
   if (includesUnsubscribe(batch.action)) unsubscribeStatus = await unsubscribeStep(deps, batch)
-  const tally = includesTrash(batch.action)
-    ? await trashMessages(deps, batch, account).catch((error: unknown) => ({
-        trashed: 0,
-        failed: batch.message_ids.length,
-        reason: error instanceof Error ? error.name : 'unknown',
-      }))
-    : { trashed: 0, failed: 0, reason: undefined }
+  const tally: TrashTally = { trashed: 0, failed: 0, reason: undefined }
+  if (includesTrash(batch.action)) {
+    await trashMessages(deps, batch, account, tally).catch((error: unknown) => {
+      tally.failed = batch.message_ids.length - tally.trashed
+      tally.reason ??= error instanceof Error ? error.name : 'unknown'
+    })
+  }
   const trashWorked = includesTrash(batch.action) && tally.trashed > 0
   const unsubscribeWorked = includesUnsubscribe(batch.action) && unsubscribeStatus === 'sent'
   const worked = trashWorked || unsubscribeWorked

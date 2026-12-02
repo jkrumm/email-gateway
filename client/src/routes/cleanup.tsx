@@ -410,7 +410,8 @@ function BatchModal({ id, onClose }: { id: number | null; onClose: () => void })
 
 function BatchStatus({ batch }: { batch: Batch }) {
   if (batch.status === 'proposed') return null
-  if (batch.status === 'running') return <Alert>Running, {batch.trashed} moved so far.</Alert>
+  if (batch.status === 'running')
+    return <Alert>Running. This can take a few minutes for a large batch.</Alert>
   if (batch.status === 'dismissed') return <Alert color="gray">Dismissed.</Alert>
   const failed = batch.status === 'failed'
   return (
