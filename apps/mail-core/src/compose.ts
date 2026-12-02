@@ -170,6 +170,7 @@ export async function compose(env: Env, options: ComposeOptions): Promise<Compos
           provider,
           enabled: env.triageLabels,
           windowDays: env.triageLabelDays,
+          pauses: new Map(),
         },
         idleMs: CLASSIFY_IDLE_MS,
         log: options.log,

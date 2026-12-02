@@ -38,6 +38,16 @@ type Queued = {
   address: string
 }
 
+/** Model calls in flight at once: the gateway answers in seconds, a history of tens of thousands must not take days. */
+const MODEL_CONCURRENCY = 6
+
+/** Runs `work` over the items, `size` at a time. */
+async function inPool<T>(items: readonly T[], size: number, work: (item: T) => Promise<void>) {
+  for (let start = 0; start < items.length; start += size) {
+    await Promise.all(items.slice(start, start + size).map(work))
+  }
+}
+
 export async function classifyBatch(
   sql: Sql,
   classifier: Classifier,
@@ -53,7 +63,7 @@ export async function classifyBatch(
     ORDER BY m.date DESC NULLS LAST
     LIMIT ${limit}
   `
-  for (const row of rows) {
+  await inPool(rows, MODEL_CONCURRENCY, async (row) => {
     try {
       const result = await classifier.classify({
         direction: row.from_addr === row.address ? 'outbound' : 'inbound',
@@ -77,7 +87,7 @@ export async function classifyBatch(
     } catch (error) {
       await fail(sql, row.message_id, errorCode(error))
     }
-  }
+  })
   return rows.length
 }
 
@@ -128,15 +138,28 @@ export async function assignTopics(
     ORDER BY m.date ASC NULLS LAST
     LIMIT ${limit}
   `
+  // One sender's organisation is filed in order, so two mails of one matter never open two topics; organisations run side by side.
+  const groups = new Map<string, Assignable[]>()
   for (const row of rows) {
-    try {
-      await assignOne(sql, classifier, row)
-    } catch (error) {
-      await sql`
-        UPDATE classifications SET topic_status = 'failed', last_error = ${errorCode(error)} WHERE message_id = ${row.message_id}
-      `
-    }
+    const key =
+      senderOrganisation({
+        fromAddress: row.from_addr,
+        toAddresses: row.to_addrs,
+        ownAddress: row.address,
+      }) ?? `message:${row.message_id}`
+    groups.set(key, [...(groups.get(key) ?? []), row])
   }
+  await inPool([...groups.values()], MODEL_CONCURRENCY, async (group) => {
+    for (const row of group) {
+      try {
+        await assignOne(sql, classifier, row)
+      } catch (error) {
+        await sql`
+          UPDATE classifications SET topic_status = 'failed', last_error = ${errorCode(error)} WHERE message_id = ${row.message_id}
+        `
+      }
+    }
+  })
   return rows.length
 }
 
@@ -217,7 +240,7 @@ export type ClassifyLoop = { readonly stop: () => Promise<void> }
 
 /** The rules pass looks at this many pending rows per turn: it costs the database, not a provider. */
 const RULE_BATCH = 200
-const MODEL_BATCH = 5
+const MODEL_BATCH = 24
 const LABEL_BATCH = 10
 
 /**

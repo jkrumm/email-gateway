@@ -367,6 +367,7 @@ function labelDeps(imap: FakeImap, edits: FakeEdits, enabled: LabelDeps['enabled
     provider: createProviderEdits({ imap: edits }),
     enabled,
     windowDays: 90,
+    pauses: new Map(),
   }
 }
 
@@ -479,6 +480,7 @@ test('a provider that refuses a label is retried later with a growing pause and 
   expect(await labelBatch(deps, 10)).toBe(0) // not before its time
   for (let attempt = 2; attempt <= 5; attempt += 1) {
     await db.sql`UPDATE classifications SET label_next_at = now()`
+    deps.pauses.clear()
     await labelBatch(deps, 10)
   }
   expect((await triageStatus(db.sql)).labels.failed).toBe(1)
@@ -490,10 +492,49 @@ test('a provider that refuses a label is retried later with a growing pause and 
   // The provider is back: the next try writes the label and clears the error.
   edits.failWith = null
   await db.sql`UPDATE classifications SET label_next_at = now()`
+  deps.pauses.clear()
   expect(await labelBatch(deps, 10)).toBe(1)
   expect(imap.entries('Labels/gw-needs-me')).toHaveLength(1)
   expect((await triageStatus(db.sql)).labels).toMatchObject({ written: 1, failed: 0 })
   expect((await byTier()).Personal).toBe('needs_me')
+})
+
+test('one refusal pauses the account: a thousand messages cost one attempt, not a thousand audit rows', async () => {
+  const imap = new FakeImap().folder('INBOX')
+  const edits = new FakeEdits(imap)
+  edits.failWith = 'reauth_required'
+  imap.add(
+    'INBOX',
+    fakeMessage({
+      subject: 'Re',
+      messageId: 'r@x.example',
+      date: day('2026-11-20'),
+      fromAddr: 'owner@example.com',
+      to: ['a@example.net', 'b@example.net', 'c@example.net'],
+    }),
+  )
+  for (const name of ['a', 'b', 'c']) {
+    imap.add(
+      'INBOX',
+      fakeMessage({
+        subject: `From ${name}`,
+        messageId: `${name}@x.example`,
+        date: day('2026-11-28'),
+        fromAddr: `${name}@example.net`,
+      }),
+    )
+  }
+  await pass(imap)
+  await rulePass(db.sql, 50)
+  const deps = labelDeps(imap, edits, new Set(['needs_me']))
+  expect(await labelBatch(deps, 10)).toBe(1)
+  expect(edits.calls).toHaveLength(1)
+  expect(await labelBatch(deps, 10)).toBe(0)
+  expect(edits.calls).toHaveLength(1)
+  const audited = await db.sql<
+    { n: number }[]
+  >`SELECT count(*)::int AS n FROM audit WHERE detail->>'result' = 'reauth_required'`
+  expect(audited[0]!.n).toBe(1)
 })
 
 test('the digest lists topics that need the owner, mail in no topic, and new senders with the list-like ones flagged', async () => {
