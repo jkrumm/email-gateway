@@ -8,5 +8,5 @@ preload = ["./src/test/setup.ts"]
 coverage = true
 coverageReporter = ["text", "lcov"]
 coverageSkipTestFiles = true
-# Per file; the first floor is each column's lowest file at basalt-server 1.0.0, and it only rises.
-coverageThreshold = { lines = 1.45, functions = 0 }
+# Per file, as fractions (0.01 is 1 %); the first floor is each column's lowest file at basalt-server 1.0.0 rounded down, and it only rises.
+coverageThreshold = { lines = 0.01, functions = 0 }
