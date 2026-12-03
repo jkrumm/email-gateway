@@ -4,6 +4,7 @@ import { createHealth } from 'basalt-server/lifecycle'
 import { until } from 'basalt-server/test'
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { createApp } from '../src/app.ts'
+import { runBatch } from '../src/cleanup/execute.ts'
 import { listKey } from '../src/cleanup/keys.ts'
 import type { AttachmentFiles } from '../src/attachments/files.ts'
 import { createUnsubscribe } from '../src/cleanup/unsubscribe.ts'
@@ -560,4 +561,29 @@ test('the SQL list key and the arrival key agree', async () => {
     FROM (SELECT ${raw}::text AS list_id) m
   `
   expect(row?.key).toBe(listKey(raw))
+})
+
+test('a rule write that throws leaves the batch failed with its tally, never executed', async () => {
+  const sender = 'once@broken.example'
+  imap.add('INBOX', fakeMessage({ messageId: 'b1@broken.example', fromAddr: sender }))
+  await sync()
+  const batch = await json<Batch>(
+    await call('/cleanup/proposals', {
+      body: { account: 'owner@example.com', kind: 'sender', key: sender, action: 'trash' },
+    }),
+  )
+  await db.sql`UPDATE cleanup_batches SET status = 'running', executed_by = 'owner' WHERE id = ${batch.id}`
+  await db.sql.unsafe(`
+    CREATE FUNCTION refuse_rule() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$;
+    CREATE TRIGGER refuse_rule BEFORE INSERT ON cleanup_rules FOR EACH ROW EXECUTE FUNCTION refuse_rule()
+  `)
+  const { execute } = cleanupPorts({ sql: db.sql, accounts: [account], imap })
+  const thrown = await runBatch(execute, batch.id).catch((error: unknown) => error)
+  expect(String(thrown)).toContain('refused')
+  expect(await json<Batch>(await call(`/cleanup/batches/${batch.id}`))).toMatchObject({
+    status: 'failed',
+    trashed: 1,
+    error: 'rule_failed',
+  })
+  await db.sql.unsafe('DROP TRIGGER refuse_rule ON cleanup_rules; DROP FUNCTION refuse_rule()')
 })

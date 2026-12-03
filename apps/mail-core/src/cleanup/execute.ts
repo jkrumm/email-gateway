@@ -198,7 +198,7 @@ export async function runBatch(deps: ExecuteDeps, id: number): Promise<void> {
     unsubscribeStatus: string | null
     error: string | null
   }) => {
-    const ok = fields.error === null || fields.trashed > 0
+    const ok = fields.error !== 'rule_failed' && (fields.error === null || fields.trashed > 0)
     await sql`
       UPDATE cleanup_batches SET status = ${ok ? 'executed' : 'failed'}, trashed = ${fields.trashed},
         failed = ${fields.failed}, unsubscribe_status = ${fields.unsubscribeStatus}, error = ${fields.error},
@@ -241,8 +241,9 @@ export async function runBatch(deps: ExecuteDeps, id: number): Promise<void> {
         : unsubscribeWorked
           ? 'unsubscribe'
           : undefined
-  // The rule goes in before the status: whoever reads the batch as executed finds its rule. The tally is stored even
-  // when the rule write throws, since the mail has moved by then.
+  // The rule goes in before the status: whoever reads the batch as executed finds its rule. A rule write that throws
+  // still stores the tally, since the mail has moved by then, on a batch that reads failed.
+  let ruleWritten = false
   try {
     if (done) {
       const previous = await currentAction(sql, batch.account_id, batch.kind, batch.key)
@@ -254,12 +255,17 @@ export async function runBatch(deps: ExecuteDeps, id: number): Promise<void> {
         actor: batch.executed_by,
       })
     }
+    ruleWritten = true
   } finally {
     await finish({
       trashed: tally.trashed,
       failed: tally.failed,
       unsubscribeStatus,
-      error: worked ? null : (tally.reason ?? unsubscribeStatus ?? 'nothing_done'),
+      error: !ruleWritten
+        ? 'rule_failed'
+        : worked
+          ? null
+          : (tally.reason ?? unsubscribeStatus ?? 'nothing_done'),
     })
   }
   deps.log(`[cleanup] batch ${batch.id}: ${tally.trashed} trashed, ${tally.failed} failed`)
