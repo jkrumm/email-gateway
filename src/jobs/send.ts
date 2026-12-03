@@ -119,11 +119,10 @@ export function createSendHandler({
       throw new Error(`send job ${input.id}: another worker holds the send claim, retrying later`)
     }
 
-    // The provider's own idempotency key is the second line of defense: if
-    // this handler genuinely runs twice for the same send_log row (a process
-    // crash mid-handler, not just the recordProviderResult write below
-    // throwing), the provider refuses the duplicate itself instead of
-    // sending it.
+    // The claim above and the provider-message-id guard at the top of run()
+    // are the only protection against a second send for this row. SES ignores
+    // the idempotencyKey passed here (src/providers/ses/send.ts), so it does
+    // not stop a duplicate; the accepted gap above applies.
     let providerMessageId: string
     try {
       ;({ providerMessageId } = await provider.send({
@@ -154,8 +153,8 @@ export function createSendHandler({
 
     // A write failure here must never propagate: the email already sent, so
     // the runner's at-least-once retry on a thrown error would call send()
-    // again and duplicate it. The idempotencyKey above is what actually
-    // stops that retry from sending twice.
+    // again and duplicate it. The claim is still held and no provider message
+    // id was recorded, so the retry is refused before the provider is called.
     try {
       sendLog.recordProviderResult(input.id, {
         providerMessageId,
