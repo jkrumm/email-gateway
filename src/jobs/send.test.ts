@@ -297,6 +297,21 @@ describe('createSendHandler', () => {
     expect(fake.sent).toHaveLength(1)
   })
 
+  test('a second run after the provider message id is recorded sends nothing', async () => {
+    const fake = createFakeSendProvider({ id: 'fake', providerMessageId: 'msg_4' })
+    const sendLog = setup()
+    const handler = createSendHandler({ providerByName: () => fake, sendLog })
+
+    await handler(payload)
+    await handler(payload)
+
+    expect(fake.sent).toHaveLength(1)
+    expect(sendLog.getSendLog('send-1')).toMatchObject({
+      providerMessageId: 'msg_4',
+      status: 'sent',
+    })
+  })
+
   test("passes the send_log row id as the provider's idempotency key", async () => {
     const fake = createFakeSendProvider()
     const handler = createSendHandler({
