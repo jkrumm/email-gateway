@@ -205,7 +205,6 @@ export async function runBatch(deps: ExecuteDeps, id: number): Promise<void> {
         executed_at = now()
       WHERE id = ${id}
     `
-    return ok
   }
   const account = deps.accounts.find((candidate) => accountId(candidate) === batch.account_id)
   if (!account) {
@@ -242,13 +241,8 @@ export async function runBatch(deps: ExecuteDeps, id: number): Promise<void> {
         : unsubscribeWorked
           ? 'unsubscribe'
           : undefined
-  const ok = await finish({
-    trashed: tally.trashed,
-    failed: tally.failed,
-    unsubscribeStatus,
-    error: worked ? null : (tally.reason ?? unsubscribeStatus ?? 'nothing_done'),
-  })
-  if (ok && done) {
+  // The rule goes in before the status: whoever reads the batch as executed finds its rule.
+  if (done) {
     const previous = await currentAction(sql, batch.account_id, batch.kind, batch.key)
     await upsertRule(sql, {
       accountId: batch.account_id,
@@ -258,6 +252,12 @@ export async function runBatch(deps: ExecuteDeps, id: number): Promise<void> {
       actor: batch.executed_by,
     })
   }
+  await finish({
+    trashed: tally.trashed,
+    failed: tally.failed,
+    unsubscribeStatus,
+    error: worked ? null : (tally.reason ?? unsubscribeStatus ?? 'nothing_done'),
+  })
   deps.log(`[cleanup] batch ${batch.id}: ${tally.trashed} trashed, ${tally.failed} failed`)
 }
 
