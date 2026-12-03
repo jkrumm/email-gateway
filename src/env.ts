@@ -119,7 +119,7 @@ export const envSchema = z
     NODE_ENV: z.string().optional(),
     // The full git sha baked in at image build (Dockerfile ARG, deploy.yml build_args).
     // `service.version` is its first seven characters, and /health reports it; unset in dev,
-    // where no version is reported. Prod refuses anything that is no commit sha.
+    // where no version is reported. The telemetry boot step refuses a prod start without a commit sha.
     GIT_SHA: z.string().optional(),
 
     // Directory for the SQLite database file. Defaults to ./data so local dev

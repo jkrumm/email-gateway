@@ -182,7 +182,7 @@ OpenTelemetry traces and trace-linked logs for `service.name` `email-gateway`, e
 | `OTEL_EXPORTER_OTLP_HEADERS`  | Optional `key=value,key=value` headers (a bearer for a public ingest).                  |
 | `OTEL_SERVICE_NAME`           | Default `email-gateway`.                                                                |
 | `APP_ENV`                     | `prod` or `dev`; unset → `prod` when `NODE_ENV=production`, else `dev`.                 |
-| `GIT_SHA`                     | The commit sha baked into the image by CI; required in prod, reported by `/health`.     |
+| `GIT_SHA`                     | The commit sha baked into the image by CI; prod refuses to boot without a commit sha; reported by `/health`.     |
 
 The resource carries `service.name`, `service.namespace` (`email-gateway`), `deployment.environment.name` (`APP_ENV`), `service.version` (the short `GIT_SHA`; omitted in dev) and `host.name`. There is no way to add resource attributes by environment.
 
