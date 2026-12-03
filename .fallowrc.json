@@ -1,0 +1,3 @@
+{
+  "entry": ["apps/mail-core/src/index.ts"]
+}
