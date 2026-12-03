@@ -12,7 +12,7 @@ import { errorCode } from '../sync/scheduler.ts'
 export type ExportReason = 'triage' | 'rule' | 'request'
 
 /** Words that make an attachment a document when the triage has not called its message an invoice (POSIX alternation). */
-export const DOCUMENT_PATTERN =
+const DOCUMENT_PATTERN =
   'rechnung|invoice|beleg|quittung|receipt|kontoauszug|statement|vertrag|contract|steuer|bescheid|mahnung|abrechnung|police|policy'
 
 const MAX_ATTEMPTS = 5
@@ -22,7 +22,7 @@ export type Item = { messageId: number; ordinal: number; reason: ExportReason }
 export type Candidate = Item & { reason: 'triage' | 'rule' }
 
 /** Attachments to export next: newest first, within the horizon, not yet exported, tried fewer than MAX_ATTEMPTS times. */
-export async function candidates(
+async function candidates(
   sql: Sql,
   options: { horizonMonths: number; limit: number },
 ): Promise<Candidate[]> {
@@ -130,7 +130,7 @@ export type ExportOutcome =
   | { readonly status: 'too_large' }
 
 /** The attachments among `items` written (or recognised as written before), in one share call. */
-export async function exportItems(
+async function exportItems(
   deps: ExportDeps,
   items: readonly Item[],
 ): Promise<Map<string, ExportOutcome>> {

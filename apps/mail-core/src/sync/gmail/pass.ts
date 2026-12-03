@@ -192,7 +192,7 @@ async function backlog(
   `
 }
 
-export async function pendingCount(sql: Sql, accountId: string): Promise<number> {
+async function pendingCount(sql: Sql, accountId: string): Promise<number> {
   const [row] = await sql<{ count: number }[]>`
     SELECT count(*) AS count FROM gmail_backlog WHERE account_id = ${accountId} AND kind = 'new' AND attempts < ${MAX_ATTEMPTS}
   `

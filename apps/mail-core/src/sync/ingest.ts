@@ -80,7 +80,7 @@ async function insertAttachments(tx: Tx, messageId: number, record: MessageRecor
  * Message-ID, In-Reply-To, References) points at one thread; a message that names ids of two threads merges them
  * into the older one, so order of arrival does not matter.
  */
-export async function linkThread(
+async function linkThread(
   tx: Tx,
   accountId: string,
   messageId: number,

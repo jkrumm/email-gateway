@@ -28,7 +28,7 @@ async function tokenFromSecrets(ports: CliPorts, template: string): Promise<stri
 }
 
 /** Reads KEY from `export KEY=VALUE` lines. A single-quoted value is unquoted, and the shell form '\'' is one quote. */
-export function exportedValue(output: string, key: string): string | undefined {
+function exportedValue(output: string, key: string): string | undefined {
   const prefix = `export ${key}=`
   const line = output.split('\n').find((candidate) => candidate.startsWith(prefix))
   if (line === undefined) return undefined

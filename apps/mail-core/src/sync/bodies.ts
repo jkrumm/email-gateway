@@ -8,7 +8,7 @@ import type { Sql } from '../db/client.ts'
 import type { ImapSession } from './imap.ts'
 
 /** A source larger than this is not fetched: its headers stay searchable, its body is marked too large. */
-export const MAX_SOURCE_BYTES = 25 * 1024 * 1024
+const MAX_SOURCE_BYTES = 25 * 1024 * 1024
 const MAX_ATTEMPTS = 5
 const PICK = 40
 

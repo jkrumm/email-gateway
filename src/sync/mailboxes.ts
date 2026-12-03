@@ -1,7 +1,7 @@
 import type { Mailbox, MailProvider, ProviderId } from '../providers/port'
 
 // The value that asks a provider's mailbox list to be discovered (IMAP_MAILBOXES=*).
-export const DISCOVER_MAILBOXES = '*'
+const DISCOVER_MAILBOXES = '*'
 
 // Proton (Bridge) lists Labels/* and All Mail next to the real folders. Both
 // repeat messages that also live in a folder, and a message key is per

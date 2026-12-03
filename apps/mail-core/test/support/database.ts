@@ -3,7 +3,7 @@ import { startTestDatabase } from 'basalt-server/test'
 import { fileURLToPath } from 'node:url'
 import { createSql, migrateOnStart, type Sql } from '../../src/db/client.ts'
 
-export const MIGRATIONS = fileURLToPath(new URL('../../migrations', import.meta.url))
+const MIGRATIONS = fileURLToPath(new URL('../../migrations', import.meta.url))
 
 export type TestDb = { readonly sql: Sql; readonly url: string; readonly stop: () => Promise<void> }
 

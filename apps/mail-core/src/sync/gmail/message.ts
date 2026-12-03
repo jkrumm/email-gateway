@@ -55,7 +55,7 @@ export function contentBytes(content: string | ArrayBuffer | Uint8Array): Uint8A
 }
 
 /** Attachments as the IMAP walk counts them: a part with a filename or an attachment disposition. */
-export function attachmentsOf(email: Email): AttachmentMeta[] {
+function attachmentsOf(email: Email): AttachmentMeta[] {
   const found: AttachmentMeta[] = []
   for (const part of email.attachments) {
     if (!part.filename && part.disposition !== 'attachment') continue

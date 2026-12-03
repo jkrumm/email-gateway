@@ -7,7 +7,7 @@ import { includesUnsubscribe, liveSql, listKeySql, type BatchAction, type Kind }
 import { currentAction, normalizeKey, resolveAccount } from './rules.ts'
 import { offerOf, type UnsubscribeOffer } from './report.ts'
 
-export const BATCH_LIMIT = 20_000
+const BATCH_LIMIT = 20_000
 const SAMPLE = 5
 
 export type BatchStatus = 'proposed' | 'running' | 'executed' | 'failed' | 'dismissed'

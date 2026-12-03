@@ -7,7 +7,7 @@
 import { changeLabels, type EditDeps } from '../write/labels.ts'
 import { TIER_LABELS, type Tier } from './rules.ts'
 
-export const ACTOR = 'triage'
+const ACTOR = 'triage'
 
 export type LabelDeps = EditDeps & {
   /** The tiers whose label is written. */

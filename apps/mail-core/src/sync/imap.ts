@@ -215,7 +215,7 @@ async function readAll(stream: NodeJS.ReadableStream): Promise<Uint8Array> {
 }
 
 /** The account has no IMAP credential (a Gmail account read through the API only). */
-export class ImapNotConfigured extends Error {
+class ImapNotConfigured extends Error {
   readonly code = 'imap_not_configured'
   constructor() {
     super('imap: no credential configured')

@@ -7,7 +7,7 @@ import { createUnitBudget } from './budget.ts'
 import { runGmailPass } from './pass.ts'
 
 /** Google allows 6,000 query units a minute per user; the pass spends at most two thirds, leaving room for the rest. */
-export const UNITS_PER_MINUTE = 4_000
+const UNITS_PER_MINUTE = 4_000
 
 export function createGmailTransport(input: {
   readonly sql: Sql

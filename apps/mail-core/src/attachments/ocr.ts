@@ -9,7 +9,7 @@ import type { Ocr } from './text.ts'
 
 export type Run = (argv: readonly string[]) => Promise<{ readonly code: number }>
 
-export const spawnRun: Run = async (argv) => {
+const spawnRun: Run = async (argv) => {
   const child = Bun.spawn([...argv], { stdout: 'ignore', stderr: 'ignore', stdin: 'ignore' })
   return { code: await child.exited }
 }

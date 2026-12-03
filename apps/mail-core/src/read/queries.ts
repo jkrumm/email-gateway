@@ -463,7 +463,7 @@ export async function attachmentText(
 }
 
 /** The documents a topic's messages handed to the documents inbox (and the ones recognised as already there). */
-export async function topicDocuments(sql: Sql, topicId: number): Promise<TopicDocument[]> {
+async function topicDocuments(sql: Sql, topicId: number): Promise<TopicDocument[]> {
   const rows = await sql<
     {
       message_id: number

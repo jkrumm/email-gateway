@@ -9,7 +9,7 @@ export interface ShareWriter {
 }
 
 /** Where in the Dokumente share the mail lands. */
-export const INBOX_FOLDER = 'Eingang/Mail'
+const INBOX_FOLDER = 'Eingang/Mail'
 
 export function directShareWriter(root: string): ShareWriter {
   return { put: (files) => putFiles({ root, folder: INBOX_FOLDER, files }) }

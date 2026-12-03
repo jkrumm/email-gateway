@@ -6,7 +6,7 @@ import { extractText, getDocumentProxy } from 'unpdf'
 import { isPdf } from './kinds.ts'
 
 /** A page with fewer non-space characters than this has no usable text layer: it is a scan. */
-export const SCAN_PAGE_CHARS = 20
+const SCAN_PAGE_CHARS = 20
 
 /** The OCR port. It gets a whole PDF and answers the text of the pages asked for, or null when it cannot read. */
 export interface Ocr {

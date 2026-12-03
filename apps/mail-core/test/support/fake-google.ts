@@ -16,8 +16,6 @@ type HistoryEvent = {
   labelsAdded?: string[]
 }
 
-export const hex = (decimal: string) => BigInt(decimal).toString(16)
-
 export function rawMail(input: {
   subject: string
   messageId: string
