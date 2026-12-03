@@ -55,7 +55,7 @@ workspace. `lint` runs `oxlint --type-aware --deny-warnings` (server lane in the
 The VPS server is on `basalt-server` 1.0.0 (lifecycle, telemetry, lint preset, doctor in `make check`); the Elysia 1.4 pin is allowed until row be-e2-move-email-gateway. Lint, format and tsconfig come from `basalt-config` (exact version in `devDependencies`, the four tool versions pinned to the base's): the root `.oxlintrc.json` extends the base and the basalt-server preset, the client keeps the basalt-ui 2.29 preset, `oxfmt.config.ts` spreads its format keys (width 100), `tsconfig.json` extends `basalt-config/tsconfig.base.json`. Rules and tools change in basalt-config, not here; each check turned off for volume in `.oxlintrc.json` and `tsconfig.json` names its finding count. `bunfig.toml` exempts `basalt-config` and `basalt-server` alone from the release-age hold.
 
 `make check` is `bun install --frozen-lockfile && bun run pins && basalt-server doctor && bun run format:check && bun run lint && bun run dead-exports && bun run
-typecheck && make test && make core-check` (`make test` is `bun test` without `apps/`; JUnit goes to `$FACTORY_JUNIT_DIR` when the factory sets it). It does **not** cover the client bundle (`bun run
+typecheck && make test && make core-check` (`make test`: `bun test --parallel=4` without `apps/`, so test files share no state; JUnit to `$FACTORY_JUNIT_DIR` if set). It does **not** cover the client bundle (`bun run
 build`, built by the Dockerfile's client stage) or the React Email preview
 (`bun run email`); neither runs in CI, since deploys have no test gate (§Deploy).
 

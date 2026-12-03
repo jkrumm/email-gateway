@@ -2,6 +2,10 @@
 # Read by bun-test, which runs inside the slot that sets it (make expands variables before the slot starts).
 JUNIT = $(if $(FACTORY_JUNIT_DIR),--reporter=junit --reporter-outfile=$(FACTORY_JUNIT_DIR)/test.xml)
 
+# Both suites run their files in four workers: the wall time, which is what a test slot is held for, drops by a third
+# (server) and by half (mail-core). Coverage floors and the JUnit file are the same as in a serial run.
+PARALLEL = --parallel=4
+
 # The test step runs in a factory test slot where there is one; in CI and a bare local run it runs directly.
 slot = $(if $(FACTORY_STEP_CORES),,$(if $(shell command -v factory 2>/dev/null),factory slot run --name "email-gateway $(1)" --,))
 
@@ -19,7 +23,7 @@ test: ## bun test in the factory test slot where there is one (JUnit into $FACTO
 
 .PHONY: bun-test
 bun-test:
-	@bun test --path-ignore-patterns='apps/**' $(JUNIT)
+	@bun test --path-ignore-patterns='apps/**' $(PARALLEL) $(JUNIT)
 
 .PHONY: build
 build: ## Build the client SPA into client/dist
@@ -73,7 +77,7 @@ logs-mini: ## Bounded tail of the mini's mail-core logs (last 50 lines of each, 
 
 .PHONY: core-check
 core-check: ## apps/mail-core: oxlint (type-aware), tsc, basalt-server doctor, bun test
-	@cd apps/mail-core && ../../node_modules/.bin/oxlint --type-aware --deny-warnings && ../../node_modules/.bin/tsc --noEmit -p tsconfig.json && bunx --no-install basalt-server doctor . && $(call slot,test) bun test
+	@cd apps/mail-core && ../../node_modules/.bin/oxlint --type-aware --deny-warnings && ../../node_modules/.bin/tsc --noEmit -p tsconfig.json && bunx --no-install basalt-server doctor . && $(call slot,test) bun test $(PARALLEL)
 
 .PHONY: help
 help: ## Show this help

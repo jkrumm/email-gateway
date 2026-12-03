@@ -60,7 +60,7 @@ the Elysia 2 candidate that `basalt-server/versions.json` names. The two never s
 
 ## Validate
 
-`make core-check` from the repo root (lint with the basalt-server preset, tsc, `basalt-server doctor`, `bun test`).
+`make core-check` from the repo root (lint with the basalt-server preset, tsc, `basalt-server doctor`, `bun test --parallel=4`: test files run side by side, so none shares state with another).
 The `*.server.test.ts` files start a private Postgres per run through `basalt-server/test`: PostgreSQL 16+ server
 binaries must be on the host. After a route change run `bun scripts/openapi.ts` to rewrite `openapi.json`; the
 contract test fails on any difference. The IMAP adapter (`connectImap`) is exercised against the providers, not in
