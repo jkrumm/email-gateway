@@ -176,13 +176,13 @@ The hourly `ses_account` job stores SES's `GetAccount` (sending enabled, enforce
 
 OpenTelemetry traces and trace-linked logs for `service.name` `email-gateway`, exported to the ClickStack collector by basalt-server's telemetry bootstrap (OTLP over HTTP, protobuf, `<endpoint>/v1/traces` and `/v1/logs`; flushed last in the drain on SIGTERM/SIGINT). `src/telemetry/` is the span and log vocabulary over its API plus the redaction. The only metric is the package's `process.uptime` gauge; counters are structured log events that ClickStack tiles and alerts query. Off — no network at all — unless the endpoint is set.
 
-| Env var                       | Meaning                                                                                 |
-| ----------------------------- | --------------------------------------------------------------------------------------- |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | Collector base URL (e.g. `http://<collector>:4319`). Unset → exporter off (dev, tests). |
-| `OTEL_EXPORTER_OTLP_HEADERS`  | Optional `key=value,key=value` headers (a bearer for a public ingest).                  |
-| `OTEL_SERVICE_NAME`           | Default `email-gateway`.                                                                |
-| `APP_ENV`                     | `prod` or `dev`; unset → `prod` when `NODE_ENV=production`, else `dev`.                 |
-| `GIT_SHA`                     | The commit sha baked into the image by CI; prod refuses to boot without a commit sha; reported by `/health`.     |
+| Env var                       | Meaning                                                                                                      |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Collector base URL (e.g. `http://<collector>:4319`). Unset → exporter off (dev, tests).                      |
+| `OTEL_EXPORTER_OTLP_HEADERS`  | Optional `key=value,key=value` headers (a bearer for a public ingest).                                       |
+| `OTEL_SERVICE_NAME`           | Default `email-gateway`.                                                                                     |
+| `APP_ENV`                     | `prod` or `dev`; unset → `prod` when `NODE_ENV=production`, else `dev`.                                      |
+| `GIT_SHA`                     | The commit sha baked into the image by CI; prod refuses to boot without a commit sha; reported by `/health`. |
 
 The resource carries `service.name`, `service.namespace` (`email-gateway`), `deployment.environment.name` (`APP_ENV`), `service.version` (the short `GIT_SHA`; omitted in dev) and `host.name`. There is no way to add resource attributes by environment.
 
