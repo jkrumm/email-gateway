@@ -8,7 +8,6 @@
   "dependencies": {
     "@ai-sdk/openai-compatible": "3.0.94",
     "@elysia/openapi": "2.0.0-rc.1",
-    "@opentelemetry/api": "1.10.0",
     "ai": "7.0.181",
     "basalt-server": "1.0.0",
     "elysia": "2.0.0-rc.5",
