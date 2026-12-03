@@ -2,9 +2,11 @@ import { describe, expect, test } from 'bun:test'
 import { Elysia, status } from 'elysia'
 import { createApp } from '../app'
 import { httpTelemetry } from './http'
-import { _test, type SpanRecord } from './otel'
+import { SpanKind, SpanStatusCode } from 'basalt-server/telemetry'
+import type { RecordedSpan } from 'basalt-server/test'
+import { recordTelemetry } from '../test/telemetry'
 
-const attr = (span: SpanRecord, key: string) => span.attributes[key]
+const attr = (span: RecordedSpan, key: string) => span.attributes[key]
 
 function testApp() {
   const sub = new Elysia({ prefix: '/sub' }).get('/items/:id', ({ params }) => ({ id: params.id }))
@@ -30,7 +32,7 @@ function testApp() {
 const settle = () => Bun.sleep(5)
 
 async function spansFor(path: string, init?: RequestInit) {
-  const capture = _test.capture()
+  const capture = recordTelemetry()
   const response = await testApp().handle(new Request(`http://localhost${path}`, init))
   await settle()
   capture.stop()
@@ -44,12 +46,12 @@ describe('httpTelemetry', () => {
     expect(response.status).toBe(200)
     expect(spans).toHaveLength(1)
     const [span] = spans
-    expect(span!.kind).toBe('server')
+    expect(span!.kind).toBe(SpanKind.SERVER)
     expect(span!.name).toBe('GET /sub/items/:id')
     expect(attr(span!, 'http.request.method')).toBe('GET')
     expect(attr(span!, 'http.route')).toBe('/sub/items/:id')
     expect(attr(span!, 'http.response.status_code')).toBe(200)
-    expect(span!.status.code).toBe('unset')
+    expect(span!.status.code).toBe(SpanStatusCode.UNSET)
   })
 
   test('never records the raw URL, query string or headers', async () => {
@@ -69,7 +71,7 @@ describe('httpTelemetry', () => {
 
     expect(response.status).toBe(500)
     const [span] = spans
-    expect(span!.status.code).toBe('error')
+    expect(span!.status.code).toBe(SpanStatusCode.ERROR)
     expect(attr(span!, 'http.response.status_code')).toBe(500)
     expect(span!.events?.[0]?.name).toBe('exception')
     expect(JSON.stringify(spans)).not.toContain('guest@example.com')
@@ -79,7 +81,7 @@ describe('httpTelemetry', () => {
     const { response, spans } = await spansFor('/unavailable')
 
     expect(response.status).toBe(503)
-    expect(spans[0]!.status.code).toBe('error')
+    expect(spans[0]!.status.code).toBe(SpanStatusCode.ERROR)
     expect(attr(spans[0]!, 'http.response.status_code')).toBe(503)
   })
 
@@ -91,7 +93,7 @@ describe('httpTelemetry', () => {
     ] as const) {
       const { response, spans } = await spansFor(path)
       expect(response.status).toBe(code)
-      expect(spans[0]!.status.code).toBe('unset')
+      expect(spans[0]!.status.code).toBe(SpanStatusCode.UNSET)
       expect(attr(spans[0]!, 'http.response.status_code')).toBe(code)
     }
   })
@@ -102,7 +104,7 @@ describe('httpTelemetry', () => {
     expect(response.status).toBe(404)
     expect(spans[0]!.name).toBe('GET')
     expect(attr(spans[0]!, 'http.route')).toBeUndefined()
-    expect(spans[0]!.status.code).toBe('unset')
+    expect(spans[0]!.status.code).toBe(SpanStatusCode.UNSET)
     expect(JSON.stringify(spans)).not.toContain('wp-login')
   })
 
@@ -114,7 +116,7 @@ describe('httpTelemetry', () => {
   })
 
   test("the real app's hooks also cover mounted plugins and skip /health", async () => {
-    const capture = _test.capture()
+    const capture = recordTelemetry()
     const app = createApp()
     await app.handle(new Request('http://localhost/health'))
     await app.handle(new Request('http://localhost/sy-serendipity/requests'))

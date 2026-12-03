@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { TEMPLATE_IDS } from '../emails/registry'
 import { JOB_MAX_ATTEMPTS, WIPED_PAYLOAD } from '../db/jobs'
-import { _test } from '../telemetry/otel'
+import { recordTelemetry } from '../test/telemetry'
 import { createRouteHarness } from '../test/route-harness'
 import type { SendProvider } from '../providers/send-port'
 import { createShutterflowRoutes } from './shutterflow'
@@ -46,7 +46,7 @@ async function captureLogs(work: () => Promise<unknown>): Promise<string> {
   const original = { log: console.log, warn: console.warn, error: console.error }
   const sink = (...args: unknown[]) => void lines.push(args.map((arg) => Bun.inspect(arg)))
   Object.assign(console, { log: sink, warn: sink, error: sink })
-  const telemetry = _test.capture()
+  const telemetry = recordTelemetry()
   try {
     await work()
   } finally {

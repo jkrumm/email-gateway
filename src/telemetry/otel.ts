@@ -5,6 +5,7 @@ import {
   SeverityNumber,
   SpanKind as OtelSpanKind,
   SpanStatusCode,
+  startRootSpan,
   trace,
   type Span as OtelSpan,
 } from 'basalt-server/telemetry'
@@ -18,9 +19,9 @@ import { errorName, scrubText, severityFor, toLogAttributes, type LogSeverity } 
 // Not used, on purpose: the AI SDK's own `experimental_telemetry`, which records prompts and outputs — mail content
 // must never reach a span.
 //
-// Without a registered provider (dev, tests) the API records nothing; the records built here are still observable
-// through `_test`, which is what makes the redaction testable without a collector. Counters travel as named
-// structured log events (log.ts's `event`): the dashboards and alerts are ClickStack tiles over spans and logs.
+// Without a registered provider (dev) the API records nothing; the tests register basalt-server's recording one, which
+// is what makes the redaction testable without a collector. Counters travel as named structured log events (log.ts's
+// `event`): the dashboards and alerts are ClickStack tiles over spans and logs.
 
 const SCOPE = 'email-gateway'
 
@@ -40,7 +41,7 @@ function toHex(bytes: Uint8Array): string {
  */
 export function traceIdFromJobId(jobId: string): string {
   const hex = jobId.replace(/-/g, '').toLowerCase()
-  return /^[0-9a-f]{32}$/.test(hex) ? hex : newTraceId()
+  return /^(?!0{32})[0-9a-f]{32}$/.test(hex) ? hex : newTraceId()
 }
 
 function newTraceId(): string {
@@ -85,9 +86,7 @@ interface InternalSpanData {
   otel: OtelSpan
   traceId: string
   spanId: string
-  parentSpanId: string | undefined
   name: string
-  kind: SpanKind
   attributes: Record<string, AttrValue>
   statusCode: StatusCode
   statusMessage: string | undefined
@@ -116,23 +115,18 @@ function createSpanData(
   attrs?: SpanAttributes,
   explicitTraceId?: string,
 ): InternalSpanData {
-  const parent = currentSpan.getStore()
-  // An explicit trace id starts a root of that trace; the API only takes a parent context, so the root is parented
-  // on a synthetic remote span of the trace and carries no parent in its record.
-  const parentContext = explicitTraceId
-    ? trace.setSpanContext(context.active(), {
-        traceId: explicitTraceId,
-        spanId: newSpanId(),
-        traceFlags: 1,
-        isRemote: true,
-      })
-    : parent
-      ? trace.setSpan(context.active(), parent.otel)
-      : context.active()
+  // An explicit trace id starts a root of that trace, whatever span is active.
+  const parent = explicitTraceId ? undefined : currentSpan.getStore()
   const attributes = toLogAttributes({ ...attrs })
-  const otel = trace
-    .getTracer(SCOPE)
-    .startSpan(name, { kind: KIND[kind], startTime: nowMs() }, parentContext)
+  const tracer = trace.getTracer(SCOPE)
+  const options = { kind: KIND[kind], startTime: nowMs() }
+  const otel = explicitTraceId
+    ? startRootSpan(tracer, name, { ...options, traceId: explicitTraceId })
+    : tracer.startSpan(
+        name,
+        options,
+        parent ? trace.setSpan(context.active(), parent.otel) : context.active(),
+      )
   // Only a recording span of a registered provider carries ids of its own; without one the ids are made here, so
   // parent and child still link in dev and in tests.
   const own = otel.isRecording() ? otel.spanContext() : undefined
@@ -140,9 +134,7 @@ function createSpanData(
     otel,
     traceId: own?.traceId ?? explicitTraceId ?? parent?.traceId ?? newTraceId(),
     spanId: own?.spanId ?? newSpanId(),
-    parentSpanId: explicitTraceId ? undefined : parent?.spanId,
     name,
-    kind,
     attributes,
     statusCode: 'unset',
     statusMessage: undefined,
@@ -274,48 +266,7 @@ export function activateSpan(span: Span): void {
   if (data) currentSpan.enterWith(data)
 }
 
-// ── Records and hand-off to the OpenTelemetry API ────────────────────────────
-
-export interface SpanRecord {
-  traceId: string
-  spanId: string
-  parentSpanId?: string
-  name: string
-  kind: SpanKind
-  attributes: Record<string, AttrValue>
-  status: { code: StatusCode; message?: string }
-  events?: Array<{ name: string; attributes: Record<string, AttrValue> }>
-}
-
-export interface LogRecord {
-  body: string
-  severity: LogSeverity
-  attributes: Record<string, AttrValue>
-  traceId?: string
-  spanId?: string
-}
-
-/** Test-only observers — fire on every span/log record built, whether or not a provider is registered. */
-let spanHook: ((record: SpanRecord) => void) | null = null
-let logHook: ((record: LogRecord) => void) | null = null
-
-function spanRecord(data: InternalSpanData): SpanRecord {
-  return {
-    traceId: data.traceId,
-    spanId: data.spanId,
-    ...(data.parentSpanId ? { parentSpanId: data.parentSpanId } : {}),
-    name: data.name,
-    kind: data.kind,
-    attributes: data.attributes,
-    status: {
-      code: data.statusCode,
-      ...(data.statusMessage ? { message: data.statusMessage } : {}),
-    },
-    ...(data.events.length
-      ? { events: data.events.map((e) => ({ name: e.name, attributes: e.attributes })) }
-      : {}),
-  }
-}
+// ── Hand-off to the OpenTelemetry API ────────────────────────────────────────
 
 const STATUS: Record<Exclude<StatusCode, 'unset'>, SpanStatusCode> = {
   ok: SpanStatusCode.OK,
@@ -324,7 +275,6 @@ const STATUS: Record<Exclude<StatusCode, 'unset'>, SpanStatusCode> = {
 
 function exportSpan(data: InternalSpanData): void {
   try {
-    spanHook?.(spanRecord(data))
     const { otel } = data
     otel.updateName(data.name)
     otel.setAttributes(data.attributes)
@@ -359,42 +309,14 @@ export function emitOtelLog(
 ): void {
   try {
     const active = currentSpan.getStore()
-    const record: LogRecord = {
-      body: scrubText(body),
-      severity,
-      attributes: toLogAttributes(fields),
-      ...(active ? { traceId: active.traceId, spanId: active.spanId } : {}),
-    }
-    logHook?.(record)
     logs.getLogger(SCOPE).emit({
       severityNumber: SEVERITY[severity].number,
       severityText: SEVERITY[severity].text,
-      body: record.body,
-      attributes: record.attributes,
+      body: scrubText(body),
+      attributes: toLogAttributes(fields),
       context: active ? trace.setSpan(context.active(), active.otel) : context.active(),
     })
   } catch (err) {
     console.warn('[otel] failed to emit log record:', err)
   }
-}
-
-// ── Test-only seam ───────────────────────────────────────────────────────────
-// Tests observe the real span/log records built by the real code path, with no provider registered.
-// oxlint-disable-next-line no-underscore-dangle -- established test-seam name, imported by the tests
-export const _test = {
-  /** Collect every span and log record built until `stop()`. */
-  capture(): { spans: SpanRecord[]; logs: LogRecord[]; stop: () => void } {
-    const spans: SpanRecord[] = []
-    const logRecords: LogRecord[] = []
-    spanHook = (record) => spans.push(record)
-    logHook = (record) => logRecords.push(record)
-    return {
-      spans,
-      logs: logRecords,
-      stop: () => {
-        spanHook = null
-        logHook = null
-      },
-    }
-  },
 }

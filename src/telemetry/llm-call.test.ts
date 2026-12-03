@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { LanguageModelUsage } from 'ai'
-import { _test } from './otel'
+import { SpanKind, SpanStatusCode } from 'basalt-server/telemetry'
+import { recordTelemetry } from '../test/telemetry'
 import { tokensFromUsage, traceLlmCall } from './llm-call'
 
 describe('tokensFromUsage', () => {
@@ -36,7 +37,7 @@ describe('tokensFromUsage', () => {
 
 describe('traceLlmCall', () => {
   test('a call is an llm.<lane> client span plus an llm.call event, without prompt or output', async () => {
-    const capture = _test.capture()
+    const capture = recordTelemetry()
     const result = await traceLlmCall({
       subTool: 'spam-classify',
       model: 'gpt-6-luna',
@@ -55,7 +56,7 @@ describe('traceLlmCall', () => {
     expect(result.text).toBe('SECRET-OUTPUT')
     const [span] = capture.spans
     expect(span?.name).toBe('llm.classify')
-    expect(span?.kind).toBe('client')
+    expect(span?.kind).toBe(SpanKind.CLIENT)
     expect(span?.attributes).toMatchObject({ 'llm.model': 'gpt-6-luna' })
     expect(span?.attributes).toMatchObject({ outcome: 'ok' })
     expect(span?.attributes).toMatchObject({ 'llm.input_tokens': 10 })
@@ -65,7 +66,7 @@ describe('traceLlmCall', () => {
   })
 
   test('a failure is an error span carrying only the error name, and rethrows', async () => {
-    const capture = _test.capture()
+    const capture = recordTelemetry()
     await expect(
       traceLlmCall({
         subTool: 'decision-email',
@@ -78,8 +79,8 @@ describe('traceLlmCall', () => {
     capture.stop()
 
     expect(capture.spans[0]?.name).toBe('llm.jev')
-    expect(capture.spans[0]?.status).toEqual({ code: 'error', message: 'TypeError' })
+    expect(capture.spans[0]?.status).toEqual({ code: SpanStatusCode.ERROR, message: 'TypeError' })
     expect(JSON.stringify(capture.spans)).not.toContain('hello@example.com')
-    expect(capture.logs.find((l) => l.body === 'llm.call')?.severity).toBe('warn')
+    expect(capture.logs.find((l) => l.body === 'llm.call')?.severityText).toBe('WARN')
   })
 })

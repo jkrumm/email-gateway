@@ -3,7 +3,8 @@ import { openMailDatabase } from '../db/mail-client'
 import { createAccountsRepo } from '../db/accounts'
 import { createMessagesRepo } from '../db/messages'
 import type { Envelope, ListOptions, MailProvider, Page, ProviderId } from '../providers/port'
-import { _test } from '../telemetry/otel'
+import { SpanKind, SpanStatusCode } from 'basalt-server/telemetry'
+import { recordTelemetry } from '../test/telemetry'
 import { mailboxRole } from '../utils/mailboxes'
 import { ingestMailbox } from './ingest'
 
@@ -107,7 +108,7 @@ describe('ingest telemetry', () => {
         ],
       },
     })
-    const capture = _test.capture()
+    const capture = recordTelemetry()
 
     await ingestMailbox({
       provider,
@@ -119,8 +120,8 @@ describe('ingest telemetry', () => {
 
     const [span] = capture.spans
     expect(span?.name).toBe('imap.sync')
-    expect(span?.kind).toBe('client')
-    expect(span?.status.code).toBe('ok')
+    expect(span?.kind).toBe(SpanKind.CLIENT)
+    expect(span?.status.code).toBe(SpanStatusCode.OK)
     expect(span?.attributes).toEqual({
       'mail.provider': 'proton',
       'mail.mailbox': 'other',
@@ -140,7 +141,7 @@ describe('ingest telemetry', () => {
     provider.list = async () => {
       throw new Error("Mailbox doesn't exist: Clients/Acme")
     }
-    const capture = _test.capture()
+    const capture = recordTelemetry()
 
     await ingestMailbox({
       provider,
@@ -151,7 +152,7 @@ describe('ingest telemetry', () => {
     capture.stop()
 
     expect(capture.spans[0]?.status).toEqual({
-      code: 'error',
+      code: SpanStatusCode.ERROR,
       message: 'other: sync failed',
     })
     expect(JSON.stringify([capture.spans, capture.logs])).not.toContain('Acme')
@@ -163,7 +164,7 @@ describe('ingest telemetry', () => {
     provider.list = async () => {
       throw new Error('connection reset')
     }
-    const capture = _test.capture()
+    const capture = recordTelemetry()
 
     const result = await ingestMailbox({
       provider,
@@ -174,9 +175,9 @@ describe('ingest telemetry', () => {
     capture.stop()
 
     expect(result.errors).toHaveLength(1)
-    expect(capture.spans[0]?.status.code).toBe('error')
+    expect(capture.spans[0]?.status.code).toBe(SpanStatusCode.ERROR)
     expect(capture.spans[0]?.attributes).toMatchObject({ outcome: 'error' })
-    expect(capture.logs.find((l) => l.body === 'sync.tick')?.severity).toBe('warn')
+    expect(capture.logs.find((l) => l.body === 'sync.tick')?.severityText).toBe('WARN')
   })
 })
 

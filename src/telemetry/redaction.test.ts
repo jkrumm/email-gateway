@@ -4,7 +4,8 @@ import { createSesSendProvider } from '../providers/ses/send'
 import { createShutterflowRoutes } from '../routes/shutterflow'
 import { createRouteHarness } from '../test/route-harness'
 import { httpTelemetry } from './http'
-import { _test } from './otel'
+import { SpanStatusCode } from 'basalt-server/telemetry'
+import { recordTelemetry } from '../test/telemetry'
 
 const CODE = '482913'
 const ADDRESS = 'guest@example.com'
@@ -30,7 +31,7 @@ async function postCode({ sesFails }: { sesFails: boolean }) {
     .use(httpTelemetry())
     .use(createShutterflowRoutes({ secretKey: key, outbox }))
 
-  const capture = _test.capture()
+  const capture = recordTelemetry()
   const response = await app.handle(
     new Request('http://localhost/shutterflow', {
       method: 'POST',
@@ -86,13 +87,13 @@ describe('a shutterflow-code send in telemetry', () => {
 
     expect(response.status).toBe(202)
     const ses = capture.spans.find((s) => s.name === 'ses.send')!
-    expect(ses.status).toEqual({ code: 'error', message: 'Error' })
-    expect(ses.events).toBeUndefined()
+    expect(ses.status).toEqual({ code: SpanStatusCode.ERROR, message: 'Error' })
+    expect(ses.events).toEqual([])
     const job = capture.spans.find((s) => s.name === 'job.send')!
-    expect(job.status.code).toBe('error')
+    expect(job.status.code).toBe(SpanStatusCode.ERROR)
     const result = capture.logs.find((l) => l.body === 'send.result')
     expect(result?.attributes).toMatchObject({ status: 'failed' })
-    expect(result?.severity).toBe('warn')
+    expect(result?.severityText).toBe('WARN')
 
     const everything = JSON.stringify([capture.spans, capture.logs])
     expect(everything).not.toContain(CODE)

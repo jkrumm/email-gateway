@@ -1,10 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 import { createLogger } from './log'
-import { _test, withSpan } from './otel'
+import { recordTelemetry } from '../test/telemetry'
+import { withSpan } from './otel'
 
 function setup() {
   const out: { level: string; args: unknown[] }[] = []
-  const capture = _test.capture()
+  const capture = recordTelemetry()
   const logger = createLogger({
     sinks: {
       log: (...args) => out.push({ level: 'log', args }),
@@ -38,10 +39,10 @@ describe('createLogger', () => {
     logger.error('c', new Error('boom'))
     capture.stop()
 
-    expect(capture.logs.map((r) => [r.body, r.severity])).toEqual([
-      ['a', 'info'],
-      ['b', 'warn'],
-      ['c', 'error'],
+    expect(capture.logs.map((r) => [r.body, r.severityText])).toEqual([
+      ['a', 'INFO'],
+      ['b', 'WARN'],
+      ['c', 'ERROR'],
     ])
     expect(capture.logs[0]?.attributes).toMatchObject({ n: 1 })
     expect(capture.logs[2]?.attributes).toMatchObject({ error: 'Error: boom' })
@@ -62,7 +63,7 @@ describe('createLogger', () => {
 
     expect(out).toEqual([])
     expect(capture.logs[0]?.body).toBe('send.result')
-    expect(capture.logs[0]?.severity).toBe('info')
+    expect(capture.logs[0]?.severityText).toBe('INFO')
   })
 
   test('records inside a span carry its trace and span id', async () => {

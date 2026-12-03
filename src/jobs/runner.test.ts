@@ -7,7 +7,10 @@ import {
   JOB_MAX_ATTEMPTS,
   JOB_STALE_CLAIM_MS,
 } from '../db/jobs'
-import { _test, withSpan, type SpanRecord } from '../telemetry/otel'
+import { SpanStatusCode } from 'basalt-server/telemetry'
+import type { RecordedSpan } from 'basalt-server/test'
+import { withSpan } from '../telemetry/otel'
+import { recordTelemetry } from '../test/telemetry'
 import { createJobRunner } from './runner'
 
 function sleep(ms: number): Promise<void> {
@@ -327,7 +330,7 @@ describe('createJobRunner', () => {
 })
 
 describe('job spans', () => {
-  const attr = (span: SpanRecord, key: string) => span.attributes[key]
+  const attr = (span: RecordedSpan, key: string) => span.attributes[key]
 
   async function runOne(
     handler: () => Promise<void>,
@@ -346,7 +349,7 @@ describe('job spans', () => {
     })
     runner.register('send', handler)
 
-    const capture = _test.capture()
+    const capture = recordTelemetry()
     // Started inside another span: a job must still be its own root.
     await withSpan('enqueuer', {}, () => runner.runOnce(T0))
     capture.stop()
@@ -359,7 +362,7 @@ describe('job spans', () => {
     const { id, span } = await runOne(async () => {})
 
     expect(span.parentSpanId).toBeUndefined()
-    expect(span.status.code).toBe('ok')
+    expect(span.status.code).toBe(SpanStatusCode.OK)
     expect(attr(span, 'job.kind')).toBe('send')
     expect(attr(span, 'job.attempt')).toBe(1)
     expect(attr(span, 'outcome')).toBe('ok')
@@ -382,11 +385,11 @@ describe('job spans', () => {
       throw new Error('boom')
     })
 
-    expect(span.status).toEqual({ code: 'error', message: 'Error' })
+    expect(span.status).toEqual({ code: SpanStatusCode.ERROR, message: 'Error' })
     expect(attr(span, 'outcome')).toBe('retry')
     expect(span.events?.some((e) => e.name === 'exception')).toBe(true)
     const event = logs.find((l) => l.body === 'job.failed')!
-    expect(event.severity).toBe('error')
+    expect(event.severityText).toBe('ERROR')
     expect(event.attributes).toMatchObject({ outcome: 'retry' })
     expect(event.traceId).toBe(span.traceId)
   })
@@ -396,7 +399,7 @@ describe('job spans', () => {
       throw new RangeError('rejected "482913 is your code" for guest@example.com')
     })
 
-    expect(span.status).toEqual({ code: 'error', message: 'RangeError' })
+    expect(span.status).toEqual({ code: SpanStatusCode.ERROR, message: 'RangeError' })
     const json = JSON.stringify(span)
     expect(json).not.toContain('482913')
     expect(json).not.toContain('guest@example.com')
@@ -411,7 +414,7 @@ describe('job spans', () => {
       { attempts: JOB_MAX_ATTEMPTS - 1 },
     )
 
-    expect(span.status.code).toBe('error')
+    expect(span.status.code).toBe(SpanStatusCode.ERROR)
     expect(attr(span, 'outcome')).toBe('error')
     expect(attr(span, 'job.attempt')).toBe(JOB_MAX_ATTEMPTS)
   })
@@ -421,7 +424,7 @@ describe('job spans', () => {
       throw new Error('rate_limit_exceeded')
     })
 
-    expect(span.status.code).toBe('error')
+    expect(span.status.code).toBe(SpanStatusCode.ERROR)
     expect(attr(span, 'outcome')).toBe('rate_limited')
     const event = logs.find((l) => l.body === 'job.rate_limited')!
     expect(event.attributes).toMatchObject({ kind: 'send' })

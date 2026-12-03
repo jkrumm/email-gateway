@@ -2,7 +2,7 @@
 
 - `src/telemetry/` (the one OTel module; the exporter is basalt-server's, started in `src/index.ts`): `otel.ts` span model on
   `AsyncLocalStorage` over the OpenTelemetry API (`withSpan`, `withRootSpan`, `startSpan`/`activateSpan`),
-  `_test.capture()` to inspect the built records without a provider;
+  tests read its spans and logs through `src/test/telemetry.ts` (basalt-server's `recordingTelemetry`);
   `otel-format.ts` the pure parts (header parsing,
   `severityFor`, and the redaction: `isSensitiveKey`, `scrubText`); `wire.test.ts` reads the bytes a real exporter sends;
   `log.ts` the `log.info/warn/error` wrapper every `src/` console call goes

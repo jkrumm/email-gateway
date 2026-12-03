@@ -9,7 +9,7 @@ import {
   snsPublicKeyPem,
   subscriptionConfirmation,
 } from '../test/sns-fixture'
-import { _test } from '../telemetry/otel'
+import { recordTelemetry } from '../test/telemetry'
 import { createSesWebhookRoutes } from './ses-webhook'
 
 function setup({
@@ -226,13 +226,13 @@ describe('POST /webhooks/ses', () => {
 
   test('a Bounce emits a ses.event with type names only', async () => {
     const { postEvent } = setup()
-    const capture = _test.capture()
+    const capture = recordTelemetry()
 
     await postEvent('Bounce', { bounce: { bounceType: 'Permanent' } })
     capture.stop()
 
     const event = capture.logs.find((l) => l.body === 'ses.event')!
-    expect(event.severity).toBe('warn')
+    expect(event.severityText).toBe('WARN')
     expect(event.attributes).toEqual({ event_type: 'Bounce', bounce_type: 'Permanent' })
     expect(JSON.stringify(capture.logs)).not.toContain('ses-msg-1')
   })

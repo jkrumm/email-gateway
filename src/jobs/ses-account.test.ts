@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { createJobQueue } from '../db/jobs'
 import { openMailDatabase } from '../db/mail-client'
 import { createSesAccountRepo } from '../db/ses-account'
-import { _test } from '../telemetry/otel'
+import { recordTelemetry } from '../test/telemetry'
 import { createSesAccountHandler, enqueueSesAccount } from './ses-account'
 import { isRateLimitError } from './rate-limit'
 
@@ -22,7 +22,7 @@ function clientThrowing(error: Error) {
 
 describe('createSesAccountHandler', () => {
   test('emits one ses.account event with the quota headroom', async () => {
-    const capture = _test.capture()
+    const capture = recordTelemetry()
     await createSesAccountHandler({
       client: clientReturning({
         SendingEnabled: true,

@@ -3,7 +3,7 @@ import { startTelemetry } from 'basalt-server/telemetry'
 import { emitOtelLog, withSpan } from './otel'
 
 // What leaves the process: the real providers of basalt-server, a collector that is a local listener. The redaction
-// tests in otel.test.ts read the records this module builds; this one reads the bytes the exporters send.
+// tests in otel.test.ts read recorded spans and logs; this one reads the bytes the exporters send.
 describe('the OTLP wire', () => {
   test('carries the span, the log and the resource, and none of the redacted text', async () => {
     const received = new Map<string, Uint8Array>()
