@@ -6,8 +6,8 @@ deploy:
   targets:
     # The VPS: CI deploys it on every push to master (RollHook); `make deploy` only prints that, and verify-vps probes it.
     - { name: vps, host: vps, verify: make verify-vps }
-    # The mini: `make deploy` runs scripts/mail-core-deploy.sh, which releases and health-checks it; verify-mini re-proves it.
-    - { name: mini, host: mini, verify: make verify-mini }
+    # The mini: `make deploy` runs scripts/mail-core-deploy.sh, which releases and health-checks it; `make verify` re-proves it and probes the VPS too.
+    - { name: mini, host: mini, verify: make verify }
   hold: 10m # the rolling update runs after the push; give it time before verify and version
 ship:
   - { via: push }
