@@ -241,23 +241,27 @@ export async function runBatch(deps: ExecuteDeps, id: number): Promise<void> {
         : unsubscribeWorked
           ? 'unsubscribe'
           : undefined
-  // The rule goes in before the status: whoever reads the batch as executed finds its rule.
-  if (done) {
-    const previous = await currentAction(sql, batch.account_id, batch.kind, batch.key)
-    await upsertRule(sql, {
-      accountId: batch.account_id,
-      kind: batch.kind,
-      key: batch.key,
-      action: mergeAction(previous, done),
-      actor: batch.executed_by,
+  // The rule goes in before the status: whoever reads the batch as executed finds its rule. The tally is stored even
+  // when the rule write throws, since the mail has moved by then.
+  try {
+    if (done) {
+      const previous = await currentAction(sql, batch.account_id, batch.kind, batch.key)
+      await upsertRule(sql, {
+        accountId: batch.account_id,
+        kind: batch.kind,
+        key: batch.key,
+        action: mergeAction(previous, done),
+        actor: batch.executed_by,
+      })
+    }
+  } finally {
+    await finish({
+      trashed: tally.trashed,
+      failed: tally.failed,
+      unsubscribeStatus,
+      error: worked ? null : (tally.reason ?? unsubscribeStatus ?? 'nothing_done'),
     })
   }
-  await finish({
-    trashed: tally.trashed,
-    failed: tally.failed,
-    unsubscribeStatus,
-    error: worked ? null : (tally.reason ?? unsubscribeStatus ?? 'nothing_done'),
-  })
   deps.log(`[cleanup] batch ${batch.id}: ${tally.trashed} trashed, ${tally.failed} failed`)
 }
 
