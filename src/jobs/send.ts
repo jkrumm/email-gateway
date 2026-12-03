@@ -154,7 +154,8 @@ export function createSendHandler({
     // A write failure here must never propagate: the email already sent, so
     // the runner's at-least-once retry on a thrown error would call send()
     // again and duplicate it. The claim is still held and no provider message
-    // id was recorded, so the retry is refused before the provider is called.
+    // id was recorded, so a retry is refused until the claim goes stale; after
+    // that it can send again (the accepted gap above).
     try {
       sendLog.recordProviderResult(input.id, {
         providerMessageId,
