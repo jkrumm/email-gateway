@@ -1,14 +1,14 @@
 /**
  * The process: the only place that reads `process.env`. Boot is env, telemetry, migrate, compose, listen, schedules;
- * the drain is the listener, the sync and classifier loops, the pool, then the telemetry flush.
+ * the drain is the listener, the sync and classifier loops, the pool, then the telemetry flush. Each drain step is
+ * registered before the next boot step that can fail, so a failed boot drains what is already open.
  */
-import { createLifecycle, errorLine } from 'basalt-server/lifecycle'
+import { createLifecycle, drainListener, errorLine } from 'basalt-server/lifecycle'
 import { fileURLToPath } from 'node:url'
 import { createApp } from './app.ts'
 import { compose } from './compose.ts'
 import { migrateOnStart } from './db/client.ts'
 import { parseEnv } from './env.ts'
-import { drainListener } from './listener.ts'
 import { startAppTelemetry } from './telemetry.ts'
 
 const MIGRATIONS = fileURLToPath(new URL('../migrations', import.meta.url))
@@ -17,10 +17,14 @@ const lifecycle = createLifecycle({ version: process.env['GIT_SHA'] })
 
 const env = await lifecycle.boot('env', () => parseEnv(process.env))
 const telemetry = await lifecycle.boot('telemetry', () => startAppTelemetry(env))
+lifecycle.onDrain('telemetry', () => telemetry.shutdown(), { last: true })
 await lifecycle.boot('migrate', async () => {
   const applied = await migrateOnStart(env.databaseUrl, MIGRATIONS)
   if (applied.length > 0) console.log(`migrations applied: ${applied.join(', ')}`)
 })
+// The listener drains first, so its step is registered before composition's; there is nothing to close until it listens.
+let closeListener: (() => Promise<void>) | undefined
+lifecycle.onDrain('listener', () => closeListener?.())
 const { start, release, app } = await lifecycle.boot('compose', async () => {
   const composed = await compose(env, {
     health: lifecycle.health,
@@ -29,18 +33,17 @@ const { start, release, app } = await lifecycle.boot('compose', async () => {
   })
   return { ...composed, app: createApp(composed.deps) }
 })
+for (const step of release) lifecycle.onDrain(step.name, () => step.run())
 const server = await lifecycle.boot('listen', () => {
   const listening = app.listen({ port: env.port, hostname: env.host }).server
   if (!listening) throw new Error('no server')
   return listening
 })
-
-lifecycle.onDrain('listener', async () => {
+closeListener = async () => {
   await drainListener(server)
+  // Closes the idle kept-alive sockets and runs Elysia's stop hooks.
   await app.stop(true)
-})
-for (const step of release) lifecycle.onDrain(step.name, () => step.run())
-lifecycle.onDrain('telemetry', () => telemetry.shutdown())
+}
 
 console.log(`listening on ${server.url.origin} (${env.appEnv}, ${env.version})`)
 await lifecycle.boot('schedules', start)
