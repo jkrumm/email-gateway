@@ -2,18 +2,18 @@
 
 The root `AGENTS.md` was 32,840 bytes against the 12,000-byte budget of `rules/writing-for-agents.md`. Every block of the original and where it went; the table follows the original line order. A moved block keeps its words verbatim; the root keeps a summary or a pointer where a block was split.
 
-| Original lines | Bytes  | Entry                             | Destination                                                                           |
-| -------------- | ------ | --------------------------------- | ------------------------------------------------------------------------------------- |
-| 1-20           | 1,563  | Header and doc table              | root `AGENTS.md`, unchanged                                                           |
-| 21-38          | 1,154  | Stack                             | root `AGENTS.md`, unchanged                                                           |
-| 39-67          | 1,770  | Validate                          | root `AGENTS.md`, unchanged                                                           |
-| 68-165         | 7,155  | Invariants that change a decision | `docs/invariants.md` (verbatim); root keeps a summary of the hard lines and a pointer |
-| 166-197        | 1,999  | Deploy                            | root `AGENTS.md`, unchanged                                                           |
-| 198-218        | 1,261  | Verify & Monitor                  | root `AGENTS.md`, unchanged                                                           |
-| 219-232        | 898    | Local dev                         | root `AGENTS.md`, unchanged                                                           |
-| 233-455        | 15,906 | File map                          | `docs/file-map.md` (verbatim); root keeps a pointer                                   |
-| 456-464        | 478    | Conventions                       | root `AGENTS.md`, unchanged                                                           |
-| 465-475        | 656    | Gotchas                           | root `AGENTS.md`, unchanged                                                           |
+| Original lines | Bytes  | Entry                             | Destination                                                                                  |
+| -------------- | ------ | --------------------------------- | -------------------------------------------------------------------------------------------- |
+| 1-20           | 1,563  | Header and doc table              | root `AGENTS.md`, unchanged                                                                  |
+| 21-38          | 1,154  | Stack                             | root `AGENTS.md`, unchanged                                                                  |
+| 39-67          | 1,770  | Validate                          | root `AGENTS.md`, unchanged                                                                  |
+| 68-165         | 7,155  | Invariants that change a decision | `docs/invariants.md` (verbatim); root keeps a summary of the hard lines and a pointer        |
+| 166-197        | 1,999  | Deploy                            | root `AGENTS.md`, unchanged                                                                  |
+| 198-218        | 1,261  | Verify & Monitor                  | root `AGENTS.md`, unchanged                                                                  |
+| 219-232        | 898    | Local dev                         | root `AGENTS.md`, unchanged                                                                  |
+| 233-455        | 15,906 | File map                          | `docs/file-map.md` (verbatim); root keeps a pointer                                          |
+| 456-464        | 478    | Conventions                       | root `AGENTS.md`, unchanged                                                                  |
+| 465-475        | 656    | Gotchas                           | `docs/gotchas.md` (verbatim) since attempt 3; root keeps a one-line pointer with its trigger |
 
 ## Sizes
 
@@ -22,6 +22,10 @@ The root `AGENTS.md` was 32,840 bytes against the 12,000-byte budget of `rules/w
 | `AGENTS.md`          | 32,840 | 11,066 |
 | `docs/invariants.md` | new    | 7,177  |
 | `docs/file-map.md`   | new    | 15,926 |
+
+## Later moves
+
+- Attempt 3: the root grew to 12,024 bytes after the version pins in Stack and Validate (commits 8318ac7, 195d053), so the probe went red again. The Gotchas block moved verbatim to `docs/gotchas.md`; the root keeps a one-line pointer with its trigger. Root now 11,857 bytes, 143 under the budget.
 
 ## Reach
 
