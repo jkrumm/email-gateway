@@ -1,6 +1,6 @@
 /**
- * The listener's drain step. The same step is written in apps/mail-core/src/listener.ts (and in software-factory's
- * server): a signal to basalt-server asks for it in the package; until it ships it stays here.
+ * The listener's drain step, the VPS server's own copy. basalt-server/lifecycle ships it as `drainListener`, which
+ * the mail core uses; this one goes when the VPS server moves to it.
  */
 
 /** How long the listener stays open for the requests in flight, so a probe still reads the 503. */

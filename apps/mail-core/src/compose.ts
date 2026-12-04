@@ -60,7 +60,14 @@ export async function compose(env: Env, options: ComposeOptions): Promise<Compos
   const sql = createSql(env.databaseUrl)
   const connect = options.connect ?? connectImap
   const background = createBackground()
-  await registerAccounts(sql, env.accounts)
+  // A failure in here returns no release steps for the lifecycle to run, so the pool is closed here.
+  try {
+    await registerAccounts(sql, env.accounts)
+    await failInterrupted(sql)
+  } catch (error) {
+    await sql.end({ timeout: 5 })
+    throw error
+  }
   const google = env.google && {
     auth: createGoogleAuth({
       sql,
@@ -85,7 +92,6 @@ export async function compose(env: Env, options: ComposeOptions): Promise<Compos
     imap: options.edits ?? imapEdits,
     gmail: google && gmailApi ? { accountId: google.auth.accountId, api: gmailApi } : undefined,
   })
-  await failInterrupted(sql)
   let sync: SyncLoop | undefined
   let classify: ClassifyLoop | undefined
   const loops: Loop[] = []

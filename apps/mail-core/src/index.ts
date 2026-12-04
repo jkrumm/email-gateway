@@ -1,7 +1,7 @@
 /**
  * The process: the only place that reads `process.env`. Boot is env, telemetry, migrate, compose, listen, schedules;
- * the drain is the listener, the sync and classifier loops, the pool, then the telemetry flush. Each drain step is
- * registered before the next boot step that can fail, so a failed boot drains what is already open.
+ * the drain is the listener, the sync and classifier loops, the pool, then the telemetry flush. A drain step is
+ * registered as soon as the boot step that opens its resource returns, so a failed boot drains what is open.
  */
 import { createLifecycle, drainListener, errorLine } from 'basalt-server/lifecycle'
 import { fileURLToPath } from 'node:url'
