@@ -5,9 +5,8 @@
  * is parsed, so a bad environment ends as one `boot failed at "environment"` line.
  */
 import { hostname } from 'node:os'
-import { createLifecycle } from 'basalt-server/lifecycle'
+import { createLifecycle, drainListener } from 'basalt-server/lifecycle'
 import { startTelemetry } from 'basalt-server/telemetry'
-import { drainListener } from './drain'
 import { log } from './telemetry/log'
 import { parseOtlpHeadersEnv } from './telemetry/otel-format'
 
@@ -25,6 +24,7 @@ const telemetry = await lifecycle.boot('telemetry', () =>
     headers: parseOtlpHeadersEnv(env.OTEL_EXPORTER_OTLP_HEADERS ?? ''),
   }),
 )
+lifecycle.onDrain('telemetry', () => telemetry.shutdown(), { last: true })
 // Opening mail.sqlite runs its migrations; the first query would do it later, with the listener already up.
 await lifecycle.boot('migrations', async () => {
   const { mailDb } = await import('./db/mail-index')
@@ -62,6 +62,5 @@ lifecycle.onDrain('listener', async () => {
 })
 const stopSchedules = await lifecycle.boot('schedules', startSchedules)
 lifecycle.onDrain('schedules', stopSchedules)
-lifecycle.onDrain('telemetry', () => telemetry.shutdown())
 
 log.info(`listening on ${server.hostname}:${server.port} (${env.APP_ENV ?? env.NODE_ENV ?? 'dev'})`)

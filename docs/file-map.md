@@ -10,7 +10,7 @@
   for the metric-style events; `http.ts` the Elysia hook plugin behind each
   request's server span. Call sites never touch the API directly. New code logs via
   `log`, never `console.*`, and puts only names/outcomes/counts on a span.
-- `src/index.ts` boot and drain as basalt-server lifecycle steps (environment, telemetry, migrations, composition, listener, schedules: `startJobSystem` in `src/jobs/register.ts`); `src/drain.ts` the listener's drain; `src/index.test.ts` boots the real process;
+- `src/index.ts` boot and drain as basalt-server lifecycle steps (environment, telemetry, migrations, composition, listener, schedules: `startJobSystem` in `src/jobs/register.ts`); `src/index.test.ts` boots the real process;
   `src/app.ts` mounts routes; `src/env.ts` zod env (parsed at import — modules
   that import it are untestable by design, factor pure logic out)
 - `src/routes/{fpp,sy-serendipity}.ts` + `src/auth.ts` — the public send routes
