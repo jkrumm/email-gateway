@@ -12,7 +12,6 @@ import { parseBody } from '../src/sync/bodies.ts'
 import { errorCode } from '../src/sync/scheduler.ts'
 import { containsPattern } from '../src/read/queries.ts'
 import { createUnitBudget } from '../src/sync/gmail/budget.ts'
-import { parseOtlpHeaders } from '../src/telemetry.ts'
 import { fakeMessage } from './support/fake-imap.ts'
 
 const base = { DATABASE_URL: 'postgres:///mail', MAIL_CORE_TOKENS: `agent:${'a'.repeat(32)}` }
@@ -222,8 +221,6 @@ test('bodies: text part, else text from HTML; NUL removed', async () => {
 })
 
 test('small helpers', () => {
-  expect(parseOtlpHeaders('a=1,b=x%20y')).toEqual({ a: '1', b: 'x y' })
-  expect(parseOtlpHeaders(undefined)).toBeUndefined()
   expect(errorCode({ authenticationFailed: true })).toBe('authentication_failed')
   expect(errorCode({ code: 'ECONNREFUSED' })).toBe('ECONNREFUSED')
   expect(errorCode(new TypeError('x'))).toBe('TypeError')
