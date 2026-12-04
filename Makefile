@@ -35,7 +35,7 @@ deploy: ## Mini: release origin/master via scripts/mail-core-deploy.sh. The VPS 
 	@echo "VPS: deployed by CI on push (RollHook); make verify-vps confirms it"
 
 .PHONY: verify
-verify: verify-vps verify-mini ## Probe both: the VPS (production /health) and the mini (loaded, healthy, sha, token gate); exit 0 = both live
+verify: verify-vps verify-writes ## Probe VPS and mini health, then exercise live mail-core writes and clean up
 
 .PHONY: verify-vps
 verify-vps: ## Probe production /health; exit 0 = status ok on the build the container runs (HEALTH_URL=… probes the public URL, status only)
@@ -55,6 +55,10 @@ verify-vps: ## Probe production /health; exit 0 = status ok on the build the con
 .PHONY: verify-mini
 verify-mini: ## Probe the mini: mail core loaded, healthy on its recorded sha, /accounts needs a token, CLI linked (read-only)
 	@./scripts/mail-core-deploy.sh verify
+
+.PHONY: verify-writes
+verify-writes: verify-mini ## Check live drafts and labels on Proton and Gmail, and events on Google Calendar (mini only)
+	@secrets-run run --env-file="$$HOME/.mail-core/env.tpl" -- bun scripts/mail-core-verify-writes.js "$$(./scripts/mail-core-deploy.sh version)"
 
 .PHONY: version
 version: version-mini ## Print the deployed commit sha the mini runs (the recorded release). Read-only.

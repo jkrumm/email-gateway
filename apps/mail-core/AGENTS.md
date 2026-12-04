@@ -73,6 +73,7 @@ under `~/.mail-core/releases/<sha>`, `current` switched, the `*.mail-core` Launc
 `/health` does not report the sha within 90 s, and `~/.local/bin/mail` linked to the release's `bin/mail`. The
 LaunchAgent plist and the host env files come from dotfiles (`make mail-core-setup`). `make verify-mini`,
 `make version-mini`, `make logs-mini` read it back. The API listens on loopback port 7742 behind the tailnet door.
+`make verify-writes` (also in `make verify`) uses the mini's `MAIL_CORE_TOKEN_VERIFY` and requires `verify` in `MAIL_CORE_WRITE_KEYS`; unlike `verify-mini`, it makes temporary live writes.
 
 ## Where things are
 

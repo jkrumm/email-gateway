@@ -79,6 +79,8 @@ Bearer on every route but `/health`; errors are problem documents. `openapi.json
 
 ## Writes
 
+On the mini, `make verify` includes `make verify-writes`: the dedicated `verify` key checks drafts and temporary INBOX label membership on Proton and Gmail, and an attendee-free event on Google Calendar. Empty label definitions may remain.
+
 Drafts, labels, flags and calendar events, on the provider, behind a write key and an audit row. **Nothing here sends mail**:
 no SMTP client, no Gmail send call; a draft is saved in the mailbox and the owner sends it from their own client. A
 write needs a key named in `MAIL_CORE_WRITE_KEYS` (names from `MAIL_CORE_TOKENS`) or the owner's `session`; every other
