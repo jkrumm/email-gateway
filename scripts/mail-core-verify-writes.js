@@ -70,7 +70,7 @@ try {
     const { messages } = await request('find newest INBOX message', `/search?${query}`)
     const message = messages[0]
     expect(message, 'INBOX is empty')
-    expect(message.account === account.id, 'INBOX result is from another account')
+    expect(message.account === account.address, 'INBOX result is from another account')
     expect(
       !message.labels.includes(provider === 'proton' ? 'Labels/gw-verify' : 'gw/verify'),
       'verify label already attached',
