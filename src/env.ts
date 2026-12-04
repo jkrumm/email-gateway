@@ -212,7 +212,8 @@ export const envSchema = z
       requireTogether(context, value, ['IMAP_USER', 'IMAP_PASSWORD'], 'IMAP_HOST is set')
       if (value.IMAP_TLS_CERT) {
         try {
-          void new X509Certificate(normalizePem(value.IMAP_TLS_CERT))
+          // oxlint-disable-next-line no-new -- the constructor is the parse: it throws on a bad PEM
+          new X509Certificate(normalizePem(value.IMAP_TLS_CERT))
         } catch {
           context.addIssue({
             code: 'custom',

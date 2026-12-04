@@ -359,8 +359,7 @@ test('the backfill queues the history once, the rules clear what they can, and t
   expect(status.rules.map((row) => row.rule).toSorted()).toEqual(['list-header', 'receipt-subject'])
 })
 
-function labelDeps(imap: FakeImap, edits: FakeEdits, enabled: LabelDeps['enabled']): LabelDeps {
-  void imap
+function labelDeps(edits: FakeEdits, enabled: LabelDeps['enabled']): LabelDeps {
   return {
     sql: db.sql,
     accounts: [proton],
@@ -418,7 +417,7 @@ test('labels are written for the enabled tiers only, moved when the tier changes
     SELECT 'proton:owner@example.com', 'mid:reply', 'Re: Personal', 'owner@example.com', ARRAY['friend@example.net'], now()
   `
   await rulePass(db.sql, 50)
-  const deps = labelDeps(imap, edits, new Set(['needs_me', 'records']))
+  const deps = labelDeps(edits, new Set(['needs_me', 'records']))
   expect(await labelBatch(deps, 50)).toBeGreaterThan(0)
   expect(imap.entries('Labels/gw-needs-me').map(([, message]) => message.subject)).toEqual([
     'Personal',
@@ -471,7 +470,7 @@ test('a provider that refuses a label is retried later with a growing pause and 
   )
   await pass(imap)
   await rulePass(db.sql, 50)
-  const deps = labelDeps(imap, edits, new Set(['needs_me']))
+  const deps = labelDeps(edits, new Set(['needs_me']))
   expect(await labelBatch(deps, 10)).toBe(1)
   const [first] = await db.sql<{ label_error: string; label_attempts: number; later: boolean }[]>`
     SELECT label_error, label_attempts, label_next_at > now() AS later FROM classifications WHERE tier = 'needs_me'
@@ -526,7 +525,7 @@ test('one refusal pauses the account: a thousand messages cost one attempt, not 
   }
   await pass(imap)
   await rulePass(db.sql, 50)
-  const deps = labelDeps(imap, edits, new Set(['needs_me']))
+  const deps = labelDeps(edits, new Set(['needs_me']))
   expect(await labelBatch(deps, 10)).toBe(1)
   expect(edits.calls).toHaveLength(1)
   expect(await labelBatch(deps, 10)).toBe(0)
