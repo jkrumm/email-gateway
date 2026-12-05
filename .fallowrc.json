@@ -1,3 +1,7 @@
 {
-  "entry": ["apps/mail-core/src/index.ts", "apps/mail-core/scripts/openapi.ts"]
+  "entry": [
+    "apps/mail-core/src/index.ts",
+    "apps/mail-core/scripts/openapi.ts",
+    "scripts/mail-core-verify-writes.js"
+  ]
 }
