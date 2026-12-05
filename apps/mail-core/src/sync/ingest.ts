@@ -40,7 +40,8 @@ async function upsertMessage(
     ) VALUES (
       ${accountId}, ${identity}, ${record.messageId ?? null}, ${record.inReplyTo ?? null},
       ${tx.array([...record.references])}::text[], ${record.subject}, ${record.fromAddr}, ${record.fromName},
-      ${tx.array([...record.to])}::text[], ${tx.array([...record.cc])}::text[], ${addresses}, ${record.date},
+      ${tx.array([...record.to])}::text[], ${tx.array([...record.cc])}::text[], ${addresses},
+      CASE WHEN ${record.date}::timestamptz > now() THEN now() ELSE ${record.date}::timestamptz END,
       ${record.size}, ${hasAttachments}, ${tx.array([...record.flags])}::text[], ${tx.array([...labels])}::text[],
       ${record.listId ?? null}, ${record.listUnsubscribe ?? null}, ${record.listUnsubscribePost},
       ${record.precedence ?? null}, ${record.autoSubmitted ?? null}

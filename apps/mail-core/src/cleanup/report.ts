@@ -48,6 +48,10 @@ type Aggregate = {
 
 const iso = (value: Date | null) => (value ? value.toISOString() : null)
 
+/** The message date cannot be later than the first time the mirror saw it. */
+export const reportDateSql = (sql: Sql) =>
+  sql`CASE WHEN m.date > m.first_seen_at THEN m.first_seen_at ELSE m.date END`
+
 /** What the newest List-Unsubscribe header lets the gateway do. */
 export function offerOf(header: string | null, post: boolean | null): UnsubscribeOffer {
   if (!header) return 'none'
@@ -76,6 +80,7 @@ async function accountRows(
   options: ReportOptions,
 ): Promise<ReportRow[]> {
   const key = options.kind === 'list' ? listKeySql(sql) : sql`m.from_addr`
+  const date = reportDateSql(sql)
   const order =
     options.order === 'size'
       ? sql`bytes DESC, messages DESC`
@@ -85,14 +90,14 @@ async function accountRows(
   const since = options.newSince
   const aggregates = await sql<Aggregate[]>`
     SELECT ${account.id}::text AS account_id, ${account.address}::text AS address, ${key} AS key,
-      count(*) AS messages, coalesce(sum(m.size), 0) AS bytes, min(m.date) AS first_date, max(m.date) AS last_date,
+      count(*) AS messages, coalesce(sum(m.size), 0) AS bytes, min(${date}) AS first_date, max(${date}) AS last_date,
       count(*) FILTER (WHERE NOT (${'\\Seen'} = ANY(m.flags))) AS unread,
       (array_agg(DISTINCT m.from_addr))[1:20] AS senders,
-      (array_agg(m.list_unsubscribe ORDER BY m.date DESC NULLS LAST) FILTER (WHERE m.list_unsubscribe IS NOT NULL))[1]
+      (array_agg(m.list_unsubscribe ORDER BY ${date} DESC NULLS LAST, m.id DESC) FILTER (WHERE m.list_unsubscribe IS NOT NULL))[1]
         AS latest_unsubscribe,
-      (array_agg(m.list_unsubscribe_post ORDER BY m.date DESC NULLS LAST) FILTER (WHERE m.list_unsubscribe IS NOT NULL))[1]
+      (array_agg(m.list_unsubscribe_post ORDER BY ${date} DESC NULLS LAST, m.id DESC) FILTER (WHERE m.list_unsubscribe IS NOT NULL))[1]
         AS latest_post,
-      (array_agg(m.subject ORDER BY m.date DESC NULLS LAST))[1:3] AS subjects
+      (array_agg(m.subject ORDER BY ${date} DESC NULLS LAST, m.id DESC))[1:3] AS subjects
     FROM messages m
     WHERE m.account_id = ${account.id} AND ${liveSql(sql)} AND m.from_addr <> ''
       AND NOT ${ownAddressSql(sql, sql`m.from_addr`)}
@@ -108,7 +113,7 @@ async function accountRows(
     GROUP BY ${key}
     ${
       since
-        ? sql`HAVING min(m.date) >= ${since} AND bool_or(m.list_id IS NOT NULL OR m.list_unsubscribe IS NOT NULL)`
+        ? sql`HAVING min(${date}) >= ${since} AND bool_or(m.list_id IS NOT NULL OR m.list_unsubscribe IS NOT NULL)`
         : sql``
     }
     ORDER BY ${order}
@@ -117,7 +122,7 @@ async function accountRows(
   if (aggregates.length === 0) return []
   const addresses = [...new Set(aggregates.flatMap((row) => row.senders))]
   const replies = await sql<{ addr: string; at: Date }[]>`
-    SELECT addr, max(m.date) AS at
+    SELECT addr, max(${date}) AS at
     FROM messages m CROSS JOIN LATERAL unnest(m.to_addrs) AS addr
     WHERE m.gone_at IS NULL AND ${ownAddressSql(sql, sql`m.from_addr`)}
       AND addr = ANY(${sql.array(addresses)}::text[])

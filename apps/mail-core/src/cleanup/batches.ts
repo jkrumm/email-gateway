@@ -12,7 +12,7 @@ import {
   type Kind,
 } from './keys.ts'
 import { currentAction, normalizeKey, resolveAccount } from './rules.ts'
-import { offerOf, type UnsubscribeOffer } from './report.ts'
+import { offerOf, reportDateSql, type UnsubscribeOffer } from './report.ts'
 
 const BATCH_LIMIT = 20_000
 const SAMPLE = 5
@@ -102,7 +102,7 @@ export async function proposeBatch(sql: Sql, input: ProposeInput): Promise<Propo
   >`
     SELECT m.id, m.list_unsubscribe, m.list_unsubscribe_post FROM messages m
     WHERE m.account_id = ${account.id} AND ${liveSql(sql)} AND ${match}
-    ORDER BY m.date DESC NULLS LAST, m.id DESC
+    ORDER BY ${reportDateSql(sql)} DESC NULLS LAST, m.id DESC
     LIMIT ${BATCH_LIMIT + 1}
   `
   if (rows.length === 0) return { ok: false, reason: 'empty' }

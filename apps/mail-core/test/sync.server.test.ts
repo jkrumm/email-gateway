@@ -1,5 +1,7 @@
 /** The sync against a real Postgres and a fake IMAP server: identity, labels as a set, moves, bodies, search. */
 import { afterAll, beforeAll, beforeEach, expect, test } from 'bun:test'
+import { proposeBatch } from '../src/cleanup/batches.ts'
+import { buildReport } from '../src/cleanup/report.ts'
 import type { AccountConfig } from '../src/env.ts'
 import { searchMessages } from '../src/read/queries.ts'
 import { registerAccounts, runPass, type SyncDeps } from '../src/sync/scheduler.ts'
@@ -55,6 +57,121 @@ async function rows() {
     FROM messages m ORDER BY m.identity
   `
 }
+
+test('future dates are bounded at sync and in cleanup reports for existing rows', async () => {
+  const [clock] = await db.sql<{ now: Date }[]>`SELECT now() AS now`
+  const day = 24 * 60 * 60 * 1000
+  const normal = new Date(clock!.now.getTime() - 5 * day)
+  const legacy = new Date(clock!.now.getTime() - 90 * day)
+  const imap = new FakeImap().folder('INBOX')
+  imap.add(
+    'INBOX',
+    fakeMessage({
+      messageId: 'future@example.com',
+      fromAddr: 'future@example.com',
+      date: new Date('9599-03-25T00:00:00Z'),
+      listId: '<future.example.com>',
+    }),
+  )
+  imap.add(
+    'INBOX',
+    fakeMessage({
+      messageId: 'legacy@example.com',
+      fromAddr: 'legacy@example.com',
+      date: legacy,
+      listId: '<legacy.example.com>',
+    }),
+  )
+  imap.add(
+    'INBOX',
+    fakeMessage({
+      messageId: 'normal@example.com',
+      fromAddr: 'normal@example.com',
+      date: normal,
+    }),
+  )
+  imap.add(
+    'INBOX',
+    fakeMessage({
+      messageId: 'undated@example.com',
+      fromAddr: 'undated@example.com',
+      date: null,
+    }),
+  )
+  await pass(imap)
+  const [future] = await db.sql<{ date: Date; first_seen_at: Date }[]>`
+    SELECT date, first_seen_at FROM messages WHERE from_addr = 'future@example.com'
+  `
+  expect(future?.date.toISOString()).toBe(future?.first_seen_at.toISOString())
+  await db.sql`
+    UPDATE messages SET date = '5077-03-12', first_seen_at = ${legacy}
+    WHERE from_addr = 'legacy@example.com'
+  `
+  const report = await buildReport(db.sql, { kind: 'sender', order: 'last', limit: 20 })
+  expect(report.map((row) => row.key)).toEqual([
+    'future@example.com',
+    'normal@example.com',
+    'legacy@example.com',
+    'undated@example.com',
+  ])
+  expect(report.find((row) => row.key === 'legacy@example.com')).toMatchObject({
+    firstDate: legacy.toISOString(),
+    lastDate: legacy.toISOString(),
+  })
+  expect(report.find((row) => row.key === 'normal@example.com')?.lastDate).toBe(
+    normal.toISOString(),
+  )
+  expect(report.find((row) => row.key === 'undated@example.com')?.lastDate).toBeNull()
+  const recent = await buildReport(db.sql, {
+    kind: 'sender',
+    order: 'last',
+    limit: 20,
+    newSince: new Date(clock!.now.getTime() - 30 * day),
+  })
+  expect(recent.map((row) => row.key)).toEqual(['future@example.com'])
+})
+
+test('a forged legacy date cannot pick an older unsubscribe link for a cleanup batch', async () => {
+  const [clock] = await db.sql<{ now: Date }[]>`SELECT now() AS now`
+  const day = 24 * 60 * 60 * 1000
+  const imap = new FakeImap().folder('INBOX')
+  for (const [id, age] of [
+    ['old', 10],
+    ['new', 2],
+  ] as const) {
+    imap.add(
+      'INBOX',
+      fakeMessage({
+        messageId: `${id}@list.example`,
+        fromAddr: 'list@example.com',
+        subject: id,
+        date: new Date(clock!.now.getTime() - age * day),
+        listUnsubscribe: `<https://list.example/${id}>`,
+        listUnsubscribePost: true,
+      }),
+    )
+  }
+  await pass(imap)
+  await db.sql`UPDATE messages SET date = '5077-03-12', first_seen_at = ${new Date(clock!.now.getTime() - 9 * day)} WHERE subject = 'old'`
+  const [report] = await buildReport(db.sql, { kind: 'sender', order: 'last', limit: 20 })
+  expect(report?.sampleSubjects[0]).toBe('new')
+  const result = await proposeBatch(db.sql, {
+    account: proton.address,
+    kind: 'sender',
+    key: 'list@example.com',
+    action: 'unsubscribe',
+    actor: 'agent',
+  })
+  expect(result.ok).toBe(true)
+  if (!result.ok) throw new Error('batch proposal failed')
+  const [chosen] = await db.sql<{ subject: string }[]>`
+    SELECT m.subject FROM cleanup_batches b JOIN messages m ON m.id = b.unsubscribe_message WHERE b.id = ${result.batch.id}
+  `
+  expect(chosen?.subject).toBe('new')
+  await db.sql`UPDATE messages SET list_unsubscribe = '<mailto:old@list.example>', list_unsubscribe_post = false WHERE subject = 'old'`
+  const [offer] = await buildReport(db.sql, { kind: 'sender', order: 'last', limit: 20 })
+  expect(offer?.unsubscribe).toBe('one_click')
+})
 
 test('a Proton message in two label folders is one row with both labels; a move changes the set, not the row', async () => {
   const imap = new FakeImap()
