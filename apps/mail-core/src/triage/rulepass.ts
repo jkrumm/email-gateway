@@ -3,7 +3,7 @@
  * (done, with its tier, no model call); no verdict leaves it pending with `rules_checked_at` set, which is what lets
  * the model pass pick it up. Signals come from one query, so the pass costs the database, never the provider.
  */
-import { listKeySql } from '../cleanup/keys.ts'
+import { listKeySql, ownAddressSql } from '../cleanup/keys.ts'
 import type { Sql } from '../db/client.ts'
 import { tierByRules, type Signals, type Tier } from './rules.ts'
 
@@ -35,7 +35,7 @@ function pendingSignals(sql: Sql, limit: number): Promise<Row[]> {
         SELECT 1 FROM locations lo JOIN mailboxes bx ON bx.account_id = lo.account_id AND bx.path = lo.mailbox
         WHERE lo.message_id = m.id AND (bx.special_use = ${'\\Junk'} OR lo.mailbox = ${'Spam'})
       )) AS in_spam,
-      (m.from_addr <> '' AND m.from_addr IN (SELECT lower(address) FROM accounts)) AS from_owner,
+      (m.from_addr <> '' AND ${ownAddressSql(sql, sql`m.from_addr`)}) AS from_owner,
       (SELECT CASE WHEN count(*) = 0 THEN NULL WHEN bool_or(r.action <> 'keep') THEN 'noise' ELSE 'keep' END
         FROM cleanup_rules r
         WHERE r.account_id = m.account_id
@@ -44,7 +44,7 @@ function pendingSignals(sql: Sql, limit: number): Promise<Row[]> {
       (m.from_addr <> '' AND EXISTS (
         SELECT 1 FROM messages o
         WHERE o.gone_at IS NULL AND o.to_addrs @> ARRAY[m.from_addr]::text[]
-          AND o.from_addr IN (SELECT lower(address) FROM accounts)
+          AND ${ownAddressSql(sql, sql`o.from_addr`)}
       )) AS replied,
       (SELECT CASE WHEN count(*) >= ${HISTORY_MINIMUM} AND count(DISTINCT h.tier) = 1 THEN min(h.tier) END
         FROM classifications h JOIN messages p ON p.id = h.message_id

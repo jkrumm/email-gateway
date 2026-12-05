@@ -593,6 +593,29 @@ test('the digest lists topics that need the owner, mail in no topic, and new sen
   expect(senders['friend@example.net']).toBeUndefined()
 })
 
+test('a spelling of an own gmail address is neither a new sender nor a stranger to the rules pass', async () => {
+  await db.sql`INSERT INTO accounts (id, provider, address) VALUES ('gmail:owner@gmail.com', 'gmail', 'owner@gmail.com')`
+  await db.sql`
+    INSERT INTO messages (account_id, identity, subject, from_addr, to_addrs, date) VALUES
+      ('gmail:owner@gmail.com', 'mid:own-sent', 'Sent', 'owner@googlemail.com', ARRAY['friend@example.net'], '2026-12-01T10:00:00Z'),
+      ('gmail:owner@gmail.com', 'mid:own-note', 'Note', 'Owner@GoogleMail.com', ARRAY['x@example.net'], '2026-12-01T12:00:00Z'),
+      ('gmail:owner@gmail.com', 'mid:friend-reply', 'Reply', 'friend@example.net', ARRAY['owner@gmail.com'], '2026-12-01T11:00:00Z')
+  `
+  await db.sql`INSERT INTO classifications (message_id) SELECT id FROM messages`
+  await rulePass(db.sql, 50)
+
+  const week = await digest(db.sql, { days: 7, now: NOW })
+  expect(week.newSenders.map((sender) => sender.address)).toEqual(['friend@example.net'])
+  const rows = await db.sql<{ subject: string; status: string; tier: string | null }[]>`
+    SELECT m.subject, c.status, c.tier FROM classifications c JOIN messages m ON m.id = c.message_id
+  `
+  const bySubject = Object.fromEntries(rows.map((row) => [row.subject, row]))
+  // The owner's own mail is decided by the rules, as records; the reply to it is decided by the replied rule.
+  expect(bySubject.Sent).toMatchObject({ status: 'done', tier: 'records' })
+  expect(bySubject.Note).toMatchObject({ status: 'done', tier: 'records' })
+  expect(bySubject.Reply).toMatchObject({ status: 'done' })
+})
+
 const token = { agent: 'a'.repeat(40), writer: 'w'.repeat(40) }
 const noFiles: AttachmentFiles = { fetch: async () => ({ kind: 'not_found' }), pathOf: () => '' }
 

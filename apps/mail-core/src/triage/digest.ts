@@ -3,6 +3,7 @@
  * loose needs-me mail that belongs to no topic, new senders (the ones that look like lists are flagged for the cleanup
  * page, so junk cannot pile up unnoticed), and a count per tier. Read-only; nothing here touches a provider.
  */
+import { ownAddressSql } from '../cleanup/keys.ts'
 import type { Sql } from '../db/client.ts'
 import type { Tier } from './rules.ts'
 
@@ -107,7 +108,7 @@ export async function digest(sql: Sql, options: { days: number; now: Date }): Pr
         bool_or(m.list_id IS NOT NULL OR m.list_unsubscribe IS NOT NULL) AS list_like
       FROM messages m JOIN accounts a ON a.id = m.account_id
       LEFT JOIN classifications c ON c.message_id = m.id AND c.status = 'done'
-      WHERE m.gone_at IS NULL AND m.from_addr <> '' AND m.from_addr NOT IN (SELECT lower(address) FROM accounts)
+      WHERE m.gone_at IS NULL AND m.from_addr <> '' AND NOT ${ownAddressSql(sql, sql`m.from_addr`)}
       GROUP BY m.from_addr
       HAVING min(m.date) >= ${since}
         AND NOT EXISTS (SELECT 1 FROM cleanup_rules r WHERE r.kind = 'sender' AND r.key = m.from_addr)
