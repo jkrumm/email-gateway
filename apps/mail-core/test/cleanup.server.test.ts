@@ -5,10 +5,11 @@ import { until } from 'basalt-server/test'
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { createApp } from '../src/app.ts'
 import { runBatch } from '../src/cleanup/execute.ts'
-import { listKey } from '../src/cleanup/keys.ts'
+import { listKey, mailboxSql } from '../src/cleanup/keys.ts'
 import type { AttachmentFiles } from '../src/attachments/files.ts'
 import { createUnsubscribe } from '../src/cleanup/unsubscribe.ts'
 import type { AccountConfig } from '../src/env.ts'
+import { sameGoogleAccount } from '../src/google/auth.ts'
 import { createLiveMail } from '../src/read/live.ts'
 import { registerAccounts, runPass } from '../src/sync/scheduler.ts'
 import { createMailWriter } from '../src/write/mail-writer.ts'
@@ -519,6 +520,64 @@ test('a mailbox of the owner is never a target, an unknown account is a 404, a d
   expect(
     (await call(`/cleanup/batches/${batch.id}/execute`, { as: session, method: 'POST' })).status,
   ).toBe(409)
+})
+
+test('every spelling of an own gmail address stays out of the report and cannot be proposed', async () => {
+  const id = 'gmail:own.er@gmail.com'
+  await db.sql`INSERT INTO accounts (id, provider, address) VALUES (${id}, 'gmail', 'own.er@gmail.com')`
+  await db.sql`INSERT INTO mailboxes (account_id, path) VALUES (${id}, 'INBOX')`
+  const own = [
+    'own.er@gmail.com',
+    'owner@googlemail.com',
+    'o.w.n.e.r@googlemail.com',
+    'own.er+shop@gmail.com',
+  ]
+  const others = ['owner2@gmail.com', 'owner@example.org']
+  await db.sql`
+    WITH ins AS (
+      INSERT INTO messages (account_id, identity, from_addr, to_addrs, date)
+      SELECT ${id}, 'mid:own-' || sender, sender, ARRAY['owner2@gmail.com'], '2026-11-20T10:00:00Z'
+      FROM unnest(${db.sql.array([...own, ...others])}::text[]) AS sender
+      RETURNING id
+    )
+    INSERT INTO locations (account_id, mailbox, uid, message_id) SELECT ${id}, 'INBOX', id, id FROM ins
+  `
+  const { rows } = await json<{ rows: Row[] }>(await call(`/cleanup/report?account=${id}`))
+  expect(rows.map((row) => row.key).toSorted()).toEqual(others.toSorted())
+  // Mail the owner sent under another spelling still counts as the owner's reply.
+  expect(rows.find((row) => row.key === 'owner2@gmail.com')?.lastReplyAt).toBe(
+    '2026-11-20T10:00:00.000Z',
+  )
+  for (const key of [...own, 'Owner@GoogleMail.com']) {
+    for (const account of [id, 'owner@example.com']) {
+      const proposal = await call('/cleanup/proposals', {
+        body: { account, kind: 'sender', key, action: 'trash' },
+      })
+      expect(proposal.status).toBe(422)
+      expect(await json<{ type: string }>(proposal)).toMatchObject({ type: 'own_address' })
+    }
+  }
+  await db.sql`DELETE FROM accounts WHERE id = ${id}`
+})
+
+test('the SQL mailbox of an address and the Google account comparison agree', async () => {
+  const pairs: [string, string][] = [
+    ['owner@gmail.com', 'owner@googlemail.com'],
+    ['O.W.N.E.R+news@GoogleMail.com', 'owner@gmail.com'],
+    ['owner@example.org', 'Owner@Example.ORG'],
+    ['owner@gmail.com', 'owner2@gmail.com'],
+    ['owner@gmail.com', 'owner@example.org'],
+    ['owner@example.org', 'owner+tag@example.org'],
+    ['own.er@example.org', 'owner@example.org'],
+    ['owner@gmail.com.example.org', 'owner@gmail.com'],
+    ['owner@gmail.com', 'gmail.com'],
+  ]
+  for (const [a, b] of pairs) {
+    const [row] = await db.sql<{ same: boolean }[]>`
+      SELECT ${mailboxSql(db.sql, db.sql`${a}::text`)} = ${mailboxSql(db.sql, db.sql`${b}::text`)} AS same
+    `
+    expect([a, b, row?.same]).toEqual([a, b, sameGoogleAccount({ a, b })])
+  }
 })
 
 test('the weekly view lists new list-like senders without a decision', async () => {

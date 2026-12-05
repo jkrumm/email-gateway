@@ -46,6 +46,23 @@ export function liveSql(sql: Sql) {
   ) OR ${apiRowSql(sql)}))`
 }
 
+type Fragment = ReturnType<typeof listKeySql>
+
+/**
+ * The mailbox an address names: one consumer Gmail mailbox answers to gmail.com and googlemail.com, with dots and a +tag
+ * in the local part. The SQL form of what `sameGoogleAccount` compares (google/auth.ts); a test holds them together.
+ */
+export function mailboxSql(sql: Sql, address: Fragment) {
+  return sql`(CASE WHEN lower(${address}) ~ '@(gmail|googlemail)[.]com$'
+    THEN replace(regexp_replace(regexp_replace(lower(${address}), '@[^@]*$', ''), '[+].*', ''), '.', '') || '@gmail.com'
+    ELSE lower(${address}) END)`
+}
+
+/** True when the address is any spelling of one of the owner's accounts: never a cleanup sender, always the owner's own. */
+export function ownAddressSql(sql: Sql, address: Fragment) {
+  return sql`${mailboxSql(sql, address)} IN (SELECT ${mailboxSql(sql, sql`own.address`)} FROM accounts own)`
+}
+
 /** What an action does to the sender's later mail. keep leaves it alone. */
 export const includesTrash = (action: Action) =>
   action === 'trash' || action === 'trash_unsubscribe'

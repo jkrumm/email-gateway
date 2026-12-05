@@ -3,7 +3,14 @@
  * token can propose; only the owner session executes (the route checks).
  */
 import type { Sql } from '../db/client.ts'
-import { includesUnsubscribe, liveSql, listKeySql, type BatchAction, type Kind } from './keys.ts'
+import {
+  includesUnsubscribe,
+  liveSql,
+  listKeySql,
+  ownAddressSql,
+  type BatchAction,
+  type Kind,
+} from './keys.ts'
 import { currentAction, normalizeKey, resolveAccount } from './rules.ts'
 import { offerOf, type UnsubscribeOffer } from './report.ts'
 
@@ -81,8 +88,10 @@ export async function proposeBatch(sql: Sql, input: ProposeInput): Promise<Propo
   const key = normalizeKey(input.kind, input.key)
   if (key === undefined) return { ok: false, reason: 'bad_key' }
   if (input.kind === 'sender') {
-    const [own] = await sql`SELECT 1 FROM accounts WHERE address = ${key}`
-    if (own) return { ok: false, reason: 'own_address' }
+    const [sender] = await sql<
+      { own: boolean }[]
+    >`SELECT ${ownAddressSql(sql, sql`${key}::text`)} AS own`
+    if (sender?.own) return { ok: false, reason: 'own_address' }
   }
   if ((await currentAction(sql, account.id, input.kind, key)) === 'keep') {
     return { ok: false, reason: 'kept' }

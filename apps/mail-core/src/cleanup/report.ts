@@ -1,6 +1,6 @@
 /** The cleanup report: senders and mailing lists ranked by volume, from the header mirror alone. */
 import type { Sql } from '../db/client.ts'
-import { liveSql, listKeySql, type Action, type Kind } from './keys.ts'
+import { liveSql, listKeySql, ownAddressSql, type Action, type Kind } from './keys.ts'
 import { oneClickUrl } from './unsubscribe.ts'
 
 export type UnsubscribeOffer = 'one_click' | 'link' | 'mailto' | 'none'
@@ -95,7 +95,7 @@ async function accountRows(
       (array_agg(m.subject ORDER BY m.date DESC NULLS LAST))[1:3] AS subjects
     FROM messages m
     WHERE m.account_id = ${account.id} AND ${liveSql(sql)} AND m.from_addr <> ''
-      AND m.from_addr NOT IN (SELECT address FROM accounts)
+      AND NOT ${ownAddressSql(sql, sql`m.from_addr`)}
       AND ${key} IS NOT NULL
       ${
         since
@@ -119,7 +119,7 @@ async function accountRows(
   const replies = await sql<{ addr: string; at: Date }[]>`
     SELECT addr, max(m.date) AS at
     FROM messages m CROSS JOIN LATERAL unnest(m.to_addrs) AS addr
-    WHERE m.gone_at IS NULL AND m.from_addr IN (SELECT address FROM accounts)
+    WHERE m.gone_at IS NULL AND ${ownAddressSql(sql, sql`m.from_addr`)}
       AND addr = ANY(${sql.array(addresses)}::text[])
     GROUP BY addr
   `
