@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createBlobStore, sha256Hex } from '../src/attachments/blobs.ts'
 import { inboxName, safeName } from '../src/attachments/export.ts'
-import { initialTextStatus, isPdf } from '../src/attachments/kinds.ts'
+import { initialTextStatus, isBoilerplateName, isPdf } from '../src/attachments/kinds.ts'
 import { createOcrmypdf, sidecarPages } from '../src/attachments/ocr.ts'
 import { hcShareWriter } from '../src/attachments/share.ts'
 import { putFiles } from '../src/attachments/share-put.ts'
@@ -50,6 +50,26 @@ describe('kinds', () => {
     )
     expect(initialTextStatus({ ...base, contentType: 'image/png' })).toBe('skipped')
     expect(isPdf({ contentType: 'application/pdf', filename: null })).toBe(true)
+  })
+})
+
+describe('boilerplate names', () => {
+  test('terms, cancellation and privacy file names match in German and English; invoices do not', () => {
+    for (const name of [
+      'AGB.pdf',
+      'agb-2026.pdf',
+      'Allgemeine_Geschaeftsbedingungen.pdf',
+      'Widerrufsbelehrung.pdf',
+      'Datenschutzerklaerung.pdf',
+      'Terms of Service.pdf',
+      'privacy-policy.pdf',
+      'Cancellation_form.pdf',
+      'Conditions generales.pdf',
+      'Rechnung_AGB.pdf',
+    ])
+      expect(isBoilerplateName(name)).toBe(true)
+    for (const name of ['rechnung-2026-11.pdf', 'invoice.pdf', 'magbe.pdf', 'determs.pdf', null])
+      expect(isBoilerplateName(name)).toBe(false)
   })
 })
 

@@ -1,11 +1,13 @@
 /**
  * Hands the documents among the attachments to the Dokumente inbox. Which are documents: a PDF the triage called an
  * invoice, or one whose file name or subject names a kind of document. Each lands once, by its hash: a second identical
- * attachment is recorded as a duplicate and writes nothing. The share is written through `ShareWriter`.
+ * attachment is recorded as a duplicate and writes nothing. Terms, cancellation and privacy pages (by file name, or by a
+ * hash seen under such a name) are recorded as `skipped_boilerplate` and never written; an export on request is exempt.
+ * The share is written through `ShareWriter`.
  */
 import type { Sql } from '../db/client.ts'
 import type { AttachmentFiles } from './files.ts'
-import { MAX_ATTACHMENT_BYTES } from './kinds.ts'
+import { isBoilerplateName, MAX_ATTACHMENT_BYTES } from './kinds.ts'
 import type { ShareFile, ShareWriter } from './share.ts'
 import { errorCode } from '../sync/scheduler.ts'
 
@@ -175,10 +177,24 @@ async function exportItems(
     }
   }
 
-  // Identical bytes: the first of them is written, every other one (here or exported before) is a duplicate.
+  // Boilerplate is dropped, its hash remembered; identical bytes: the first of them is written, every other one
+  // (here or exported before) is a duplicate.
   const toWrite: Staged[] = []
   const names = new Map<string, string>()
+  // A hash named like boilerplate anywhere in this batch is boilerplate for every copy of it, whatever the order.
+  const boilerplate = new Set(
+    staged
+      .filter((entry) => entry.reason !== 'request' && isBoilerplateName(entry.meta.filename))
+      .map((entry) => entry.sha256),
+  )
   for (const entry of staged) {
+    if (
+      entry.reason !== 'request' &&
+      (boilerplate.has(entry.sha256) || (await isKnownBoilerplate(sql, entry.sha256)))
+    ) {
+      await record(sql, entry, 'skipped_boilerplate', null)
+      continue
+    }
     const written = await sql<{ name: string | null }[]>`
       SELECT name FROM attachment_exports WHERE sha256 = ${entry.sha256} AND status = 'exported'
     `
@@ -220,6 +236,14 @@ async function exportItems(
   return outcomes
 }
 
+/** Whether these bytes were skipped before under a boilerplate file name. */
+async function isKnownBoilerplate(sql: Sql, sha256: string): Promise<boolean> {
+  const rows = await sql`
+    SELECT 1 FROM attachment_exports WHERE sha256 = ${sha256} AND status = 'skipped_boilerplate' LIMIT 1
+  `
+  return rows.length > 0
+}
+
 function sidecarOf(meta: Meta, sha256: string, reason: ExportReason) {
   return {
     source: 'mail-core',
@@ -244,7 +268,7 @@ function sidecarOf(meta: Meta, sha256: string, reason: ExportReason) {
 async function record(
   sql: Sql,
   entry: { meta: Meta; sha256: string; reason: ExportReason },
-  status: 'exported' | 'duplicate',
+  status: 'exported' | 'duplicate' | 'skipped_boilerplate',
   name: string | null,
 ): Promise<void> {
   await sql`

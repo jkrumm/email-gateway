@@ -219,6 +219,10 @@ through `hc exec`, the way the finances inbox job does (a LaunchAgent cannot rea
 file last through a temporary name, never over an existing name. A hash is written once: a second identical attachment is
 recorded as `duplicate` in `attachment_exports` and writes nothing. `GET /topics/:id` lists a topic's `documents` with their
 hashes; `attachments_v` carries `sha256` and `export_status`. A failed write is retried with a backoff, five times.
+A supplier's terms, cancellation notice or privacy page never goes there: an attachment whose file name holds `agb`, `terms`, `widerruf`,
+`bedingungen`, `conditions`, `datenschutz`, `privacy` or `cancellation` (`isBoilerplateName`, `src/attachments/kinds.ts`) is recorded as
+`skipped_boilerplate` with its hash and writes nothing, and the same bytes under any later name are skipped too. An export on
+request (`POST …/export`, `mail export`) ignores the rule.
 
 ## SQL
 

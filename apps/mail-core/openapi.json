@@ -971,6 +971,10 @@
                                 "const": "failed"
                               },
                               {
+                                "type": "string",
+                                "const": "skipped_boilerplate"
+                              },
+                              {
                                 "type": "null"
                               }
                             ]
@@ -1529,6 +1533,10 @@
                               {
                                 "type": "string",
                                 "const": "failed"
+                              },
+                              {
+                                "type": "string",
+                                "const": "skipped_boilerplate"
                               },
                               {
                                 "type": "null"

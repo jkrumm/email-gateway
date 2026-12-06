@@ -17,6 +17,18 @@ export function isPdf(kind: Pick<Kind, 'contentType' | 'filename'>): boolean {
   )
 }
 
+/**
+ * File names of a supplier's terms, cancellation notice or privacy page (German and English), which the documents
+ * filer has no use for. The short words need a word start (no "agb" inside another word); the long ones also match
+ * inside a compound ("Geschaeftsbedingungen", "Widerrufsbelehrung").
+ */
+const BOILERPLATE_NAME =
+  /(?:^|[^\p{L}])(?:agb|terms)|widerruf|bedingungen|datenschutz|privacy|cancellation|conditions/iu
+
+export function isBoilerplateName(filename: string | null): boolean {
+  return BOILERPLATE_NAME.test(filename ?? '')
+}
+
 /** The text_status a new attachment row starts with. Mirrors the backfill in migration 0002. */
 export function initialTextStatus(kind: Kind): 'pending' | 'skipped' {
   if (kind.inline) return 'skipped'

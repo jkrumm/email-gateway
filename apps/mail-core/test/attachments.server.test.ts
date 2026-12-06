@@ -493,6 +493,57 @@ describe('documents inbox', () => {
     expect(row).toEqual({ status: 'failed', reason: 'request' })
   })
 
+  test('terms by file name are skipped with their hash remembered, an invoice still lands, a request overrides', async () => {
+    const termsPdf = buildPdf(['General terms and conditions of the supplier'])
+    const otherInvoice = buildPdf(['Invoice number okapi-7 total 12 EUR'])
+    imap.add(
+      'INBOX',
+      pdfMessage('terms-1@example.com', 'Rechnung 2026-12', 'AGB_2026.pdf', termsPdf),
+    )
+    imap.add(
+      'INBOX',
+      pdfMessage('terms-2@example.com', 'Rechnung 2026-12 Anhang', 'anhang.pdf', termsPdf),
+    )
+    imap.add(
+      'INBOX',
+      pdfMessage('inv-3@example.com', 'Rechnung 2026-12', 'rechnung-dezember.pdf', otherInvoice),
+    )
+    await sync()
+    await settle()
+    const before = await listShare()
+    expect(await exportBatch(exporter, 10)).toBe(3)
+    const statusOf = async (messageId: string) => {
+      const [row] = await db.sql<{ status: string; name: string | null }[]>`
+        SELECT status, name FROM attachment_exports WHERE message_id = ${ids[messageId] ?? 0}
+      `
+      return row
+    }
+    expect(await statusOf('terms-1@example.com')).toEqual({
+      status: 'skipped_boilerplate',
+      name: null,
+    })
+    // Same bytes under a harmless name: skipped by the remembered hash.
+    expect(await statusOf('terms-2@example.com')).toEqual({
+      status: 'skipped_boilerplate',
+      name: null,
+    })
+    expect((await statusOf('inv-3@example.com'))?.status).toBe('exported')
+    const added = (await listShare()).filter((name) => !before.includes(name))
+    expect(added.filter((name) => !name.endsWith('.json'))).toHaveLength(1)
+    expect(added.join()).toContain('rechnung-dezember.pdf')
+    expect(await exportBatch(exporter, 10)).toBe(0)
+
+    const listed = (await (
+      await call(`/messages/${ids['terms-1@example.com']}/attachments`)
+    ).json()) as { attachments: { exportStatus: string }[] }
+    expect(listed.attachments[0]?.exportStatus).toBe('skipped_boilerplate')
+
+    const requested = await call(`/messages/${ids['terms-1@example.com']}/attachments/1/export`, {
+      method: 'POST',
+    })
+    expect(await requested.json()).toMatchObject({ status: 'exported' })
+  })
+
   test('without a configured inbox the export route is 503', async () => {
     const app = createApp({
       health: createHealth('abc1234'),

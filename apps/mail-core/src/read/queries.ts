@@ -59,8 +59,8 @@ export type AttachmentInfo = {
   inline: boolean
   sha256: string | null
   textStatus: 'pending' | 'done' | 'scan' | 'skipped' | 'failed'
-  /** whether the documents inbox has it: exported, duplicate (same bytes exported before), failed; null when never tried */
-  exportStatus: 'exported' | 'duplicate' | 'failed' | null
+  /** whether the documents inbox has it: exported, duplicate (same bytes exported before), failed, skipped_boilerplate (terms, cancellation or privacy page); null when never tried */
+  exportStatus: 'exported' | 'duplicate' | 'failed' | 'skipped_boilerplate' | null
 }
 
 export type TopicDocument = {

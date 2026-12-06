@@ -101,6 +101,7 @@ const attachment = t.Object({
     t.Literal('exported'),
     t.Literal('duplicate'),
     t.Literal('failed'),
+    t.Literal('skipped_boilerplate'),
     t.Null(),
   ]),
 })
