@@ -20,7 +20,8 @@ export async function connect(ports: CliPorts): Promise<MailApi> {
   const token = await resolveToken(ports)
   if (token === undefined)
     throw new CliError(
-      'no API token: set MAIL_TOKEN, or add MAIL_TOKEN=<op reference> to cli.env.tpl',
+      'no API key: MAIL_TOKEN is not set and ~/.mail-core/cli.env.tpl gave none; ' +
+        'run `secrets-run run --env-file=~/.mail-core/cli.env.tpl -- mail <command>`, or export MAIL_TOKEN',
       1,
     )
   const baseUrl = (ports.env.MAIL_URL || DEFAULT_BASE_URL).replace(/\/+$/, '')
@@ -34,7 +35,7 @@ export async function connect(ports: CliPorts): Promise<MailApi> {
     } catch {
       throw new CliError(`cannot reach the mail core at ${baseUrl}`, 1)
     }
-    if (!response.ok) throw await failure(response)
+    if (!response.ok) throw await failure(response, baseUrl)
     return response
   }
   const write = (method: WriteMethod) => (path: string, body?: unknown) =>
@@ -57,8 +58,15 @@ function queryString(query: Query): string {
   return text === '' ? '' : `?${text}`
 }
 
-async function failure(response: Response): Promise<CliError> {
+async function failure(response: Response, baseUrl: string): Promise<CliError> {
   const problem = problemOf(await response.json().catch(() => null))
+  if (response.status === 401 || response.status === 403) {
+    const detail = problem.detail === undefined ? '' : `: ${problem.detail}`
+    return new CliError(
+      `the mail core at ${baseUrl} refused the key (HTTP ${response.status}${detail}); check MAIL_TOKEN`,
+      1,
+    )
+  }
   const title = problem.title ?? `HTTP ${response.status}`
   const message = problem.detail === undefined ? title : `${title}: ${problem.detail}`
   return new CliError(message, response.status === 404 ? 3 : 1)

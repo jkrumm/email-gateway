@@ -448,7 +448,10 @@ describe('token resolution', () => {
   test('no token anywhere is exit 1 naming MAIL_TOKEN, with no request', async () => {
     const result = await cli(['accounts'], { env: { MAIL_URL: BASE } })
     expect(result.code).toBe(1)
-    expect(result.stderr).toContain('MAIL_TOKEN')
+    expect(result.stderr).toBe(
+      'error: no API key: MAIL_TOKEN is not set and ~/.mail-core/cli.env.tpl gave none; ' +
+        'run `secrets-run run --env-file=~/.mail-core/cli.env.tpl -- mail <command>`, or export MAIL_TOKEN\n',
+    )
     expect(result.calls).toHaveLength(0)
   })
 
@@ -473,13 +476,35 @@ describe('failures', () => {
     expect(result.stderr).toBe('error: Not Found: message 9 not found\n')
   })
 
-  test('any other problem is exit 1', async () => {
+  test('a 401 says the key was refused, not that the core is unreachable', async () => {
     const result = await cli(['accounts'], {
       env: ENV,
       respond: () => problem(401, 'Unauthorized', 'bad token'),
     })
     expect(result.code).toBe(1)
-    expect(result.stderr).toBe('error: Unauthorized: bad token\n')
+    expect(result.stderr).toBe(
+      `error: the mail core at ${BASE} refused the key (HTTP 401: bad token); check MAIL_TOKEN\n`,
+    )
+  })
+
+  test('a 403 says the key was refused', async () => {
+    const result = await cli(['accounts'], {
+      env: ENV,
+      respond: () => problem(403, 'Forbidden', 'write key required'),
+    })
+    expect(result.code).toBe(1)
+    expect(result.stderr).toBe(
+      `error: the mail core at ${BASE} refused the key (HTTP 403: write key required); check MAIL_TOKEN\n`,
+    )
+  })
+
+  test('any other problem is exit 1', async () => {
+    const result = await cli(['accounts'], {
+      env: ENV,
+      respond: () => problem(409, 'Conflict', 'already done'),
+    })
+    expect(result.code).toBe(1)
+    expect(result.stderr).toBe('error: Conflict: already done\n')
   })
 
   test('a non-problem error body is exit 1 with the HTTP status', async () => {
@@ -1232,7 +1257,9 @@ describe('write verbs, shared', () => {
         respond: () => problem(403, 'Forbidden', 'this key is read-only'),
       })
       expect(result.code).toBe(1)
-      expect(result.stderr).toBe('error: Forbidden: this key is read-only\n')
+      expect(result.stderr).toBe(
+        `error: the mail core at ${BASE} refused the key (HTTP 403: this key is read-only); check MAIL_TOKEN\n`,
+      )
     }
   })
 
