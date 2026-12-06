@@ -583,6 +583,7 @@ describe('documents inbox', () => {
       'Widerrufsrecht.pdf',
       'Cancellation.pdf',
       'Datenschutz.pdf',
+      'Käuferagb.pdf',
       'Conditions.pdf',
     ]
     for (const name of names) {
