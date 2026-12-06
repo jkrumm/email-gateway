@@ -271,12 +271,13 @@ later wave doesn't rediscover them by surprise.
 
 ## Client
 
-Vite + React + basalt-ui SPA in `client/`, built into `client/dist`, served by
-the same Elysia process at `/app`. Pattern: `argo/apps/dashboard` —
-`basaltViteConfig` from `basalt-ui/vite`, TanStack Router (file routes) +
-TanStack Query, Eden Treaty typed against the Elysia app, wired by
-`createBasaltRouter` + `BasaltProvider` (basalt-ui 2; `basalt-ui/styles.css`
-imports the Mantine layer CSS itself).
+Vite + React + basalt-ui 3 SPA in `client/`, built into `client/dist`, served by
+the same Elysia process at `/app`. The `app` profile: `basalt()` from
+`basalt-ui/vite` beside Tailwind 4, TanStack Router (file routes, the pathless
+`_app` layout holds `AppShell` and the sign-in gate) + TanStack Query (named
+definitions in `src/queries/`), Eden Treaty typed against the Elysia app, wired
+by `createRouter` over `routerDefaults()` + `BasaltProvider`. The design record
+is `client/DESIGN.md`; the shipped `basalt-*` rules and `basalt-ui lint` hold the rest.
 
 - **Serving.** `@elysia/static` (1.4.12, the current scope; `@elysiajs/static`
   is the older alias) with `assets: 'client/dist'`, `prefix: '/app'`,

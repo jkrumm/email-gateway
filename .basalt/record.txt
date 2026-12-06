@@ -1,0 +1,2 @@
+# Every waived rule and every seam use in this app, one line each.
+# Written by `basalt-ui lint --stats`: commit it, never edit it by hand.

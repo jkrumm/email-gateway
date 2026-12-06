@@ -1,0 +1,36 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{ e=$(node \"$CLAUDE_PROJECT_DIR/.basalt/hook.mjs\" post-edit 2>&1 1>&3); s=$?; case $s in 0|2) [ -z \"$e\" ] || printf '%s\\n' \"$e\" >&2; exit $s;; esac; msg='basalt hook: the shim did not run (exit '$s'), so the edit is allowed. Install the dependencies, then run basalt-ui doctor.'; printf '%s\\n' \"$msg\" >&2; printf '{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"additionalContext\":\"%s\"}}\\n' \"$msg\"; exit 0; } 3>&1"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{ e=$(node \"$CLAUDE_PROJECT_DIR/.basalt/hook.mjs\" stop 2>&1 1>&3); s=$?; case $s in 0|2) [ -z \"$e\" ] || printf '%s\\n' \"$e\" >&2; exit $s;; esac; msg='basalt hook: the shim did not run (exit '$s'), so the edit is allowed. Install the dependencies, then run basalt-ui doctor.'; printf '%s\\n' \"$msg\" >&2; exit 0; } 3>&1"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{ e=$(node \"$CLAUDE_PROJECT_DIR/.basalt/hook.mjs\" pre-edit 2>&1 1>&3); s=$?; case $s in 0|2) [ -z \"$e\" ] || printf '%s\\n' \"$e\" >&2; exit $s;; esac; msg='basalt hook: the shim did not run (exit '$s'), so the edit is allowed. Install the dependencies, then run basalt-ui doctor.'; printf '%s\\n' \"$msg\" >&2; exit 0; } 3>&1"
+          }
+        ]
+      }
+    ]
+  }
+}

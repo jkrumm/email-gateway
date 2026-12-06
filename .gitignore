@@ -177,3 +177,5 @@ dist
 # SQLite data directory (src/db/client.ts, DATA_DIR)
 data/
 
+shots-*/
+.basalt/last-shot.json

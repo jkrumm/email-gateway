@@ -183,7 +183,7 @@
 - `client/` the Vite 8 + React 19 + basalt-ui SPA (a Bun workspace of the root
   package — one hoisted `node_modules` and lockfile, so the client's `elysia`
   and the server's are the same instance and Eden's `App` type resolves;
-  `basaltViteConfig` from `basalt-ui/vite`, TanStack Router file routes in
+  `basalt()` from `basalt-ui/vite` beside `@tailwindcss/vite`, TanStack Router file routes in
   `client/src/routes`, TanStack Query, `client/src/lib/eden.ts`'s Eden Treaty
   typed against `src/app.ts`'s exported `App`). `bun run build` emits
   `client/dist`; `client/src/routeTree.gen.ts` is generated and gitignored.

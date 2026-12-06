@@ -1,35 +1,13 @@
-import { createRootRouteWithContext, Outlet } from '@tanstack/react-router'
-import { useQuery } from '@tanstack/react-query'
-import { Center, Loader } from '@mantine/core'
-import type { BasaltRouterContext } from 'basalt-ui'
-import { AppLayout } from '../components/AppLayout'
-import { LoginView } from '../components/LoginView'
-import { fetchSession } from '../lib/session'
+/**
+ * TanStack Router root route. `RouterContext` types what `createRouter({ context })` carries (the
+ * app's `QueryClient`). The frame is the pathless `_app` layout (`_app.tsx`), so a route outside it
+ * renders with no shell.
+ */
+import type { QueryClient } from '@tanstack/react-query'
+import { Outlet, createRootRouteWithContext } from '@tanstack/react-router'
 
-export const Route = createRootRouteWithContext<BasaltRouterContext>()({
-  component: RootComponent,
+export type RouterContext = { queryClient: QueryClient }
+
+export const Route = createRootRouteWithContext<RouterContext>()({
+  component: Outlet,
 })
-
-function RootComponent() {
-  const { data, isLoading } = useQuery({
-    queryKey: ['session'],
-    queryFn: fetchSession,
-    staleTime: 30_000,
-  })
-
-  if (isLoading) {
-    return (
-      <Center h="100vh">
-        <Loader />
-      </Center>
-    )
-  }
-
-  if (!data?.authenticated) return <LoginView />
-
-  return (
-    <AppLayout>
-      <Outlet />
-    </AppLayout>
-  )
-}

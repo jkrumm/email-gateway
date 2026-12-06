@@ -2,3 +2,6 @@ node_modules
 dist
 src/routeTree.gen.ts
 *.local
+.basalt/sources.css
+shots-*/
+.basalt/last-shot.json

@@ -1,69 +1,164 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  // The server lane: the basalt-config base, then the basalt-server preset. The client has its own lane (client/.oxlintrc.json).
-  "extends": [
-    "./node_modules/basalt-config/oxlint.json",
-    "./node_modules/basalt-server/oxlint.json"
-  ],
-  "ignorePatterns": ["client/dist/**", "client/src/routeTree.gen.ts", "docs/**", "apps/**"],
-  "rules": {
-    // The unbound-method pattern is used on purpose across the repo.
-    "typescript/unbound-method": "off",
-    // Off: 117 findings at basalt-config 1.0.0 (test fakes and typed Eden responses); filed on basalt-server.
-    "typescript/no-unsafe-type-assertion": "off",
-    // Off: 41 findings at basalt-config 1.0.0 (test helpers and handlers); filed on basalt-server.
-    "unicorn/consistent-function-scoping": "off"
-  },
-  "overrides": [
-    {
-      // Tests await mocks, spread fakes and use inline fallbacks on purpose.
-      "files": ["**/*.test.ts", "**/*.test.tsx"],
-      "rules": {
-        "typescript/await-thenable": "off",
-        "typescript/no-misused-spread": "off",
-        "unicorn/no-useless-fallback-in-spread": "off",
-        "no-console": "off"
-      }
+  // The client lane: the basalt-config base, then the basalt-ui 3 preset (.oxlintrc.basalt.json, written by `basalt-ui init`). Its
+  // rules would replace basalt-server's import rule, so the server lane (.oxlintrc.server.json, `oxlint -c`) does not share a config.
+  "extends": ["./node_modules/basalt-config/oxlint.json", "./.oxlintrc.basalt.json"],
+  // Copied from .oxlintrc.basalt.json: oxlint drops a preset's settings through `extends`.
+  "settings": {
+    "shadcn": {
+      "themeImports": ["^basalt-ui/"]
     },
-    {
-      // Edge folders that are not src/http: the routes, the /api and /app plugins, the guards that read a request, and
-      // the tests built on Elysia. Row mail-retire-vps removes most of them; the telemetry ban holds as in the preset.
-      "files": [
-        "src/routes/**",
-        "src/api/**",
-        "src/web/**",
-        "src/auth.ts",
-        "src/session.ts",
-        "src/telemetry/http.ts",
-        "**/*.test.ts"
-      ],
-      "rules": {
-        "no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "regex": "^@opentelemetry/",
-                "message": "Telemetry comes from basalt-server: import trace, metrics and logs from basalt-server/telemetry, not an @opentelemetry/* package."
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      // The logger prints the console line the telemetry record accompanies.
-      "files": ["src/telemetry/log.ts", "src/telemetry/otel.ts"],
-      "rules": { "no-console": "off" }
-    },
-    {
-      // Email templates render to static HTML on the server: no fast refresh, impure date reads, no labels on layout cells.
-      "files": ["src/emails/**", "src/layouts/**"],
-      "rules": {
-        "react/purity": "off",
-        "react/only-export-components": "off",
-        "jsx-a11y/control-has-associated-label": "off"
+    "jsx-a11y": {
+      "components": {
+        "Accordion": "div",
+        "AccordionContent": "div",
+        "AccordionItem": "div",
+        "AccordionTrigger": "AccordionTrigger",
+        "Alert": "div",
+        "AlertDialogContent": "dialog",
+        "AlertDialogTrigger": "AlertDialogTrigger",
+        "Autocomplete": "div",
+        "AutocompleteContent": "div",
+        "AutocompleteInput": "AutocompleteInput",
+        "AutocompleteItem": "AutocompleteItem",
+        "Avatar": "div",
+        "AvatarStack": "div",
+        "Badge": "div",
+        "Button": "button",
+        "ButtonGroup": "div",
+        "Calendar": "div",
+        "Card": "div",
+        "CardBand": "div",
+        "CardLink": "div",
+        "CardPhase": "div",
+        "Checkbox": "Checkbox",
+        "CheckboxGroup": "div",
+        "CheckboxMatrix": "div",
+        "ChoiceCard": "div",
+        "Collapsible": "div",
+        "CollapsibleContent": "div",
+        "CollapsibleTrigger": "CollapsibleTrigger",
+        "Combobox": "div",
+        "ComboboxChip": "div",
+        "ComboboxChips": "div",
+        "ComboboxContent": "div",
+        "ComboboxInput": "ComboboxInput",
+        "ComboboxItem": "ComboboxItem",
+        "ContextMenuContent": "div",
+        "ContextMenuTrigger": "div",
+        "ControlGroup": "div",
+        "CopyButton": "button",
+        "CountBadge": "div",
+        "DatePicker": "div",
+        "DateRangePicker": "div",
+        "DeltaBadge": "div",
+        "DialogClose": "DialogClose",
+        "DialogContent": "dialog",
+        "DialogDescription": "div",
+        "DialogTitle": "div",
+        "DialogTrigger": "DialogTrigger",
+        "EntityChip": "div",
+        "EntityTitle": "div",
+        "Field": "div",
+        "FieldDescription": "div",
+        "FieldError": "div",
+        "FieldLabel": "div",
+        "Fieldset": "fieldset",
+        "FieldsetLegend": "legend",
+        "FileUpload": "div",
+        "Form": "form",
+        "IconTile": "div",
+        "InfoHint": "div",
+        "Input": "input",
+        "InputAddon": "div",
+        "InputGroup": "div",
+        "Inset": "div",
+        "Kbd": "kbd",
+        "Lightbox": "div",
+        "MenuCheckboxItem": "MenuCheckboxItem",
+        "MenuContent": "div",
+        "MenuGroup": "div",
+        "MenuItem": "MenuItem",
+        "MenuRadioGroup": "div",
+        "MenuRadioItem": "MenuRadioItem",
+        "MenuSeparator": "div",
+        "MenuSub": "div",
+        "MenuTrigger": "MenuTrigger",
+        "Meter": "div",
+        "NativeSelect": "select",
+        "Num": "div",
+        "NumberField": "input",
+        "OneTimeCode": "div",
+        "PasswordInput": "input",
+        "PopoverContent": "div",
+        "PopoverTrigger": "PopoverTrigger",
+        "Pressable": "button",
+        "Progress": "div",
+        "QuickPicks": "div",
+        "Radio": "Radio",
+        "RadioGroup": "div",
+        "RemotePad": "div",
+        "ResizableHandle": "ResizableHandle",
+        "ResizablePanel": "div",
+        "ResizablePanelGroup": "div",
+        "Ring": "div",
+        "ScrollArea": "div",
+        "Segmented": "div",
+        "SegmentedItem": "SegmentedItem",
+        "Select": "div",
+        "SelectContent": "div",
+        "SelectGroup": "div",
+        "SelectItem": "SelectItem",
+        "SelectTrigger": "SelectTrigger",
+        "SelectValue": "div",
+        "Separator": "div",
+        "SheetClose": "SheetClose",
+        "SheetContent": "dialog",
+        "SheetTitle": "div",
+        "SheetTrigger": "SheetTrigger",
+        "Skeleton": "div",
+        "Slider": "Slider",
+        "SortableList": "div",
+        "Spinner": "div",
+        "Status": "div",
+        "Swatch": "div",
+        "SwatchPicker": "div",
+        "Switch": "Switch",
+        "Table": "table",
+        "TableBody": "tbody",
+        "TableCaption": "caption",
+        "TableCell": "td",
+        "TableHead": "th",
+        "TableHeader": "thead",
+        "TableRow": "tr",
+        "Tabs": "div",
+        "TabsContent": "div",
+        "TabsList": "div",
+        "TabsTrigger": "TabsTrigger",
+        "TagInput": "div",
+        "Textarea": "textarea",
+        "Toast": "div",
+        "ToastClose": "ToastClose",
+        "ToastDescription": "div",
+        "ToastTitle": "div",
+        "ToastViewport": "div",
+        "Toolbar": "div",
+        "ToolbarButton": "ToolbarButton",
+        "ToolbarGroup": "div",
+        "ToolbarSeparator": "div",
+        "Tooltip": "div",
+        "Tree": "div",
+        "VirtualList": "div"
       }
     }
+  },
+  "ignorePatterns": [
+    "client/dist/**",
+    "client/src/routeTree.gen.ts",
+    "docs/**",
+    "apps/**",
+    "src/**",
+    "scripts/**",
+    "bin/**"
   ]
 }

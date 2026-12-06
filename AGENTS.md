@@ -5,7 +5,7 @@ through Amazon SES (`/fpp`, `/fpp-daily-analytics`, `/sy-serendipity`, `/shutter
 SQLite for `/app` and `/api/*` until row mail-retire-vps, and classifies with an LLM plus Jev in shadow mode. The
 mail core (`apps/mail-core/`, on the mini, basalt-server and Elysia 2) mirrors every Proton address and Gmail into
 Postgres and serves the read API and the `mail` CLI. Before changing anything under `apps/mail-core/`, Read
-`apps/mail-core/AGENTS.md`.
+`apps/mail-core/AGENTS.md`; before editing the SPA in `client/`, Read [client/AGENTS.md](client/AGENTS.md) and [client/DESIGN.md](client/DESIGN.md).
 **README.md is the contract** (endpoints, env vars, storage, sync rules); this
 file is what a dispatched agent needs before touching code.
 
@@ -41,18 +41,18 @@ bun install --frozen-lockfile
 bun run dev            # watch mode (secrets-run + .env.tpl — dev secrets, see Local dev)
 bun run typecheck      # tsc --noEmit for the server, then the client workspace
 bun test               # bun test, preload src/test/setup.ts (in-memory DB, dummy env)
-bun run build          # build the client SPA into client/dist (cd client && vite build)
+bun run build          # build the SPA into client/dist
 bun run format:check   # oxfmt — the gate runs this, run `bun run format` before committing
-bun run lint           # oxlint --type-aware --deny-warnings (.oxlintrc.json: basalt-ui 2.29 preset + basalt-config base) + basalt-ui check-theme
-bun run pins           # basalt-config pin compare: oxlint, oxfmt, oxlint-tsgolint, typescript at the exact versions the base names
+bun run lint           # oxlint -c .oxlintrc.server.json --type-aware --deny-warnings (server lane) + basalt-ui lint (client lane: .oxlintrc.json)
+bun run pins           # basalt-config pin compare (oxlint, oxfmt, oxlint-tsgolint, typescript)
 make check             # the VPS app's chain, then make core-check (apps/mail-core); `make help` lists every target
 ```
 
 Gate for every change: `/check` (format:check, dead-exports, typecheck, `bun test`),
 then `/review` on code. `typecheck` now covers both the server and the client
-workspace. `lint` runs `oxlint --type-aware --deny-warnings` (server lane in the root `.oxlintrc.json`, client lane in `client/.oxlintrc.json`) and `check-theme`; oxfmt is the formatter.
+workspace. `lint` runs `oxlint --type-aware --deny-warnings` (server lane `.oxlintrc.server.json`) and `basalt-ui lint` (client lane, the root `.oxlintrc.json`); oxfmt is the formatter.
 
-Both processes pin `basalt-server` 1.7.0 and `basalt-config` 1.1.1; move the two `package.json` files together. The VPS server takes its lifecycle, telemetry, lint preset and doctor (in `make check`); the Elysia 1.4 pin is allowed until row be-e2-move-email-gateway. Lint, format and tsconfig come from `basalt-config` (exact version in `devDependencies`, the four tool versions pinned to the base's): the root `.oxlintrc.json` extends the base and the basalt-server preset, the client keeps the basalt-ui 2.29 preset, `oxfmt.config.ts` spreads its format keys (width 100), `tsconfig.json` extends `basalt-config/tsconfig.base.json`. Rules and tools change in basalt-config, not here; each check turned off for volume in `.oxlintrc.json` and `tsconfig.json` names its finding count. `bunfig.toml` exempts `basalt-config` and `basalt-server` alone from the release-age hold.
+Both processes pin `basalt-server` 1.7.0 and `basalt-config` 1.1.1; move the two `package.json` files together. The VPS server takes its lifecycle, telemetry, lint preset and doctor (in `make check`); the Elysia 1.4 pin is allowed until row be-e2-move-email-gateway. Lint, format and tsconfig come from `basalt-config` (exact version in `devDependencies`, the four tool versions pinned to the base's): `.oxlintrc.server.json` extends the base and the basalt-server preset, the client lane keeps the basalt-ui preset, `oxfmt.config.ts` spreads its format keys (width 100), `tsconfig.json` extends `basalt-config/tsconfig.base.json`. Rules and tools change in basalt-config, not here; each check turned off for volume in `.oxlintrc.server.json` and `tsconfig.json` names its finding count. `bunfig.toml` exempts `basalt-config` and `basalt-server` alone from the release-age hold.
 
 `make check` is `bun install --frozen-lockfile && bun run pins && basalt-server doctor && bun run format:check && bun run lint && bun run dead-exports && bun run
 typecheck && make test && make core-check` (`make test`: `bun test --parallel=4` without `apps/`, so test files share no state; JUnit to `$FACTORY_JUNIT_DIR` if set). It does **not** cover the client bundle (`bun run

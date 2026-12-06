@@ -1,0 +1,10 @@
+{
+  "format": 2,
+  "ejects": 3,
+  "adopted": 0,
+  "profileFloor": "app",
+  "rootFloors": {
+    "client/src": "app"
+  },
+  "raises": []
+}
