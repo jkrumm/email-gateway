@@ -25,6 +25,10 @@ export function isPdf(kind: Pick<Kind, 'contentType' | 'filename'>): boolean {
 const BOILERPLATE_NAME =
   /(?:^|[^\p{L}])(?:agb|terms)|widerruf|bedingungen|datenschutz|privacy|cancellation|conditions/iu
 
+/** The same word list as a POSIX regex for the export's candidate query (`~*`); the server test holds the two in step. */
+export const BOILERPLATE_NAME_SQL =
+  '(^|[^[:alpha:]])(agb|terms)|widerruf|bedingungen|datenschutz|privacy|cancellation|conditions'
+
 export function isBoilerplateName(filename: string | null): boolean {
   return BOILERPLATE_NAME.test(filename ?? '')
 }

@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { createApp } from '../src/app.ts'
 import { createBlobStore, sha256Hex } from '../src/attachments/blobs.ts'
 import { exportBatch, exportOne, type ExportDeps } from '../src/attachments/export.ts'
+import { BOILERPLATE_NAME_SQL, isBoilerplateName } from '../src/attachments/kinds.ts'
 import { createAttachmentFiles, type AttachmentFiles } from '../src/attachments/files.ts'
 import { directShareWriter, type ShareWriter } from '../src/attachments/share.ts'
 import { extractBatch, startLoop } from '../src/attachments/worker.ts'
@@ -542,6 +543,54 @@ describe('documents inbox', () => {
       method: 'POST',
     })
     expect(await requested.json()).toMatchObject({ status: 'exported' })
+  })
+
+  test('terms in a mail that is no document are skipped too, and their hash holds for a later invoice mail', async () => {
+    const termsPdf = buildPdf(['Terms of the order shop, version two'])
+    imap.add(
+      'INBOX',
+      pdfMessage('terms-3@example.com', 'Your order 4711', 'Terms.pdf', termsPdf, daysAgo(5)),
+    )
+    await sync()
+    await settle()
+    expect(await exportBatch(exporter, 10)).toBe(1)
+    imap.add(
+      'INBOX',
+      pdfMessage('terms-4@example.com', 'Rechnung 2026-12-b', 'beilage.pdf', termsPdf, daysAgo(1)),
+    )
+    await sync()
+    await settle()
+    const before = await listShare()
+    expect(await exportBatch(exporter, 10)).toBe(1)
+    expect(await listShare()).toEqual(before)
+    const rows = await db.sql<{ status: string }[]>`
+      SELECT status FROM attachment_exports
+      WHERE message_id IN (${ids['terms-3@example.com'] ?? 0}, ${ids['terms-4@example.com'] ?? 0})
+    `
+    expect(rows.map((row) => row.status)).toEqual(['skipped_boilerplate', 'skipped_boilerplate'])
+  })
+
+  test('the SQL and the TypeScript word list agree', async () => {
+    const names = [
+      'AGB.pdf',
+      'Rechnung_AGB.pdf',
+      'Geschäftsbedingungen.pdf',
+      'Terms of Service.pdf',
+      'magbe.pdf',
+      'determs.pdf',
+      'Privacy.pdf',
+      'invoice.pdf',
+      'Widerrufsrecht.pdf',
+      'Cancellation.pdf',
+      'Datenschutz.pdf',
+      'Conditions.pdf',
+    ]
+    for (const name of names) {
+      const [row] = await db.sql<
+        { hit: boolean }[]
+      >`SELECT ${name}::text ~* ${BOILERPLATE_NAME_SQL} AS hit`
+      expect({ name, hit: row?.hit }).toEqual({ name, hit: isBoilerplateName(name) })
+    }
   })
 
   test('without a configured inbox the export route is 503', async () => {

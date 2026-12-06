@@ -7,7 +7,7 @@
  */
 import type { Sql } from '../db/client.ts'
 import type { AttachmentFiles } from './files.ts'
-import { isBoilerplateName, MAX_ATTACHMENT_BYTES } from './kinds.ts'
+import { BOILERPLATE_NAME_SQL, isBoilerplateName, MAX_ATTACHMENT_BYTES } from './kinds.ts'
 import type { ShareFile, ShareWriter } from './share.ts'
 import { errorCode } from '../sync/scheduler.ts'
 
@@ -23,7 +23,10 @@ const BACKOFF_MINUTES = [5, 30, 180, 1440]
 export type Item = { messageId: number; ordinal: number; reason: ExportReason }
 export type Candidate = Item & { reason: 'triage' | 'rule' }
 
-/** Attachments to export next: newest first, within the horizon, not yet exported, tried fewer than MAX_ATTEMPTS times. */
+/**
+ * Attachments to export next: newest first, within the horizon, not yet exported, tried fewer than MAX_ATTEMPTS times.
+ * Boilerplate-named PDFs are included from any mail: exportItems records them as skipped, which keeps their hash.
+ */
 async function candidates(
   sql: Sql,
   options: { horizonMonths: number; limit: number },
@@ -43,11 +46,17 @@ async function candidates(
       AND m.date >= now() - make_interval(months => ${options.horizonMonths})
       -- the triage has spoken (or never will: no model, or mail older than its window)
       AND (c.message_id IS NULL OR c.status <> 'pending' OR m.first_seen_at < now() - interval '1 hour')
-      AND coalesce(c.tier, '') <> 'noise'
       AND (
-        (c.status = 'done' AND c.category = 'invoice')
-        OR coalesce(t.filename, '') ~* ${DOCUMENT_PATTERN}
-        OR m.subject ~* ${DOCUMENT_PATTERN}
+        (
+          coalesce(c.tier, '') <> 'noise'
+          AND (
+            (c.status = 'done' AND c.category = 'invoice')
+            OR coalesce(t.filename, '') ~* ${DOCUMENT_PATTERN}
+            OR m.subject ~* ${DOCUMENT_PATTERN}
+          )
+        )
+        -- boilerplate is a candidate in any mail, so its hash is remembered before a copy turns up in an invoice mail
+        OR coalesce(t.filename, '') ~* ${BOILERPLATE_NAME_SQL}
       )
       AND (e.message_id IS NULL OR (e.status = 'failed' AND e.attempts < ${MAX_ATTEMPTS} AND e.next_at <= now()))
     ORDER BY m.date DESC NULLS LAST, t.message_id, t.ordinal
