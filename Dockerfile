@@ -22,14 +22,15 @@ RUN bun run build
 FROM oven/bun:1.4-alpine AS builder
 WORKDIR /app
 
-# The workspace manifest must be present for the frozen install, but with
-# `--production` its deps land in client/node_modules, not the root one the
-# runner copies.
+# The workspace manifest must be present for the frozen install, but the client's
+# dependencies (basalt-ui 3 brings its engines) are not the server's: `--filter`
+# leaves them out, since the registry refuses a layer that large (413) and the
+# runner never reads them. The client is built in its own stage above.
 COPY package.json bun.lock tsconfig.json ./
 COPY client/package.json ./client/
 COPY apps/mail-core/package.json ./apps/mail-core/
 RUN --mount=type=cache,target=/root/.bun/install/cache \
-    bun install --frozen-lockfile --production --ignore-scripts
+    bun install --frozen-lockfile --production --ignore-scripts --filter '!email-gateway-client'
 
 COPY src ./src
 COPY scripts ./scripts
