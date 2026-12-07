@@ -61,6 +61,7 @@ test('boots, answers /health with its sha, and drains on SIGTERM with exit 0', a
 test('a boot that fails after telemetry started drains it, and exits 1', async () => {
   const received: { path: string; header: string | null }[] = []
   const collector = Bun.serve({
+    hostname: '127.0.0.1',
     port: 0,
     fetch(request) {
       received.push({ path: new URL(request.url).pathname, header: request.headers.get('x-probe') })

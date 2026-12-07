@@ -8,6 +8,7 @@ describe('the OTLP wire', () => {
   test('carries the span, the log and the resource, and none of the redacted text', async () => {
     const received = new Map<string, Uint8Array>()
     const collector = Bun.serve({
+      hostname: '127.0.0.1',
       port: 0,
       async fetch(request) {
         received.set(new URL(request.url).pathname, await request.bytes())
