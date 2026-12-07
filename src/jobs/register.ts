@@ -72,7 +72,10 @@ export function startJobSystem(): () => void {
   // a tick queued behind a classify backlog (a backfill enqueues thousands)
   // waited for all of it and no mail was listed meanwhile.
   const syncRunner = createJobRunner({ db: mailDb, claimedBy, queue })
-  syncRunner.register('sync_tick', createSyncTickHandler({ enqueueClassify }))
+  // New mail is not handed to `classify`: the mail core on the mini classifies and
+  // files every account, so enrichment, topics and message-level Jev here had no
+  // reader. Passing { enqueueClassify } turns all three back on.
+  syncRunner.register('sync_tick', createSyncTickHandler())
   runner.register(
     'classify',
     createClassifyHandler({

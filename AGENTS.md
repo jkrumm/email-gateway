@@ -2,7 +2,7 @@
 
 The one door to the owner's mail, two processes in one repo. The VPS app (`src/`, Bun + Elysia 1.4) sends app mail
 through Amazon SES (`/fpp`, `/fpp-daily-analytics`, `/sy-serendipity`, `/shutterflow`), still syncs IMAP into
-SQLite for `/app` and `/api/*` until row mail-retire-vps, and classifies with an LLM plus Jev in shadow mode. The
+SQLite for `/app` and `/api/*` until row mail-retire-vps, and gates contact forms with an LLM plus Jev in shadow mode. The
 mail core (`apps/mail-core/`, on the mini, basalt-server and Elysia 2) mirrors every Proton address and Gmail into
 Postgres and serves the read API and the `mail` CLI. Before changing anything under `apps/mail-core/`, Read
 `apps/mail-core/AGENTS.md`; before editing the SPA in `client/`, Read [client/AGENTS.md](client/AGENTS.md) and [client/DESIGN.md](client/DESIGN.md).
