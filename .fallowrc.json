@@ -2,6 +2,7 @@
   "entry": [
     "apps/mail-core/src/index.ts",
     "apps/mail-core/scripts/openapi.ts",
-    "scripts/mail-core-verify-writes.js"
+    "scripts/mail-core-verify-writes.js",
+    "client/src/basalt.tokens.ts"
   ]
 }
