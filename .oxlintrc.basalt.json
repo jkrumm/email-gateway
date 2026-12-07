@@ -966,6 +966,19 @@
                 "message": "Meter owns its height and display: eject it (basalt-ui eject meter) to change them."
               },
               {
+                "pattern": "^NativeSelect$",
+                "allow": [
+                  "layout"
+                ],
+                "deny": [
+                  "h-*",
+                  "min-h-*",
+                  "size-*",
+                  "display"
+                ],
+                "message": "NativeSelect owns its height and display: use size (md, sm), or eject it (basalt-ui eject native-select)."
+              },
+              {
                 "pattern": "^Num$",
                 "allow": [
                   "layout"
@@ -1185,19 +1198,6 @@
                   "display"
                 ],
                 "message": "SelectItem owns its height and display: use size (sm, md), or eject it (basalt-ui eject select)."
-              },
-              {
-                "pattern": "^NativeSelect$",
-                "allow": [
-                  "layout"
-                ],
-                "deny": [
-                  "h-*",
-                  "min-h-*",
-                  "size-*",
-                  "display"
-                ],
-                "message": "NativeSelect owns its height and display: use size (md, sm), or eject it (basalt-ui eject select)."
               },
               {
                 "pattern": "^Separator$",
