@@ -250,7 +250,7 @@ Everything asynchronous — sync, classification, Jev, sends — is a row in `ma
 | `classify` | `src/jobs/classify.ts` | Nothing (§Enrichment) |
 | `jev_message` | `src/jobs/jev.ts` | `classify`, for inbound messages once Jev is configured |
 | `jev_submission` | `src/jobs/jev.ts` | `src/spam/gate.ts`, after recording a submission, once Jev is configured |
-| `assign_topic` | `src/jobs/topics.ts` | `classify`, for inbound messages; `topic_backfill` |
+| `assign_topic` | `src/jobs/topics.ts` | `classify`, for inbound messages; `topic_backfill`, for already-classified ones |
 | `topic_summary` | `src/jobs/topics.ts` | `POST /api/topics/:id/merge` and `/split` |
 | `topic_backfill` | `src/jobs/topics.ts` | Boot, once ever (§Topics) |
 | `send` | `src/jobs/send.ts` | Every send route; `POST /api/sends`; `POST /api/templates/:id/test-send` |
@@ -301,7 +301,7 @@ A CONDSTORE server (Gmail) bookmarks its mailbox's modseq per `mailbox:UIDVALIDI
 
 ## Enrichment
 
-**Off:** new mail is not enriched or filed into topics here. The mail core on the mini classifies and files every account ([apps/mail-core/README.md](apps/mail-core/README.md) §Triage) and Argo reads topics from it, so `sync_tick` enqueues no `classify` job; `jev_message` and `assign_topic` only follow from one. Classifications and topics stored earlier stay readable. Passing `{ enqueueClassify }` to `createSyncTickHandler` in `src/jobs/register.ts` turns it back on. The model still runs for the spam filter, and on request for a thread summary, a draft reply and the summary after a topic merge or split.
+**Off:** new mail is not enriched or filed into topics here. The mail core on the mini classifies and files every account ([apps/mail-core/README.md](apps/mail-core/README.md) §Triage) and Argo reads topics from it, so nothing enqueues a `classify` job; `jev_message` and new-mail `assign_topic` jobs only follow from one. Classifications and topics stored earlier stay readable. Wiring `enqueueClassify` into `createSyncTickHandler` in `src/jobs/register.ts` turns it back on. The model still runs for the spam filter, and on request for a thread summary, a draft reply and the summary after a topic merge or split.
 
 The `classify` job enriches a message once (`src/enrich/`): `category`, `priority`, `actionRequired`, a short `summary`, a `suggestedAction`, `language`, and up to 8 extracted `facts`. The job fetches the body live via the provider (never from the store), enriches it, then saves the classification and, for inbound messages once Jev is configured, enqueues `jev_message`. Enrichment reuses the same LLM configuration as the spam classifier (`LLM_BASE_URL`/`LLM_API_KEY`/`LLM_MODEL`, see above) and fails the same way: the job no-ops if the LLM isn't configured, and a thrown error retries on the job's own backoff ladder (see §Jobs) rather than a dedicated attempts column.
 
@@ -316,7 +316,7 @@ Above threads sit **topics**: one matter, whatever the subjects and senders (a c
 - **Importance** is a pure rule over the classification (`src/enrich/importance.ts`, no model call), 0–4: newsletter, marketing and spam are 0; a notification is 0 unless it needs action or is high priority; a person writing, a customer or an inquiry rank above invoices and support. A topic takes its highest message's rank and needs you when any visible message does. 0 is hidden by default.
 - **State.** `closed` once the last message is 60 days old.
 - **Corrections** (`merge`, `split`) are data fixes; nothing learns from them. A `topic_summary` job then rebuilds the summary.
-- **Backfill.** The first boot with topics queues `topic_backfill` once (the `jobs` table is its record): the last 90 days of stored inbound mail, oldest first, one message per job step so new mail is handled in between, with a `[topics] backfill n/total` log line per filed message (an unclassified one is classified first and logs none).
+- **Backfill.** The first boot with topics queues `topic_backfill` once (the `jobs` table is its record): the last 90 days of stored inbound mail, oldest first, one message per job step so new mail is handled in between, with a `[topics] backfill n/total` log line per filed message (an unclassified one is skipped, §Enrichment).
 
 | Method & path                | Query / body                                                                                                                                                       | Notes                                                                                                                                                                                                   |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

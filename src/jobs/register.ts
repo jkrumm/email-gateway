@@ -55,9 +55,6 @@ export function startJobSystem(): () => void {
   runner.reapOwnStaleClaims()
   discardResendJobs(mailDb)
 
-  const enqueueClassify = (key: string): void => {
-    queue.enqueue({ kind: 'classify', payload: { key }, subjectKey: key })
-  }
   const enqueueJevMessage = (key: string): void => {
     queue.enqueue({ kind: 'jev_message', payload: { key }, subjectKey: key })
   }
@@ -72,9 +69,8 @@ export function startJobSystem(): () => void {
   // a tick queued behind a classify backlog (a backfill enqueues thousands)
   // waited for all of it and no mail was listed meanwhile.
   const syncRunner = createJobRunner({ db: mailDb, claimedBy, queue })
-  // New mail is not handed to `classify`: the mail core on the mini classifies and
-  // files every account, so enrichment, topics and message-level Jev here had no
-  // reader. Passing { enqueueClassify } turns all three back on.
+  // Nothing enqueues `classify`: the mail core on the mini classifies and files
+  // every account, so enrichment, topics and message-level Jev here had no reader.
   syncRunner.register('sync_tick', createSyncTickHandler())
   runner.register(
     'classify',
@@ -85,7 +81,10 @@ export function startJobSystem(): () => void {
   )
   runner.register('assign_topic', createAssignTopicHandler())
   runner.register('topic_summary', createTopicSummaryHandler())
-  runner.register('topic_backfill', createTopicBackfillHandler({ queue, enqueueClassify }))
+  runner.register(
+    'topic_backfill',
+    createTopicBackfillHandler({ queue, enqueueClassify: () => {} }),
+  )
   runner.register('jev_message', createJevMessageHandler())
   runner.register('jev_submission', createJevSubmissionHandler())
   runner.register('prune_send_bodies', createPruneSendBodiesHandler())
