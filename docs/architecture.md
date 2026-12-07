@@ -559,7 +559,7 @@ Spike: `docs/spikes/mail-writes.md`.
   a name, never a path, so a write cannot reach the owner's own labels.
 - **Events: create and change anywhere, delete only what the core made, never invite.** Agents' writes pass
   `sendUpdates=none`; only the owner's own call may ask Google to mail an attendee.
-- **No send path.** No SMTP client and no Gmail send call; the draft is plain text built by the core. The no-send test
+- **No send path.** No SMTP client and no Gmail send call; the draft is built by the core: its plain-text body plus a generated `text/html` alternative. The no-send test
   covers the new Gmail paths and bans an SMTP import.
 - **One audit row per write**, failures included, ids and names only; the table is append-only (trigger).
 
