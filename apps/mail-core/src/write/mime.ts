@@ -1,7 +1,10 @@
 /**
- * A draft's RFC 822 source, built here and handed to the provider. Plain text only, the body in base64, every header
- * value free of line breaks. Nothing in this core transmits mail: the source is saved as a draft and never sent.
+ * A draft's RFC 822 source, built here and handed to the provider: multipart/alternative with the plain-text body first
+ * and a generated HTML part after it, both in base64, every header value free of line breaks. Nothing in this core
+ * transmits mail: the source is saved as a draft and never sent.
  */
+import { randomUUID } from 'node:crypto'
+import { plainTextToHtml } from './html.ts'
 
 export type DraftMail = {
   readonly from: string
@@ -58,7 +61,16 @@ function fold(name: string, values: readonly string[]): string {
   return lines.join('\r\n')
 }
 
+/** The body in base64 with CRLF line ends, folded to 76 characters a line. */
+function base64Lines(text: string): string {
+  const encoded = Buffer.from(text.replaceAll('\r\n', '\n').replaceAll('\n', '\r\n')).toString(
+    'base64',
+  )
+  return encoded.replace(/.{1,76}/g, '$&\r\n')
+}
+
 export function buildMime(mail: DraftMail): string {
+  const boundary = `gw-${randomUUID()}`
   const lines = [
     `From: ${mail.from}`,
     ...(mail.to.length > 0 ? [`To: ${mail.to.join(', ')}`] : []),
@@ -69,11 +81,16 @@ export function buildMime(mail: DraftMail): string {
     ...(mail.inReplyTo ? [`In-Reply-To: ${mail.inReplyTo}`] : []),
     ...(mail.references && mail.references.length > 0 ? [fold('References', mail.references)] : []),
     'MIME-Version: 1.0',
-    'Content-Type: text/plain; charset=utf-8',
-    'Content-Transfer-Encoding: base64',
+    'Content-Type: multipart/alternative;',
+    ` boundary="${boundary}"`,
   ]
-  const body = Buffer.from(mail.body.replaceAll('\r\n', '\n').replaceAll('\n', '\r\n')).toString(
-    'base64',
-  )
-  return `${lines.join('\r\n')}\r\n\r\n${body.replace(/.{1,76}/g, '$&\r\n')}`
+  const part = (type: string, text: string) =>
+    [
+      `--${boundary}`,
+      `Content-Type: ${type}; charset=utf-8`,
+      'Content-Transfer-Encoding: base64',
+      '',
+      base64Lines(text),
+    ].join('\r\n')
+  return `${lines.join('\r\n')}\r\n\r\n${part('text/plain', mail.body)}${part('text/html', plainTextToHtml(mail.body))}--${boundary}--\r\n`
 }

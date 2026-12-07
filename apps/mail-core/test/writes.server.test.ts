@@ -84,8 +84,13 @@ type Answer = {
   previousRemains: boolean
 }
 
-const sourceBody = (raw: string) =>
-  Buffer.from(raw.split('\r\n\r\n')[1]!.replaceAll('\r\n', ''), 'base64').toString()
+/** The text/plain part of a draft source (multipart/alternative), decoded. */
+const sourceBody = (raw: string) => {
+  const boundary = /boundary="([^"]+)"/.exec(raw)![1]!
+  const [, plain] = raw.split(`--${boundary}`) as [string, string]
+  const [, encoded] = plain.split('\r\n\r\n') as [string, string]
+  return Buffer.from(encoded.replaceAll('\r\n', ''), 'base64').toString()
+}
 const labelsOf = async (id: number) =>
   (
     await db.sql<

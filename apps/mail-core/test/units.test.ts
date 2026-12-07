@@ -3,6 +3,7 @@ import { expect, test } from 'bun:test'
 import type { FetchMessageObject } from 'imapflow'
 import { accountId, parseEnv } from '../src/env.ts'
 import { sameGoogleAccount } from '../src/google/auth.ts'
+import { plainTextToHtml } from '../src/write/html.ts'
 import { buildMime, isAddress, isHeaderSafe } from '../src/write/mime.ts'
 import { gmailLabelName, isLabelName, protonLabelFolder } from '../src/write/names.ts'
 import { selectFolders } from '../src/sync/folders.ts'
@@ -286,7 +287,7 @@ test('a draft source has CRLF headers, an encoded subject, a base64 body and the
     references: Array.from({ length: 12 }, (_, n) => `<ref-number-${n}@example.com>`),
     date: new Date('2026-12-02T12:00:00Z'),
   })
-  const [head, body] = raw.split('\r\n\r\n') as [string, string]
+  const [head] = raw.split('\r\n\r\n') as [string]
   expect(head).toContain('To: a@example.com, b@example.com\r\nCc: c@example.com')
   expect(head).toContain('Date: Wed, 02 Dec 2026 12:00:00 +0000')
   expect(head).toContain('In-Reply-To: <p@example.com>')
@@ -304,8 +305,49 @@ test('a draft source has CRLF headers, an encoded subject, a base64 body and the
         .join(''),
     ).toString(),
   ).toBe('Grüße aus Köln, ein sehr langer Betreff mit vielen Wörtern darin')
-  expect(Buffer.from(body.replaceAll('\r\n', ''), 'base64').toString()).toBe(
-    'Zeile 1\r\nZeile 2 — ünïcode',
+  const [, text] = raw.split(`--${/boundary="([^"]+)"/.exec(raw)![1]}`) as [string, string]
+  expect(partOf(text).payload).toBe('Zeile 1\r\nZeile 2 — ünïcode')
+})
+
+/** One part of a multipart body: its header block and its base64 payload, decoded. */
+function partOf(chunk: string): { readonly head: string; readonly payload: string } {
+  const [head, encoded] = chunk.replace(/^\r\n/, '').split('\r\n\r\n') as [string, string]
+  return { head, payload: Buffer.from(encoded.replaceAll('\r\n', ''), 'base64').toString() }
+}
+
+test('a draft is multipart/alternative: the plain part as before, then a generated HTML part', () => {
+  const long = 'x'.repeat(120)
+  const body = `Hallo Anna,\n\nhier die Punkte:\n- eins & <zwei>\n- drei\n\nin dieser Reihenfolge:\n1. erstens\n2. zweitens\n\n${long}`
+  const raw = buildMime({
+    from: 'me@example.com',
+    to: ['a@example.com'],
+    cc: [],
+    subject: 'Test',
+    body,
+    messageId: '<gw-2@example.com>',
+    date: new Date('2026-12-07T12:00:00Z'),
+  })
+  const boundary = /boundary="([^"]+)"/.exec(raw)![1]!
+  expect(raw).toContain('Content-Type: multipart/alternative;\r\n boundary="')
+  const [, plain, html, end] = raw.split(`--${boundary}`) as [string, string, string, string]
+  expect(partOf(plain).head).toContain('Content-Type: text/plain; charset=utf-8')
+  expect(partOf(plain).payload).toBe(body.replaceAll('\n', '\r\n'))
+  expect(partOf(html).head).toContain('Content-Type: text/html; charset=utf-8')
+  const page = partOf(html).payload
+  expect(page).toContain('<p>Hallo Anna,</p>')
+  expect(page).toContain(
+    '<p>hier die Punkte:</p><ul><li>eins &amp; &lt;zwei&gt;</li><li>drei</li></ul>',
+  )
+  expect(page).toContain('<p>in dieser Reihenfolge:</p><ol><li>erstens</li><li>zweitens</li></ol>')
+  expect(page).toContain(`<p>${long}</p>`)
+  expect(end).toBe('--\r\n')
+})
+
+test('plain text to HTML: paragraphs, line breaks, both list kinds, escapes and a list start number', () => {
+  expect(plainTextToHtml('Eins\nzwei\n\n- a\n- <b>\n\n2. x\n3. y\n\nDone & dusted')).toBe(
+    '<div style="font-family: Arial, Helvetica, sans-serif; font-size: 14px; line-height: 1.5; color: #222">' +
+      '<p>Eins<br>zwei</p><ul><li>a</li><li>&lt;b&gt;</li></ul>' +
+      '<ol start="2"><li>x</li><li>y</li></ol><p>Done &amp; dusted</p></div>',
   )
 })
 
