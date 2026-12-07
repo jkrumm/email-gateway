@@ -33,7 +33,13 @@ export type GoogleConfig = {
   readonly account: string
 }
 
+const LLM_WIRES = ['openai-compatible', 'anthropic'] as const
+const LLM_EFFORTS = ['none', 'low', 'medium', 'high'] as const
+
 export type LlmConfig = {
+  readonly wire: (typeof LLM_WIRES)[number]
+  /** Thinking effort on the anthropic wire ('none' turns thinking off); the openai-compatible wire ignores it. */
+  readonly effort: (typeof LLM_EFFORTS)[number]
   readonly baseUrl: string
   readonly apiKey: string
   readonly model: string
@@ -101,6 +107,8 @@ const schema = z.object({
   GOOGLE_REDIRECT_URL: z.url().optional(),
   GOOGLE_TOKEN_KEY: z.string().optional(),
   GOOGLE_ACCOUNT: z.string().optional(),
+  LLM_WIRE: z.enum(LLM_WIRES).default('openai-compatible'),
+  LLM_EFFORT: z.enum(LLM_EFFORTS).default('low'),
   LLM_BASE_URL: z.url().optional(),
   LLM_API_KEY: z.string().optional(),
   LLM_MODEL: z.string().optional(),
@@ -246,7 +254,14 @@ function triageLabelsFrom(value: string): ReadonlySet<Tier> {
 function llmFrom(parsed: z.infer<typeof schema>): LlmConfig | undefined {
   const { LLM_BASE_URL: baseUrl, LLM_API_KEY: apiKey, LLM_MODEL: model } = parsed
   return baseUrl && apiKey && model
-    ? { baseUrl, apiKey, model, concurrency: parsed.LLM_CONCURRENCY }
+    ? {
+        wire: parsed.LLM_WIRE,
+        effort: parsed.LLM_EFFORT,
+        baseUrl,
+        apiKey,
+        model,
+        concurrency: parsed.LLM_CONCURRENCY,
+      }
     : undefined
 }
 

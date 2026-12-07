@@ -18,7 +18,15 @@ than 25 MB keeps its headers and gets no stored body.
 
 Mail of the last `CLASSIFY_WINDOW_DAYS` (30) is queued for triage at ingest; older mail is queued by the backfill (§Triage).
 The rules (§Triage) run without a model; the model classifies the rest and files topics when `LLM_BASE_URL`,
-`LLM_API_KEY` and `LLM_MODEL` are set.
+`LLM_API_KEY` and `LLM_MODEL` are set. `LLM_WIRE` picks how the model is reached:
+
+| `LLM_WIRE`                    | Call                                                                         | `LLM_BASE_URL`, `LLM_API_KEY`                                |
+| ----------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `openai-compatible` (default) | OpenAI chat completions with a JSON schema; `LLM_EFFORT` is not sent         | the endpoint's `/v1` base and its key                        |
+| `anthropic`                   | Anthropic Messages, structured output, header `x-agw-purpose: mail-classify` | the inference gateway's `/anthropic` origin and a door token |
+
+The mini is to run the `anthropic` wire with Haiku at `LLM_EFFORT=low`. Its env comes from the host's env template, which
+this repo does not hold; until that is switched it runs `openai-compatible`.
 
 ## Gmail through the API
 
@@ -192,6 +200,8 @@ into the documents inbox. `MAIL_URL` (default the loopback port) and `MAIL_TOKEN
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URL`, `GOOGLE_TOKEN_KEY` | unset                        | the OAuth client and the 32-byte base64 key for the stored token; all four or none                     |
 | `GOOGLE_ACCOUNT`                                                                      | first Gmail IMAP user        | the Gmail address the consent must belong to; needs no app password                                    |
 | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`                                            | unset                        | classification and topics; unset leaves them off                                                       |
+| `LLM_WIRE`                                                                            | `openai-compatible`          | or `anthropic`: how the model is called                                                                |
+| `LLM_EFFORT`                                                                          | `low`                        | `anthropic` wire only: `none` (thinking off), `low`, `medium`, `high`                                  |
 | `LLM_CONCURRENCY`                                                                     | 16                           | model calls in flight at once (1 to 64)                                                                |
 | `SYNC_INTERVAL_MS`, `CLASSIFY_WINDOW_DAYS`                                            | 60000, 30                    |                                                                                                        |
 | `TRIAGE_LABELS`, `TRIAGE_LABEL_DAYS`                                                  | `needs-me,records`, 90       | the tiers whose `gw/` label is written back (§Triage; `none` for off), and how old the mail may be     |

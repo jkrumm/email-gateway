@@ -63,11 +63,20 @@ test('the environment refuses what cannot run', () => {
       LLM_MODEL: 'm',
     }).llm,
   ).toEqual({
+    wire: 'openai-compatible',
+    effort: 'low',
     baseUrl: 'https://llm.example.com/v1',
     apiKey: 'k',
     model: 'm',
     concurrency: 16,
   })
+  const llm = { ...base, LLM_BASE_URL: 'https://llm.example.com', LLM_API_KEY: 'k', LLM_MODEL: 'm' }
+  expect(parseEnv({ ...llm, LLM_WIRE: 'anthropic', LLM_EFFORT: 'medium' }).llm).toMatchObject({
+    wire: 'anthropic',
+    effort: 'medium',
+  })
+  expect(() => parseEnv({ ...llm, LLM_WIRE: 'gemini' })).toThrow('LLM_WIRE')
+  expect(() => parseEnv({ ...llm, LLM_EFFORT: 'max' })).toThrow('LLM_EFFORT')
   expect(
     parseEnv({
       ...base,

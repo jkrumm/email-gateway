@@ -6,6 +6,7 @@
   },
   "type": "module",
   "dependencies": {
+    "@ai-sdk/anthropic": "4.0.108",
     "@ai-sdk/openai-compatible": "3.0.94",
     "@elysia/openapi": "2.0.0-rc.1",
     "ai": "7.0.181",

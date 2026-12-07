@@ -166,6 +166,9 @@ export async function compose(env: Env, options: ComposeOptions): Promise<Compos
         options.log(
           'model off: LLM_BASE_URL, LLM_API_KEY and LLM_MODEL are not all set; the rules still run',
         )
+      } else {
+        const effort = env.llm.wire === 'anthropic' ? `, effort ${env.llm.effort}` : ''
+        options.log(`model on: ${env.llm.model} over the ${env.llm.wire} wire${effort}`)
       }
       classify = startClassifier({
         sql,
