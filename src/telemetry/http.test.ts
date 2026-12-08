@@ -59,7 +59,9 @@ describe('httpTelemetry', () => {
       headers: { authorization: 'Bearer hunter2', cookie: 'session=abc' },
     })
 
-    const json = JSON.stringify(spans)
+    // Names and attributes only: span timestamps and ids are nanosecond/hex
+    // numbers that can contain the path's digits by chance.
+    const json = JSON.stringify(spans.map((s) => ({ name: s.name, attributes: s.attributes })))
     expect(json).not.toContain('4711')
     expect(json).not.toContain('secret')
     expect(json).not.toContain('hunter2')
