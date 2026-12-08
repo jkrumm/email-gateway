@@ -158,7 +158,11 @@ export async function listAccounts(sql: Sql): Promise<AccountStatus[]> {
   >`
     SELECT a.*,
       (SELECT count(*) FROM messages m WHERE m.account_id = a.id AND m.gone_at IS NULL) AS messages,
-      (SELECT coalesce(sum(pg_column_size(m.*)), 0) FROM messages m WHERE m.account_id = a.id) AS stored_bytes,
+      -- Column by column: pg_column_size reads a TOASTed column's stored size without fetching it, while a whole row
+      -- (m.*) fetches every body of the mailbox and took this request past the listener's idle timeout.
+      (SELECT coalesce(sum(coalesce(pg_column_size(m.body_text), 0) + coalesce(pg_column_size(m.body_html), 0)
+          + coalesce(pg_column_size(m.search), 0)), 0)
+        FROM messages m WHERE m.account_id = a.id) AS stored_bytes,
       (SELECT count(*) FROM messages m WHERE m.account_id = a.id AND m.gone_at IS NULL AND m.body_fetched_at IS NULL)
         AS bodies_pending,
       (SELECT count(*) FROM gmail_backlog b WHERE b.account_id = a.id AND b.kind = 'new' AND b.attempts < 5) AS backlog,

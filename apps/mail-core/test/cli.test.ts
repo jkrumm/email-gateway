@@ -516,10 +516,27 @@ describe('failures', () => {
     expect(result.stderr).toBe('error: HTTP 502\n')
   })
 
-  test('an unreachable core is exit 1 with one line naming the URL', async () => {
+  test('an unreachable core is exit 1 with one line naming the URL and the cause', async () => {
     const result = await cli(['search', 'x'], { env: ENV, unreachable: true })
     expect(result.code).toBe(1)
-    expect(result.stderr).toBe(`error: cannot reach the mail core at ${BASE}\n`)
+    expect(result.stderr).toBe(`error: cannot reach the mail core at ${BASE}: connection refused\n`)
+  })
+
+  test('a dropped connection names the error code and drops the debugging hint', async () => {
+    const dropped = Object.assign(
+      new Error('The socket connection was closed unexpectedly. For more information, pass x'),
+      { code: 'ECONNRESET' },
+    )
+    const result = await cli(['accounts'], {
+      env: ENV,
+      respond: () => {
+        throw dropped
+      },
+    })
+    expect(result.code).toBe(1)
+    expect(result.stderr).toBe(
+      `error: cannot reach the mail core at ${BASE}: The socket connection was closed unexpectedly. (ECONNRESET)\n`,
+    )
   })
 })
 

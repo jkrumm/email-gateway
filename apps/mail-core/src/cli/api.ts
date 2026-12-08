@@ -32,8 +32,8 @@ export async function connect(ports: CliPorts): Promise<MailApi> {
     let response: Response
     try {
       response = await ports.fetch(`${baseUrl}${path}`, { Authorization: `Bearer ${token}` }, init)
-    } catch {
-      throw new CliError(`cannot reach the mail core at ${baseUrl}`, 1)
+    } catch (error) {
+      throw new CliError(`cannot reach the mail core at ${baseUrl}: ${causeOf(error)}`, 1)
     }
     if (!response.ok) throw await failure(response, baseUrl)
     return response
@@ -47,6 +47,14 @@ export async function connect(ports: CliPorts): Promise<MailApi> {
     patch: write('PATCH'),
     del: write('DELETE'),
   }
+}
+
+/** Why fetch rejected, on one line: its message without Bun's debugging hint, then the error code. */
+function causeOf(error: unknown): string {
+  if (!(error instanceof Error)) return String(error)
+  const message = error.message.split(' For more information')[0]?.replace(/\s+/g, ' ') ?? ''
+  const code = 'code' in error && typeof error.code === 'string' ? ` (${error.code})` : ''
+  return `${message || error.name}${code}`
 }
 
 function queryString(query: Query): string {

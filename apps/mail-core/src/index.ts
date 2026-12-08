@@ -12,6 +12,8 @@ import { parseEnv } from './env.ts'
 import { startAppTelemetry } from './telemetry.ts'
 
 const MIGRATIONS = fileURLToPath(new URL('../migrations', import.meta.url))
+// Bun drops a request that has sent nothing for 10 s by default; provider writes and a busy host take longer.
+const IDLE_TIMEOUT_SECONDS = 120
 
 const lifecycle = createLifecycle({ version: process.env['GIT_SHA'] })
 
@@ -35,7 +37,11 @@ const { start, release, app } = await lifecycle.boot('compose', async () => {
 })
 for (const step of release) lifecycle.onDrain(step.name, () => step.run())
 const server = await lifecycle.boot('listen', () => {
-  const listening = app.listen({ port: env.port, hostname: env.host }).server
+  const listening = app.listen({
+    port: env.port,
+    hostname: env.host,
+    idleTimeout: IDLE_TIMEOUT_SECONDS,
+  }).server
   if (!listening) throw new Error('no server')
   return listening
 })
