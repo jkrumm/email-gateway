@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { CATEGORIES } from './categories'
 import { plainText } from './html'
+import { serializeUntrusted } from './prompt'
 
 export type EmailDirection = 'inbound' | 'outbound'
 
@@ -74,5 +75,5 @@ function buildEmailPayload(email: EmailForEnrichment) {
 }
 
 export function enrichPrompt(email: EmailForEnrichment): string {
-  return `<email>\n${JSON.stringify(buildEmailPayload(email))}\n</email>`
+  return `<email>\n${serializeUntrusted(buildEmailPayload(email))}\n</email>`
 }
