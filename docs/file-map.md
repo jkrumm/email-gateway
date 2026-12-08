@@ -219,8 +219,6 @@
   checkout; see `docs/vps-cutover.md`)
 - `apps/mail-core/` — the mail core, a second Bun workspace (Elysia 2 on basalt-server) with its own
   `AGENTS.md` (read it before changing anything there), `README.md`, `openapi.json` and `migrations/`. It
-  imports only env-free modules from `src/`: `providers/imap/address.ts` and `message-ids.ts`, `utils/pem.ts`,
-  `enrich/importance.ts`, `enrich/sender-organisation.ts`, and the prompts in `enrich/enrich-prompt.ts` and
-  `llm/assign-topic-prompt.ts` (moved out of `enrich-email.ts` and `assign-topic.ts` so a second process can
-  import them without the VPS env). `scripts/launch.sh` is its LaunchAgent's program, `scripts/mail-core-deploy.sh`
+  imports nothing outside its own directory (`scripts/no-parent-src.sh`, run by `make core-check`): the prompts and
+  helpers it took from `src/` are copies in `src/shared/`, so an edit under `src/` does not reach it. `scripts/launch.sh` is its LaunchAgent's program, `scripts/mail-core-deploy.sh`
   its deploy, `bin/mail` the CLI launcher.
