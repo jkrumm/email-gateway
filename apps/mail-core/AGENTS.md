@@ -3,8 +3,9 @@
 The mail core mirrors every Proton address (Bridge split mode, one credential each) and every Gmail account into the
 mini's Postgres (database `mail`, schema `mail`), and serves a read API and the `mail` CLI. It is on basalt-server
 (the backend standard): lifecycle, telemetry, bearer guard, request span, contract check and test kit come from that
-package, never from local copies. The VPS app under `../../src` is a separate process on Elysia 1.4; this one runs
-the Elysia 2 candidate that `basalt-server/versions.json` names. The two never share an Elysia import.
+package, never from local copies. Nothing under `src/` or `test/` imports outside `apps/mail-core`
+(`scripts/no-parent-src.sh`, run by `make core-check`): what it takes from the VPS app is a copy in `src/shared/`. It runs
+the Elysia 2 candidate that `basalt-server/versions.json` names, the VPS app Elysia 1.4.
 
 ## Hold these
 

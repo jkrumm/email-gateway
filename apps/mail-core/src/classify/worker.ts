@@ -3,8 +3,8 @@
  * with no tools. A message enters the queue at ingest when it is in the classification window (src/sync/ingest.ts),
  * and the history enters through the backfill (src/triage/backfill.ts); the model reads it once its body is stored.
  */
-import { isNoise, rankMessage } from '../../../../src/enrich/importance.ts'
-import { senderOrganisation } from '../../../../src/enrich/sender-organisation.ts'
+import { isNoise, rankMessage } from '../shared/importance.ts'
+import { senderOrganisation } from '../shared/sender-organisation.ts'
 import type { Sql } from '../db/client.ts'
 import { rulePass } from '../triage/rulepass.ts'
 import type { Tier } from '../triage/rules.ts'

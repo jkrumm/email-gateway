@@ -4,7 +4,7 @@
  * message whichever transport saw it first.
  */
 import PostalMime, { type Address, type Email } from 'postal-mime'
-import { messageIds } from '../../../../../src/providers/imap/message-ids.ts'
+import { messageIds } from '../../shared/message-ids.ts'
 import { bodyOf } from '../bodies.ts'
 import { tokenOf, type AttachmentMeta } from '../imap.ts'
 import type { ApiBody, MessageRecord } from '../ingest.ts'

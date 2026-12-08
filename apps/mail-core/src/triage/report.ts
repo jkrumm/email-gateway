@@ -13,7 +13,7 @@ const CLASSIFY_OUTPUT_TOKENS = 220
 /** A topic call carries the message and up to eight candidate topics. */
 const TOPIC_INPUT_TOKENS = 900
 const TOPIC_OUTPUT_TOKENS = 120
-/** The prompt text is capped at 12,000 characters (src/utils/html.ts); mixed German and English runs ~3.5 per token. */
+/** The prompt text is capped at 12,000 characters (src/shared/html.ts); mixed German and English runs ~3.5 per token. */
 const PROMPT_TEXT_CAP = 12_000
 const CHARS_PER_TOKEN = 3.5
 

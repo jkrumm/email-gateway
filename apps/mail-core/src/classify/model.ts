@@ -1,7 +1,7 @@
 /**
  * The two model calls the core makes, behind a port: classify one message, file one message into a topic. The prompts
- * and schemas are the VPS app's own (src/enrich/enrich-prompt.ts, src/llm/assign-topic-prompt.ts), shared so both
- * processes judge mail the same way. Each call runs with no tools: a hostile mail can at most mislabel itself.
+ * and schemas are src/shared/enrich-prompt.ts and src/shared/assign-topic-prompt.ts.
+ * Each call runs with no tools: a hostile mail can at most mislabel itself.
  * Two wires reach the model (LLM_WIRE): OpenAI chat completions, and Anthropic Messages through the inference gateway.
  */
 import { createAnthropic, type AnthropicLanguageModelOptions } from '@ai-sdk/anthropic'
@@ -13,7 +13,7 @@ import {
   enrichPrompt,
   SYSTEM_PROMPT,
   type EmailForEnrichment,
-} from '../../../../src/enrich/enrich-prompt.ts'
+} from '../shared/enrich-prompt.ts'
 import {
   assignmentSchema,
   resolveAssignment,
@@ -21,7 +21,7 @@ import {
   topicPrompt,
   type TopicCandidate,
   type TopicMessageInput,
-} from '../../../../src/llm/assign-topic-prompt.ts'
+} from '../shared/assign-topic-prompt.ts'
 import type { LlmConfig } from '../env.ts'
 
 export type Classification = {

@@ -5,9 +5,9 @@
 import { isIP } from 'node:net'
 import { X509Certificate } from 'node:crypto'
 import { ImapFlow, type FetchMessageObject, type MessageStructureObject } from 'imapflow'
-import { addressList } from '../../../../src/providers/imap/address.ts'
-import { messageIds } from '../../../../src/providers/imap/message-ids.ts'
-import { normalizePem } from '../../../../src/utils/pem.ts'
+import { addressList } from '../shared/address.ts'
+import { messageIds } from '../shared/message-ids.ts'
+import { normalizePem } from '../shared/pem.ts'
 import type { AccountConfig } from '../env.ts'
 
 export type FolderInfo = {

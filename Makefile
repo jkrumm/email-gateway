@@ -80,8 +80,8 @@ logs-mini: ## Bounded tail of the mini's mail-core logs (last 50 lines of each, 
 	@tail -n 50 "$$HOME/Library/Logs/mail-core.out.log" "$$HOME/Library/Logs/mail-core.err.log"
 
 .PHONY: core-check
-core-check: ## apps/mail-core: oxlint (type-aware), tsc, basalt-server doctor, bun test
-	@cd apps/mail-core && ../../node_modules/.bin/oxlint --type-aware --deny-warnings && ../../node_modules/.bin/tsc --noEmit -p tsconfig.json && bunx --no-install basalt-server doctor . && $(call slot,test) bun test $(PARALLEL)
+core-check: ## apps/mail-core: no import leaves the app, oxlint (type-aware), tsc, basalt-server doctor, bun test
+	@cd apps/mail-core && ./scripts/no-parent-src.sh && ../../node_modules/.bin/oxlint --type-aware --deny-warnings && ../../node_modules/.bin/tsc --noEmit -p tsconfig.json && bunx --no-install basalt-server doctor . && $(call slot,test) bun test $(PARALLEL)
 
 .PHONY: help
 help: ## Show this help
