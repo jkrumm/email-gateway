@@ -208,7 +208,7 @@ Log events (OTLP log records, body = name, no stdout line; stamped with the acti
 | `llm.call`         | `lane`, `outcome`, `latency_ms`                                                                               |
 | `ses.account`      | `sending_enabled`, `sent_24h`, `max_24h_send`, `headroom_pct`                                                 |
 
-Mailboxes appear in spans, events and the IMAP log lines by role only. Every `log.info/warn/error` line in `src/` keeps its stdout output byte for byte and additionally ships one log record (message as body, fields as attributes). The OTLP copy is sanitised before it reaches the OpenTelemetry API (`src/telemetry/otel.ts`): sensitive attribute names (`to`, `from`, `subject`, `body`, `code`, `*messageId`, ...) are dropped and address-shaped text is replaced with `[redacted-email]` in every attribute, status message and body. The AI SDK's `experimental_telemetry` is deliberately not used (it records prompts and outputs).
+Mailboxes appear in spans, events and the IMAP log lines by role only. Every `log.info/warn/error` line in `src/` keeps its stdout output byte for byte and additionally ships one log record (message as body, fields as attributes). The OTLP copy is sanitised before export (spans in `src/telemetry/otel.ts`, log records in the processor of `src/telemetry/start.ts`): sensitive attribute names (`to`, `from`, `subject`, `body`, `code`, `*messageId`, ...) are dropped and address-shaped text is replaced with `[redacted-email]` in every attribute, status message and body. The AI SDK's `experimental_telemetry` is deliberately not used (it records prompts and outputs).
 
 ## Storage
 

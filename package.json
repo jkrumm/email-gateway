@@ -35,7 +35,7 @@
     "@openrouter/ai-sdk-provider": "3.1.0",
     "@react-email/render": "2.3.1",
     "ai": "7.0.181",
-    "basalt-server": "1.9.0",
+    "basalt-server": "1.11.0",
     "elysia": "1.4.32",
     "imapflow": "2.12.2",
     "postal-mime": "4.2.1",

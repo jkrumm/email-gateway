@@ -9,12 +9,20 @@ import {
   trace,
   type Span as OtelSpan,
 } from 'basalt-server/telemetry'
-import { errorName, scrubText, severityFor, toLogAttributes, type LogSeverity } from './otel-format'
+import {
+  errorName,
+  redactAttributes,
+  scrubText,
+  severityFor,
+  toAttributes,
+  type LogSeverity,
+} from './otel-format'
 
 // The server's span and log vocabulary over the OpenTelemetry API that basalt-server/telemetry registers
-// (src/index.ts starts it). What this module adds is the privacy rule of this service: every attribute, status message
-// and log body passes through otel-format.ts, which drops sensitive keys and scrubs address-shaped text, so a call
-// site that gets it wrong still cannot ship mail content. A span records an error by type only.
+// (src/index.ts starts it through start.ts). What this module adds is the privacy rule for spans: every attribute and
+// status message passes through otel-format.ts, which drops sensitive keys and scrubs address-shaped text, so a call
+// site that gets it wrong still cannot ship mail content. A span records an error by type only. Log records are
+// redacted by the processor in start.ts.
 //
 // Not used, on purpose: the AI SDK's own `experimental_telemetry`, which records prompts and outputs — mail content
 // must never reach a span.
@@ -117,7 +125,7 @@ function createSpanData(
 ): InternalSpanData {
   // An explicit trace id starts a root of that trace, whatever span is active.
   const parent = explicitTraceId ? undefined : currentSpan.getStore()
-  const attributes = toLogAttributes({ ...attrs })
+  const attributes = redactAttributes({ ...attrs })
   const tracer = trace.getTracer(SCOPE)
   const options = { kind: KIND[kind], startTime: nowMs() }
   const otel = explicitTraceId
@@ -153,7 +161,7 @@ function toPublicSpan(data: InternalSpanData): Span {
       data.name = name
     },
     setAttributes(attrs: SpanAttributes): void {
-      Object.assign(data.attributes, toLogAttributes({ ...attrs }))
+      Object.assign(data.attributes, redactAttributes({ ...attrs }))
     },
     setStatus(code: StatusCode, message?: string): void {
       data.statusCode = code
@@ -169,7 +177,7 @@ function toPublicSpan(data: InternalSpanData): Span {
       })
     },
     addEvent(name: string, attrs?: SpanAttributes): void {
-      data.events.push({ name, timeMs: nowMs(), attributes: toLogAttributes({ ...attrs }) })
+      data.events.push({ name, timeMs: nowMs(), attributes: redactAttributes({ ...attrs }) })
     },
     end(attrs?: SpanAttributes): void {
       if (data.ended) return
@@ -312,8 +320,9 @@ export function emitOtelLog(
     logs.getLogger(SCOPE).emit({
       severityNumber: SEVERITY[severity].number,
       severityText: SEVERITY[severity].text,
-      body: scrubText(body),
-      attributes: toLogAttributes(fields),
+      body,
+      // The SDK drops an Error before any processor sees it, so fields are mapped here.
+      attributes: toAttributes(fields),
       context: active ? trace.setSpan(context.active(), active.otel) : context.active(),
     })
   } catch (err) {

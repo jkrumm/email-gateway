@@ -6,15 +6,15 @@
  */
 import { hostname } from 'node:os'
 import { createLifecycle, drainListener } from 'basalt-server/lifecycle'
-import { startTelemetry } from 'basalt-server/telemetry'
 import { log } from './telemetry/log'
 import { parseOtlpHeadersEnv } from './telemetry/otel-format'
+import { startRedactedTelemetry } from './telemetry/start'
 
 const lifecycle = createLifecycle({ version: process.env['GIT_SHA'] })
 
 const env = await lifecycle.boot('environment', async () => (await import('./env')).env)
 const telemetry = await lifecycle.boot('telemetry', () =>
-  startTelemetry({
+  startRedactedTelemetry({
     serviceName: env.OTEL_SERVICE_NAME,
     namespace: 'email-gateway',
     appEnv: env.APP_ENV ?? (env.NODE_ENV === 'production' ? 'prod' : 'dev'),

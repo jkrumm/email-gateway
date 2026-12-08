@@ -5,7 +5,7 @@ import {
   parseOtlpHeadersEnv,
   scrubText,
   severityFor,
-  toLogAttributes,
+  redactAttributes,
 } from './otel-format'
 
 describe('parseOtlpHeadersEnv', () => {
@@ -33,9 +33,9 @@ describe('parseOtlpHeadersEnv', () => {
   })
 })
 
-describe('toLogAttributes', () => {
+describe('redactAttributes', () => {
   test('passes strings, numbers and booleans through', () => {
-    expect(toLogAttributes({ kind: 'send', n: 3, ok: true })).toEqual({
+    expect(redactAttributes({ kind: 'send', n: 3, ok: true })).toEqual({
       kind: 'send',
       n: 3,
       ok: true,
@@ -43,25 +43,25 @@ describe('toLogAttributes', () => {
   })
 
   test('drops undefined and null', () => {
-    expect(toLogAttributes({ a: 1, b: undefined, c: null })).toEqual({ a: 1 })
+    expect(redactAttributes({ a: 1, b: undefined, c: null })).toEqual({ a: 1 })
   })
 
   test('JSON.stringifies objects and arrays rather than dropping them', () => {
-    expect(toLogAttributes({ raw: { x: 1 }, list: [1, 2] })).toEqual({
+    expect(redactAttributes({ raw: { x: 1 }, list: [1, 2] })).toEqual({
       raw: '{"x":1}',
       list: '[1,2]',
     })
   })
 
   test('renders an Error as `Name: message` (it JSON-stringifies to {})', () => {
-    expect(toLogAttributes({ error: new TypeError('bad') })).toEqual({
+    expect(redactAttributes({ error: new TypeError('bad') })).toEqual({
       error: 'TypeError: bad',
     })
   })
 
   test('drops sensitive keys outright', () => {
     expect(
-      toLogAttributes({
+      redactAttributes({
         to: 'a@b.example',
         subject: '482913 is your code',
         code: '482913',
@@ -72,7 +72,7 @@ describe('toLogAttributes', () => {
   })
 
   test('scrubs address-shaped text out of string values', () => {
-    expect(toLogAttributes({ note: 'bounce for guest@example.com <id@mail.host>' })).toEqual({
+    expect(redactAttributes({ note: 'bounce for guest@example.com <id@mail.host>' })).toEqual({
       note: 'bounce for [redacted-email] <[redacted-email]>',
     })
   })

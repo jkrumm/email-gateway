@@ -29,10 +29,9 @@ export function errorName(error: unknown): string {
 }
 
 // ── Redaction ────────────────────────────────────────────────────────────────
-// Telemetry is the one place mail content could leak by accident, so otel.ts sanitises
-// at its single choke point (every span/log attribute, status message, exception and log
-// body passes through here) instead of trusting each call site. Console output is not
-// affected: only the OTLP copy is scrubbed.
+// Telemetry is the one place mail content could leak by accident, so it is sanitised at a
+// choke point instead of trusting each call site: spans in otel.ts, log records in the
+// processor of start.ts. Console output is not affected: only the OTLP copy is scrubbed.
 
 const REDACTED_EMAIL = '[redacted-email]'
 const EMAIL_PATTERN = /[^\s<>"'(),;:@]+@[^\s<>"'(),;:@]+\.[^\s<>"'(),;:@]+/g
@@ -93,32 +92,34 @@ function errorText(error: Error): string {
   return `${error.name}: ${error.message}`
 }
 
+function toAttributeValue(value: unknown): LogAttributeValue {
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return value
+  }
+  return value instanceof Error ? errorText(value) : safeStringify(value)
+}
+
 /**
  * Turns arbitrary log fields into OTel-legal attributes (string/number/boolean only).
  * Errors become `Name: message` (an Error JSON-stringifies to `{}`), other non-scalars are
  * JSON-stringified, `undefined` and `null` are dropped (an absent attribute is the honest
- * "no value"). Sensitive keys are dropped and address-shaped
- * text is scrubbed from every string.
+ * "no value"). Redacts nothing.
  */
-export function toLogAttributes(
+export function toAttributes(fields: Record<string, unknown>): Record<string, LogAttributeValue> {
+  const attrs: Record<string, LogAttributeValue> = {}
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined && value !== null) attrs[key] = toAttributeValue(value)
+  }
+  return attrs
+}
+
+/** `toAttributes` with sensitive keys dropped and address-shaped text scrubbed from every string. */
+export function redactAttributes(
   fields: Record<string, unknown>,
 ): Record<string, LogAttributeValue> {
   const attrs: Record<string, LogAttributeValue> = {}
-  for (const [key, value] of Object.entries(fields)) {
-    if (value === undefined || value === null || isSensitiveKey(key)) continue
-    if (typeof value === 'number' || typeof value === 'boolean') {
-      attrs[key] = value
-      continue
-    }
-    if (typeof value === 'string') {
-      attrs[key] = scrubText(value)
-      continue
-    }
-    if (value instanceof Error) {
-      attrs[key] = scrubText(errorText(value))
-      continue
-    }
-    attrs[key] = scrubText(safeStringify(value))
+  for (const [key, value] of Object.entries(toAttributes(fields))) {
+    if (!isSensitiveKey(key)) attrs[key] = typeof value === 'string' ? scrubText(value) : value
   }
   return attrs
 }

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { startTelemetry } from 'basalt-server/telemetry'
 import { emitOtelLog, withSpan } from './otel'
+import { startRedactedTelemetry } from './start'
 
 // What leaves the process: the real providers of basalt-server, a collector that is a local listener. The redaction
 // tests in otel.test.ts read recorded spans and logs; this one reads the bytes the exporters send.
@@ -15,7 +15,7 @@ describe('the OTLP wire', () => {
         return new Response(null, { status: 200 })
       },
     })
-    const telemetry = startTelemetry({
+    const telemetry = startRedactedTelemetry({
       serviceName: 'email-gateway',
       namespace: 'email-gateway',
       appEnv: 'dev',
