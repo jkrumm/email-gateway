@@ -168,7 +168,7 @@
     },
     "basalt": {
       "pins": {
-        "oxlint": "1.95.0",
+        "oxlint": "1.96.0",
         "@shadcn/lint": "0.2.5"
       }
     }
