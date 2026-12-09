@@ -1,4 +1,4 @@
-import { Elysia, StatusMap } from 'elysia'
+import { Elysia, NotFound, StatusMap } from 'elysia'
 import { activateSpan, startSpan, type Span } from './otel'
 
 // The liveness probe fires every few seconds; a span per probe is pure noise.
@@ -46,11 +46,14 @@ export function httpTelemetry() {
     if (!span) return
     spans.delete(request)
 
-    span.setName(route ? `${request.method} ${route}` : request.method)
+    // Elysia 2 leaves `route` unset for a static route; its path is then the pattern. A request no route
+    // matched (NotFound) has none, so a scan never puts its raw path into a name.
+    const pattern = route ?? (error instanceof NotFound ? undefined : new URL(request.url).pathname)
+    span.setName(pattern ? `${request.method} ${pattern}` : request.method)
     span.setAttributes({
       'http.response.status_code': status,
       // Unmatched requests (404 scans) have no pattern; omitting it keeps cardinality flat.
-      ...(route ? { 'http.route': route } : {}),
+      ...(pattern ? { 'http.route': pattern } : {}),
     })
     if (status >= 500) {
       span.setStatus('error', `HTTP ${status}`)
@@ -67,12 +70,13 @@ export function httpTelemetry() {
       spans.set(request, span)
       activateSpan(span)
     })
-    .onError({ as: 'global' }, ({ request, route, set, error }) => {
+    .onError('global', ({ request, route, set, error }) => {
       finish(request, route, statusOfError(error, set.status), error)
     })
-    .onAfterResponse({ as: 'global' }, ({ request, route, set, response }) => {
+    .onAfterResponse('global', ({ request, route, set, responseValue }) => {
       // A handler's `status(...)` return carries its own code; otherwise it is on `set`.
-      const status = response instanceof Response ? response.status : statusCodeOf(set.status)
+      const status =
+        responseValue instanceof Response ? responseValue.status : statusCodeOf(set.status)
       finish(request, route, status)
     })
 }

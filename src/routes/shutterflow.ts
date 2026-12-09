@@ -49,49 +49,45 @@ export function createShutterflowRoutes({
       set.headers['WWW-Authenticate'] = `Bearer realm='shutterflow', error="invalid_token"`
       return { message: 'Unauthorized' }
     })
-    .post(
-      '/shutterflow',
-      ({ body, headers, set }) => {
-        const idempotency = readIdempotencyKey(headers['idempotency-key'])
-        if (!idempotency.ok) {
-          set.status = 422
-          return INVALID_IDEMPOTENCY_KEY
-        }
+    .post('/shutterflow', { body: shutterflowBody }, ({ body, headers, set }) => {
+      const idempotency = readIdempotencyKey(headers['idempotency-key'])
+      if (!idempotency.ok) {
+        set.status = 422
+        return INVALID_IDEMPOTENCY_KEY
+      }
 
-        try {
-          const request = { route: '/shutterflow', key: idempotency.key } as const
-          if (!outbox.isRepeat(request)) {
-            outbox.enqueue({
-              ...request,
-              mails: [
-                {
-                  to: body.to,
-                  from: fromEmail,
-                  subject: shutterflowCodeSubject(body.kind, body.code),
-                  templateId: TEMPLATE_IDS.shutterflowCode,
-                  templateProps: {
-                    kind: body.kind,
-                    code: body.code,
-                    expiresInMinutes: body.expiresInMinutes,
-                  },
-                  sensitiveSubject: true,
-                  expiresAt: new Date(Date.now() + body.expiresInMinutes * 60_000).toISOString(),
+      try {
+        const request = { route: '/shutterflow', key: idempotency.key } as const
+        if (!outbox.isRepeat(request)) {
+          outbox.enqueue({
+            ...request,
+            mails: [
+              {
+                to: body.to,
+                from: fromEmail,
+                subject: shutterflowCodeSubject(body.kind, body.code),
+                templateId: TEMPLATE_IDS.shutterflowCode,
+                templateProps: {
+                  kind: body.kind,
+                  code: body.code,
+                  expiresInMinutes: body.expiresInMinutes,
                 },
-              ],
-            })
-          }
-        } catch (error) {
-          // Never the error object: it could embed the props (the code).
-          log.error('Shutterflow code enqueue failed', { reason: errorName(error) })
-          set.status = 500
-          return { message: 'Send failed' }
+                sensitiveSubject: true,
+                expiresAt: new Date(Date.now() + body.expiresInMinutes * 60_000).toISOString(),
+              },
+            ],
+          })
         }
+      } catch (error) {
+        // Never the error object: it could embed the props (the code).
+        log.error('Shutterflow code enqueue failed', { reason: errorName(error) })
+        set.status = 500
+        return { message: 'Send failed' }
+      }
 
-        set.status = 202
-        return { message: 'Code queued' }
-      },
-      { body: shutterflowBody },
-    )
+      set.status = 202
+      return { message: 'Code queued' }
+    })
 }
 
 export const shutterflowRoutes = createShutterflowRoutes({

@@ -81,6 +81,35 @@ describe('API auth', () => {
   })
 })
 
+describe('GET /api/openapi/json', () => {
+  test('401 without the key', async () => {
+    const { app } = testApp(API_KEY)
+
+    const response = await app.handle(new Request('http://localhost/api/openapi/json'))
+
+    expect(response.status).toBe(401)
+  })
+
+  test('the document of /api behind the key, without itself', async () => {
+    const { app } = testApp(API_KEY)
+
+    const response = await app.handle(
+      new Request('http://localhost/api/openapi/json', { headers: authHeaders() }),
+    )
+    const document = (await json(response)) as {
+      openapi: string
+      info: { title: string }
+      paths: Record<string, unknown>
+    }
+
+    expect(response.status).toBe(200)
+    expect(document.openapi).toBe('3.1.2')
+    expect(document.info.title).toBe('email-gateway API')
+    expect(Object.keys(document.paths)).toContain('/api/sends')
+    expect(Object.keys(document.paths)).not.toContain('/api/openapi/json')
+  })
+})
+
 describe('the mail routes are gone from the send door', () => {
   test('every mail, topic and sync route answers 404 with a valid key', async () => {
     const { app } = testApp(API_KEY)

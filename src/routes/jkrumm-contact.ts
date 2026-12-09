@@ -70,48 +70,44 @@ export function createJkrummContactRoutes({
       }
       return undefined
     })
-    .post(
-      PATH,
-      async ({ body, set }) => {
-        // The same answer for a delivered, suppressed and honeypot submission.
-        // The status is set only once nothing can fail: Elysia keeps an
-        // already-set status on a thrown error.
-        const accept = () => {
-          set.status = 202
-          return { message: 'Message received' }
-        }
-        if (body.website) return accept()
+    .post(PATH, { body: jkrummContactBody }, async ({ body, set }) => {
+      // The same answer for a delivered, suppressed and honeypot submission.
+      // The status is set only once nothing can fail: Elysia keeps an
+      // already-set status on a thrown error.
+      const accept = () => {
+        set.status = 202
+        return { message: 'Message received' }
+      }
+      if (body.website) return accept()
 
-        const submission = {
-          name: body.name,
-          email: body.email,
-          message: body.message,
-        }
-        // No Idempotency-Key here: a key an anonymous caller picks must not be
-        // able to suppress someone else's mail.
-        await enqueueThroughGate({
-          outbox,
-          gate,
-          route: '/jkrumm-contact',
-          key: null,
-          source: 'jkrumm-contact',
-          submission,
-          mails: (subjectPrefix) => [
-            {
-              to: receiverEmail,
-              from: fromEmail,
-              replyTo: replyToFor(body.name, body.email),
-              subject: `${subjectPrefix}jkrumm.com – Contact message`,
-              templateId: TEMPLATE_IDS.jkrummContactReceiver,
-              templateProps: submission,
-            },
-          ],
-        })
+      const submission = {
+        name: body.name,
+        email: body.email,
+        message: body.message,
+      }
+      // No Idempotency-Key here: a key an anonymous caller picks must not be
+      // able to suppress someone else's mail.
+      await enqueueThroughGate({
+        outbox,
+        gate,
+        route: '/jkrumm-contact',
+        key: null,
+        source: 'jkrumm-contact',
+        submission,
+        mails: (subjectPrefix) => [
+          {
+            to: receiverEmail,
+            from: fromEmail,
+            replyTo: replyToFor(body.name, body.email),
+            subject: `${subjectPrefix}jkrumm.com – Contact message`,
+            templateId: TEMPLATE_IDS.jkrummContactReceiver,
+            templateProps: submission,
+          },
+        ],
+      })
 
-        return accept()
-      },
-      { body: jkrummContactBody },
-    )
+      return accept()
+    })
 }
 
 export const jkrummContactRoutes = createJkrummContactRoutes()

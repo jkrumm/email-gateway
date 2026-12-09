@@ -45,6 +45,14 @@ describe('app', () => {
     expect(await response.json()).toEqual({ status: 'ok', version: 'unknown', reasons: [] })
   })
 
+  test('HEAD /health answers 200, as a probe that sends HEAD expects', async () => {
+    await app.modules
+    const response = await app.handle(new Request('http://localhost/health', { method: 'HEAD' }))
+
+    expect(response.status).toBe(200)
+    expect(await response.text()).toBe('')
+  })
+
   test('GET /health answers what the injected health says, 503 while draining', async () => {
     const health = createHealth('0123abc')
     const gated = createApp({ health })

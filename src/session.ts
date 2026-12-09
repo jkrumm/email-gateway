@@ -1,7 +1,7 @@
 // Shared by the /app session routes (src/web) and the /api guard: the browser
 // gets a signed HttpOnly cookie at /app/login, and /api accepts it for
 // same-origin requests so the SPA can read data while agents keep the bearer.
-import { InvalidCookieSignature, type Context, type CookieOptions } from 'elysia'
+import { InvalidCookie, type Context, type CookieOptions } from 'elysia'
 
 export const SESSION_COOKIE = 'session'
 // The signed payload carries its own absolute expiry (`authenticated:<ms>`),
@@ -72,7 +72,7 @@ export function handleCookieSignatureError(
   error: unknown,
   set: Context['set'],
 ): { error: string } | undefined {
-  if (!(error instanceof InvalidCookieSignature)) return undefined
+  if (!(error instanceof InvalidCookie) || error.status !== 400) return undefined
   set.status = 401
   return { error: 'unauthorized' }
 }

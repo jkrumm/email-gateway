@@ -76,15 +76,6 @@ export function createSySerendipityRequestsRoutes({
     })
     .get(
       '/sy-serendipity/requests',
-      ({ query }) => {
-        const { data, total } = submissions.listBySource({
-          source: 'sy-serendipity',
-          since: query.since ? new Date(query.since).toISOString() : undefined,
-          limit: query.limit,
-        })
-
-        return { requests: data.map(toRequest), total }
-      },
       {
         query: t.Object({
           since: t.Optional(t.String({ format: 'date-time' })),
@@ -94,6 +85,15 @@ export function createSySerendipityRequestsRoutes({
             default: DEFAULT_LIMIT,
           }),
         }),
+      },
+      ({ query }) => {
+        const { data, total } = submissions.listBySource({
+          source: 'sy-serendipity',
+          since: query.since ? new Date(query.since).toISOString() : undefined,
+          limit: query.limit,
+        })
+
+        return { requests: data.map(toRequest), total }
       },
     )
 }

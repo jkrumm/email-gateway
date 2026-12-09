@@ -1,5 +1,6 @@
 import { createHealth, type Health } from 'basalt-server/lifecycle'
 import { Elysia, type AnyElysia } from 'elysia'
+import { autoHead } from 'elysia/auto-head'
 import { fppRoutes } from './routes/fpp'
 import { jkrummContactRoutes } from './routes/jkrumm-contact'
 import { sySerendipityRoutes } from './routes/sy-serendipity'
@@ -45,6 +46,8 @@ export function createApp<
     new Elysia()
       // First, so its global hooks span every route below (skips /health).
       .use(httpTelemetry())
+      // Elysia 2 answers a GET route's HEAD with 404; a HEAD probe of /health must stay 200.
+      .use(autoHead())
       // Public (no bearer, reachable on the tunnel) for Uptime Kuma's liveness
       // check — never lists addresses or anything else that is personal data.
       .get('/health', () => health.response())

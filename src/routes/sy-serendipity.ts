@@ -35,6 +35,7 @@ export function createSySerendipityRoutes({
 } = {}) {
   return withBearerAuth(new Elysia()).post(
     '/sy-serendipity',
+    { body: sySerendipityRequestBody },
     async ({ body, headers, set }) => {
       const idempotency = readIdempotencyKey(headers['idempotency-key'])
       if (!idempotency.ok) {
@@ -77,7 +78,6 @@ export function createSySerendipityRoutes({
       set.status = 202
       return { message: 'Message received' }
     },
-    { body: sySerendipityRequestBody },
   )
 }
 

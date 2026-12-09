@@ -50,7 +50,9 @@ const { app, startSchedules } = await lifecycle.boot('composition', async () => 
     },
   }
 })
-const server = await lifecycle.boot('listener', () => {
+const server = await lifecycle.boot('listener', async () => {
+  // autoHead and the static plugin register their routes asynchronously: no request before they are in.
+  await app.modules
   const listening = app.listen(env.PORT).server
   if (!listening) throw new Error('the listener did not start')
   return listening

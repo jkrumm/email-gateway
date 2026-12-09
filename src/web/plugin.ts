@@ -63,6 +63,10 @@ export function createWebRoutes({
       .onError(({ error, set }) => handleCookieSignatureError(error, set))
       .post(
         '/app/login',
+        {
+          body: t.Object({ password: t.String() }),
+          cookie: t.Cookie({ [SESSION_COOKIE]: t.Optional(t.String()) }),
+        },
         ({ body, cookie, request, set }) => {
           if (!isSameOrigin(request)) {
             set.status = 403
@@ -81,10 +85,6 @@ export function createWebRoutes({
             secure: process.env.NODE_ENV === 'production',
           })
           return { ok: true }
-        },
-        {
-          body: t.Object({ password: t.String() }),
-          cookie: t.Cookie({ [SESSION_COOKIE]: t.Optional(t.String()) }),
         },
       )
       .post('/app/logout', ({ cookie, request, set }) => {

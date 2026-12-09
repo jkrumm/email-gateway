@@ -18,7 +18,7 @@ import {
   sesAccountRepo as defaultSesAccount,
   templatesRepo as defaultTemplates,
 } from '../db/mail-index'
-import { openapi } from '@elysia/openapi'
+import { toOpenAPISchema } from '@elysia/openapi'
 import type { MailSubmissionsRepo } from '../db/mail-submissions'
 import type { SendBodiesRepo } from '../db/send-bodies'
 import type { SendLogRepo } from '../db/send-log'
@@ -136,263 +136,231 @@ export function createApiRoutes({
 }) {
   const configured = apiKey !== undefined || session !== undefined
 
-  return (
-    new Elysia(
-      session
-        ? {
-            prefix: '/api',
-            cookie: sessionCookieOptions(session.secret),
-          }
-        : { prefix: '/api' },
-    )
-      .onBeforeHandle(({ headers, request, cookie, set }) => {
-        if (!configured) {
-          set.status = 404
-          return { error: 'not_found' }
+  const api = new Elysia(
+    session
+      ? {
+          prefix: '/api',
+          cookie: sessionCookieOptions(session.secret),
         }
-
-        const token = extractBearerToken(headers.authorization)
-
-        if (token && apiKey !== undefined && timingSafeEqualStrings(token, apiKey)) return undefined
-
-        // Browser door: the signed /app session cookie, same-origin only. A
-        // tampered cookie is rejected by Elysia before this runs (see onError).
-        if (
-          session &&
-          isSameOrigin(request) &&
-          isSessionValue(cookie?.session?.value, (session.now ?? Date.now)())
-        ) {
-          return undefined
-        }
-
-        set.status = 401
-        set.headers['WWW-Authenticate'] = `Bearer realm='api', error="invalid_token"`
-        return { error: 'unauthorized' }
-      })
-      .onError(({ error, set }) => handleCookieSignatureError(error, set))
-      // The OpenAPI document of this API, behind the same auth: JSON only, no UI
-      // (it would load its script from a CDN).
-      .use(
-        openapi({
-          provider: null,
-          path: '/openapi',
-          documentation: { info: { title: 'email-gateway API', version: '1' } },
-        }),
-      )
-      .post(
-        '/sends',
-        ({ body, set }) => {
-          const entry = findTemplateEntry(body.templateId)
-          if (!entry) {
-            set.status = 404
-            return { error: 'not_found' }
-          }
-
-          const { sendLogId, jobId } = enqueueTemplateSend(
-            { db, jobs, sendLog },
-            {
-              templateId: entry.id,
-              to: body.to,
-              subject: body.subject ?? `Message: ${entry.name}`,
-              templateProps: body.templateProps,
-              requestedBy: 'agent',
-              replyTo: body.replyTo,
-            },
-          )
-
-          return { enqueued: true, sendLogId, jobId }
-        },
-        { body: sendBody },
-      )
-      .get(
-        '/submissions',
-        ({ query, set }) => {
-          try {
-            return mailSubmissions.listSubmissions({
-              verdict: query.verdict,
-              source: query.source,
-              delivered: parseFlag(query.delivered),
-              limit: query.limit,
-              cursor: query.cursor,
-            })
-          } catch (error) {
-            if (!isInvalidCursorError(error)) throw error
-            set.status = 400
-            return { error: 'invalid_cursor' }
-          }
-        },
-        { query: submissionsListQuery },
-      )
-      .get('/templates', () => templates.listTemplates())
-      .get(
-        '/templates/:id/preview',
-        async ({ params, set }) => {
-          const entry = findTemplateEntry(params.id)
-          if (!entry) {
-            set.status = 404
-            return { error: 'not_found' }
-          }
-
-          const html = await render(renderTemplateElement(entry))
-          set.headers['content-type'] = 'text/html; charset=utf-8'
-          // Belt-and-suspenders against the client's own iframe sandboxing:
-          // this response is safe to load directly (a bookmark, a middle-click
-          // "open in new tab" on the raw-HTML link) regardless of how it's
-          // reached, not just when embedded through the sandboxed iframe.
-          set.headers['content-security-policy'] = 'sandbox'
-          // Cloudflare's Email Address Obfuscation rewrites addresses in HTML
-          // responses into a script the sandbox blocks, so the preview showed
-          // "[email protected]". `no-transform` and `email_off` are its
-          // opt-outs; the markers must sit inside <html> (React Email emits no
-          // <body> for these templates), outside it they were ignored.
-          set.headers['cache-control'] = 'no-store, no-transform'
-          return html
-            .replace('</head>', '</head><!--email_off-->')
-            .replace(/<\/html>\s*$/i, '<!--/email_off--></html>')
-        },
-        { params: t.Object({ id: t.String() }), query: templatePreviewQuery },
-      )
-      .post(
-        '/templates/:id/test-send',
-        ({ params, set }) => {
-          const entry = findTemplateEntry(params.id)
-          if (!entry) {
-            set.status = 404
-            return { error: 'not_found' }
-          }
-
-          const { sendLogId, jobId } = enqueueTemplateSend(
-            { db, jobs, sendLog },
-            {
-              templateId: entry.id,
-              to: env.RECEIVER_EMAIL,
-              subject: `Test send: ${entry.name}`,
-              templateProps: entry.previewProps,
-              requestedBy: 'test-send',
-            },
-          )
-          templates.recordTestSend(entry.id)
-
-          return { enqueued: true, sendLogId, jobId }
-        },
-        { params: t.Object({ id: t.String() }) },
-      )
-      .get(
-        '/send-log',
-        ({ query, set }) => {
-          try {
-            return sendLog.listSendLog({
-              templateId: query.templateId,
-              limit: query.limit,
-              cursor: query.cursor,
-            })
-          } catch (error) {
-            if (!isInvalidCursorError(error)) throw error
-            set.status = 400
-            return { error: 'invalid_cursor' }
-          }
-        },
-        { query: sendLogListQuery },
-      )
-      .get(
-        '/sends/stats',
-        ({ query }) => sendLog.getSendStats({ days: query.days ?? DEFAULT_SEND_STATS_DAYS }),
-        { query: sendStatsQuery },
-      )
-      .get(
-        '/sends/:id',
-        ({ params, set }) => {
-          const entry = sendLog.getSendLog(params.id)
-          if (!entry) {
-            set.status = 404
-            return { error: 'not_found' }
-          }
-
-          // Null once the 30-day retention pruned it (or it was never stored).
-          const stored = sendBodies.get(entry.id)
-          return {
-            ...entry,
-            events: sendLog.listSendEvents(entry.id),
-            body: stored
-              ? {
-                  html: stored.html,
-                  text: stored.text,
-                  storedAt: stored.createdAt,
-                }
-              : null,
-          }
-        },
-        { params: t.Object({ id: t.String() }) },
-      )
-      .get('/ses/account', ({ set }) => {
-        const snapshot = sesAccount.get()
-        if (!snapshot) {
-          // The hourly ses_account job has not run yet.
-          set.status = 404
-          return { error: 'not_found' }
-        }
-        return snapshot
-      })
-      .get(
-        '/ses/suppressions',
-        async ({ query, set }) => {
-          try {
-            return await suppressions.list({
-              reason: query.reason,
-              cursor: query.cursor,
-            })
-          } catch (error) {
-            log.warn('ses suppressions list failed', {
-              reason: error instanceof Error ? error.name : 'unknown',
-            })
-            set.status = 502
-            return { error: 'ses_unavailable' }
-          }
-        },
-        { query: suppressionsListQuery },
-      )
-      .delete(
-        '/ses/suppressions/:email',
-        async ({ params, set }) => {
-          try {
-            await suppressions.remove(params.email)
-          } catch (error) {
-            if (isSuppressionNotFound(error)) {
-              set.status = 404
-              return { error: 'not_found' }
-            }
-            log.warn('ses suppression removal failed', {
-              reason: error instanceof Error ? error.name : 'unknown',
-            })
-            set.status = 502
-            return { error: 'ses_unavailable' }
-          }
-          return { ok: true }
-        },
-        { params: t.Object({ email: t.String({ format: 'email' }) }) },
-      )
-      .get(
-        '/stats',
-        ({ query }) => ({
-          jevComparison: mailSubmissions.getJevComparison({ since: query.since ?? defaultSince() }),
-          // Every job kind combined — src/db/jobs.ts's counts() has no per-kind breakdown.
-          jobs: jobs.counts(),
-        }),
-        { query: statsQuery },
-      )
-      .get(
-        '/jobs/:id',
-        ({ params, set }) => {
-          const job = jobs.getJob(params.id)
-          if (!job) {
-            set.status = 404
-            return { error: 'not_found' }
-          }
-          return job
-        },
-        { params: t.Object({ id: t.String() }) },
-      )
+      : { prefix: '/api' },
   )
+    .onBeforeHandle(({ headers, request, cookie, set }) => {
+      if (!configured) {
+        set.status = 404
+        return { error: 'not_found' }
+      }
+
+      const token = extractBearerToken(headers.authorization)
+
+      if (token && apiKey !== undefined && timingSafeEqualStrings(token, apiKey)) return undefined
+
+      // Browser door: the signed /app session cookie, same-origin only. A
+      // tampered cookie is rejected by Elysia before this runs (see onError).
+      if (
+        session &&
+        isSameOrigin(request) &&
+        isSessionValue(cookie?.session?.value, (session.now ?? Date.now)())
+      ) {
+        return undefined
+      }
+
+      set.status = 401
+      set.headers['WWW-Authenticate'] = `Bearer realm='api', error="invalid_token"`
+      return { error: 'unauthorized' }
+    })
+    .onError(({ error, set }) => handleCookieSignatureError(error, set))
+    .post('/sends', { body: sendBody }, ({ body, set }) => {
+      const entry = findTemplateEntry(body.templateId)
+      if (!entry) {
+        set.status = 404
+        return { error: 'not_found' }
+      }
+
+      const { sendLogId, jobId } = enqueueTemplateSend(
+        { db, jobs, sendLog },
+        {
+          templateId: entry.id,
+          to: body.to,
+          subject: body.subject ?? `Message: ${entry.name}`,
+          templateProps: body.templateProps,
+          requestedBy: 'agent',
+          replyTo: body.replyTo,
+        },
+      )
+
+      return { enqueued: true, sendLogId, jobId }
+    })
+    .get('/submissions', { query: submissionsListQuery }, ({ query, set }) => {
+      try {
+        return mailSubmissions.listSubmissions({
+          verdict: query.verdict,
+          source: query.source,
+          delivered: parseFlag(query.delivered),
+          limit: query.limit,
+          cursor: query.cursor,
+        })
+      } catch (error) {
+        if (!isInvalidCursorError(error)) throw error
+        set.status = 400
+        return { error: 'invalid_cursor' }
+      }
+    })
+    .get('/templates', () => templates.listTemplates())
+    .get(
+      '/templates/:id/preview',
+      { params: t.Object({ id: t.String() }), query: templatePreviewQuery },
+      async ({ params, set }) => {
+        const entry = findTemplateEntry(params.id)
+        if (!entry) {
+          set.status = 404
+          return { error: 'not_found' }
+        }
+
+        const html = await render(renderTemplateElement(entry))
+        set.headers['content-type'] = 'text/html; charset=utf-8'
+        // Belt-and-suspenders against the client's own iframe sandboxing:
+        // this response is safe to load directly (a bookmark, a middle-click
+        // "open in new tab" on the raw-HTML link) regardless of how it's
+        // reached, not just when embedded through the sandboxed iframe.
+        set.headers['content-security-policy'] = 'sandbox'
+        // Cloudflare's Email Address Obfuscation rewrites addresses in HTML
+        // responses into a script the sandbox blocks, so the preview showed
+        // "[email protected]". `no-transform` and `email_off` are its
+        // opt-outs; the markers must sit inside <html> (React Email emits no
+        // <body> for these templates), outside it they were ignored.
+        set.headers['cache-control'] = 'no-store, no-transform'
+        return html
+          .replace('</head>', '</head><!--email_off-->')
+          .replace(/<\/html>\s*$/i, '<!--/email_off--></html>')
+      },
+    )
+    .post(
+      '/templates/:id/test-send',
+      { params: t.Object({ id: t.String() }) },
+      ({ params, set }) => {
+        const entry = findTemplateEntry(params.id)
+        if (!entry) {
+          set.status = 404
+          return { error: 'not_found' }
+        }
+
+        const { sendLogId, jobId } = enqueueTemplateSend(
+          { db, jobs, sendLog },
+          {
+            templateId: entry.id,
+            to: env.RECEIVER_EMAIL,
+            subject: `Test send: ${entry.name}`,
+            templateProps: entry.previewProps,
+            requestedBy: 'test-send',
+          },
+        )
+        templates.recordTestSend(entry.id)
+
+        return { enqueued: true, sendLogId, jobId }
+      },
+    )
+    .get('/send-log', { query: sendLogListQuery }, ({ query, set }) => {
+      try {
+        return sendLog.listSendLog({
+          templateId: query.templateId,
+          limit: query.limit,
+          cursor: query.cursor,
+        })
+      } catch (error) {
+        if (!isInvalidCursorError(error)) throw error
+        set.status = 400
+        return { error: 'invalid_cursor' }
+      }
+    })
+    .get('/sends/stats', { query: sendStatsQuery }, ({ query }) =>
+      sendLog.getSendStats({ days: query.days ?? DEFAULT_SEND_STATS_DAYS }),
+    )
+    .get('/sends/:id', { params: t.Object({ id: t.String() }) }, ({ params, set }) => {
+      const entry = sendLog.getSendLog(params.id)
+      if (!entry) {
+        set.status = 404
+        return { error: 'not_found' }
+      }
+
+      // Null once the 30-day retention pruned it (or it was never stored).
+      const stored = sendBodies.get(entry.id)
+      return {
+        ...entry,
+        events: sendLog.listSendEvents(entry.id),
+        body: stored
+          ? {
+              html: stored.html,
+              text: stored.text,
+              storedAt: stored.createdAt,
+            }
+          : null,
+      }
+    })
+    .get('/ses/account', ({ set }) => {
+      const snapshot = sesAccount.get()
+      if (!snapshot) {
+        // The hourly ses_account job has not run yet.
+        set.status = 404
+        return { error: 'not_found' }
+      }
+      return snapshot
+    })
+    .get('/ses/suppressions', { query: suppressionsListQuery }, async ({ query, set }) => {
+      try {
+        return await suppressions.list({
+          reason: query.reason,
+          cursor: query.cursor,
+        })
+      } catch (error) {
+        log.warn('ses suppressions list failed', {
+          reason: error instanceof Error ? error.name : 'unknown',
+        })
+        set.status = 502
+        return { error: 'ses_unavailable' }
+      }
+    })
+    .delete(
+      '/ses/suppressions/:email',
+      { params: t.Object({ email: t.String({ format: 'email' }) }) },
+      async ({ params, set }) => {
+        try {
+          await suppressions.remove(params.email)
+        } catch (error) {
+          if (isSuppressionNotFound(error)) {
+            set.status = 404
+            return { error: 'not_found' }
+          }
+          log.warn('ses suppression removal failed', {
+            reason: error instanceof Error ? error.name : 'unknown',
+          })
+          set.status = 502
+          return { error: 'ses_unavailable' }
+        }
+        return { ok: true }
+      },
+    )
+    .get('/stats', { query: statsQuery }, ({ query }) => ({
+      jevComparison: mailSubmissions.getJevComparison({ since: query.since ?? defaultSince() }),
+      // Every job kind combined — src/db/jobs.ts's counts() has no per-kind breakdown.
+      jobs: jobs.counts(),
+    }))
+    .get('/jobs/:id', { params: t.Object({ id: t.String() }) }, ({ params, set }) => {
+      const job = jobs.getJob(params.id)
+      if (!job) {
+        set.status = 404
+        return { error: 'not_found' }
+      }
+      return job
+    })
+
+  // The OpenAPI document of this API, behind the same auth: JSON only, no UI (a UI would load its
+  // script from a CDN). The plugin's `provider: null` mounts no route on Elysia 2, so the route is
+  // ours and the plugin only supplies the schema.
+  return api.get('/openapi/json', { detail: { hide: true } }, () => ({
+    openapi: '3.1.2',
+    info: { title: 'email-gateway API', version: '1' },
+    ...toOpenAPISchema(api),
+  }))
 }
 
 const apiSessionSecret = sessionSecret(env.ADMIN_PASSWORD, env.COOKIE_SECRET)

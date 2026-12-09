@@ -149,6 +149,9 @@ export function createSesWebhookRoutes({
 
   return new Elysia().post(
     '/webhooks/ses',
+    // SNS posts text/plain, so Elysia's JSON parser would not run anyway;
+    // this reads whatever arrives, capped.
+    { parse: ({ request }) => readCappedText(request) },
     async ({ body, set }) => {
       if (!topicArn || !region || !verifier) {
         set.status = 404
@@ -202,9 +205,6 @@ export function createSesWebhookRoutes({
       }
       return { ok: true }
     },
-    // SNS posts text/plain, so Elysia's JSON parser would not run anyway;
-    // this reads whatever arrives, capped.
-    { parse: ({ request }) => readCappedText(request) },
   )
 }
 
