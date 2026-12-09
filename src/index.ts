@@ -39,7 +39,7 @@ const { app, startSchedules } = await lifecycle.boot('composition', async () => 
     startSchedules: () => {
       // Must never take startJobSystem() down with it — a boot-time DB hiccup here
       // (e.g. SQLITE_BUSY during the two-container deploy overlap) would otherwise
-      // leave sync/classify/send all dark behind a health check that
+      // leave send and jev_submission dark behind a health check that
       // only pings the process, not the job system.
       try {
         syncTemplateRegistry()
