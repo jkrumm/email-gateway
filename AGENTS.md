@@ -1,6 +1,6 @@
 # email-gateway — Agent Instructions
 
-The send door for the owner's apps; the mail's home is the mail core. Two processes in one repo. The VPS app (`src/`, Bun + Elysia 1.4) is the public send door only: it sends app mail through Amazon SES (`/fpp`, `/fpp-daily-analytics`, `/sy-serendipity`, `/shutterflow`, `/jkrumm-contact`), gates contact forms with an LLM plus Jev in shadow mode, and serves the `/app` console and a bearer `/api` for send views. It holds no mail. The mail core (`apps/mail-core/`, on the mini, basalt-server and Elysia 2) mirrors every Proton address and Gmail into Postgres and serves the read API, the cleanup API and the `mail` CLI. Before changing anything under `apps/mail-core/`, Read `apps/mail-core/AGENTS.md`; before editing the SPA in `client/`, Read [client/AGENTS.md](client/AGENTS.md) and [client/DESIGN.md](client/DESIGN.md).
+The send door for the owner's apps; the mail's home is the mail core, which lives in the argo repo's `apps/mail-core`, not here. The VPS app (`src/`, Bun + Elysia 1.4) is the public send door only: it sends app mail through Amazon SES (`/fpp`, `/fpp-daily-analytics`, `/sy-serendipity`, `/shutterflow`, `/jkrumm-contact`), gates contact forms with an LLM plus Jev in shadow mode, and serves the `/app` console and a bearer `/api` for send views. It holds no mail. Before editing the SPA in `client/`, Read [client/AGENTS.md](client/AGENTS.md) and [client/DESIGN.md](client/DESIGN.md).
 **README.md is the contract** (endpoints, env vars, storage); this
 file is what a dispatched agent needs before touching code.
 
@@ -40,17 +40,17 @@ bun run build          # build the SPA into client/dist
 bun run format:check   # oxfmt — the gate runs this, run `bun run format` before committing
 bun run lint           # oxlint -c .oxlintrc.server.json --type-aware --deny-warnings (server lane) + basalt-ui lint (client lane: .oxlintrc.json)
 bun run pins           # basalt-config pin compare (oxlint, oxfmt, oxlint-tsgolint, typescript)
-make check             # the VPS app's chain, then make core-check (apps/mail-core); `make help` lists every target
+make check             # the whole chain below; `make help` lists every target
 ```
 
 Gate for every change: `/check` (format:check, dead-exports, typecheck, `bun test`),
 then `/review` on code. `typecheck` now covers both the server and the client
 workspace. `lint` runs `oxlint --type-aware --deny-warnings` (server lane `.oxlintrc.server.json`) and `basalt-ui lint` (client lane, the root `.oxlintrc.json`); oxfmt is the formatter.
 
-Both processes pin `basalt-server` 1.13.0 and `basalt-config` 1.1.2; move the two `package.json` files together. The VPS server takes its lifecycle, telemetry, lint preset and doctor (in `make check`); the Elysia 1.4 pin is allowed until row be-e2-move-email-gateway. Lint, format and tsconfig come from `basalt-config` (exact version in `devDependencies`, the four tool versions pinned to the base's): `.oxlintrc.server.json` extends the base and the basalt-server preset, the client lane keeps the basalt-ui preset, `oxfmt.config.ts` spreads its format keys (width 100), `tsconfig.json` extends `basalt-config/tsconfig.base.json`. Rules and tools change in basalt-config, not here; each check turned off for volume in `.oxlintrc.server.json` and `tsconfig.json` names its finding count. `bunfig.toml` exempts `basalt-config`, `basalt-server` and `basalt-ui` alone from the release-age hold.
+The server pins `basalt-server` 1.13.0 and `basalt-config` 1.1.2. It takes its lifecycle, telemetry, lint preset and doctor (in `make check`); the Elysia 1.4 pin is allowed until row be-e2-move-email-gateway. Lint, format and tsconfig come from `basalt-config` (exact version in `devDependencies`, the four tool versions pinned to the base's): `.oxlintrc.server.json` extends the base and the basalt-server preset, the client lane keeps the basalt-ui preset, `oxfmt.config.ts` spreads its format keys (width 100), `tsconfig.json` extends `basalt-config/tsconfig.base.json`. Rules and tools change in basalt-config, not here; each check turned off for volume in `.oxlintrc.server.json` and `tsconfig.json` names its finding count. `bunfig.toml` exempts `basalt-config`, `basalt-server` and `basalt-ui` alone from the release-age hold.
 
 `make check` is `bun install --frozen-lockfile && bun run pins && basalt-server doctor && bun run format:check && bun run lint && bun run dead-exports && bun run
-typecheck && make test && make core-check` (`make test`: `bun test --parallel=4` without `apps/`, so test files share no state; JUnit to `$FACTORY_JUNIT_DIR` if set). It does **not** cover the client bundle (`bun run
+typecheck && make test` (`make test`: `bun test --parallel=4`, so test files share no state; JUnit to `$FACTORY_JUNIT_DIR` if set). It does **not** cover the client bundle (`bun run
 build`, built by the Dockerfile's client stage) or the React Email preview
 (`bun run email`); neither runs in CI, since deploys have no test gate (§Deploy).
 
@@ -71,8 +71,7 @@ Before changing a send route, the SES webhook, the job queue, a migration or the
 Every push to `master` ships: GitHub Actions
 (`.github/workflows/deploy.yml`) calls RollHook (OIDC) for a zero-downtime
 rolling update. There is no CI test gate, so `make check` is the only gate and
-it must pass locally before pushing. `make deploy` releases the mail core on the mini
-(`scripts/mail-core-deploy.sh`) and prints that CI owns the VPS. On a health-check failure during a
+it must pass locally before pushing. `make deploy` only prints that CI owns the VPS. On a health-check failure during a
 rollout RollHook rolls back to the previous container; to undo a change
 deliberately, revert it on `master` and push. Traefik's active `/health` probe
 stops routing to a draining instance the moment the container's Docker
@@ -106,10 +105,9 @@ grant (`tag:vps → tag:homelab tcp:22`) this repo cannot add on its own. See
   Telemetry never carries an address, subject, body, auth code or message id (`src/telemetry/` drops sensitive
   keys and scrubs address-shaped text).
 - `make verify` runs `verify-vps` (the container's `/health` over ssh; `HEALTH_URL=<public-url>` probes the
-  public URL) and `verify-mini` (the mail core: loaded, healthy on the recorded sha, `/accounts` refuses no token,
-  the CLI linked). `make logs` / `make logs-mini` print the last lines, then exit.
-- `make version` prints the mini's recorded release sha; `make version-vps` the container's image tag.
-  `project.yaml`: `deploy.mode make`, targets `vps` and `mini`, ship by push.
+  public URL). `make logs` prints the last lines, then exits.
+- `make version` prints the container's image tag (`make version-vps`).
+  `project.yaml`: `deploy.mode make`, target `vps`, ship by push.
 
 ## Local dev
 
@@ -119,7 +117,7 @@ come from 1Password; the prod-only values (send secret, receiver
 addresses, `/app` password, API key) are local placeholders, so the mini's
 secrets cache never holds a key that sends real mail or opens the live `/app`.
 Local sends never reach SES: the `SES_*` vars are dummy placeholders (they are required, so startup needs them), by design. The VPS app's `.env.tpl` carries no mail values;
-the mail core reads every account on the mini itself (apps/mail-core/AGENTS.md).
+the mail core reads every account on the mini itself.
 `src/test/setup.ts` sets dummy required env and `DATA_DIR=":memory:"`, so
 tests never need secrets.
 

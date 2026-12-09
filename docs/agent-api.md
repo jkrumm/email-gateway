@@ -1,6 +1,6 @@
 # Agent API
 
-For mail reads and writes (every account, full-text search, threads, topics, attachments, drafts, flags), use the mail core: the `mail` CLI or its REST API (`apps/mail-core/README.md`, `apps/mail-core/openapi.json`). This page is the VPS app's `/api`: the send views.
+For mail reads and writes (every account, full-text search, threads, topics, attachments, drafts, flags), use the mail core: the `mail` CLI or its REST API (the argo repo's `apps/mail-core`: `README.md`, `openapi.json`). This page is the VPS app's `/api`: the send views.
 
 The contract agents use to send mail and read send state: a bearer JSON REST API at `/api/*`, served by `src/api/plugin.ts`.
 

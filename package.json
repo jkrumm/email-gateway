@@ -1,8 +1,7 @@
 {
   "name": "email-gateway",
   "workspaces": [
-    "client",
-    "apps/mail-core"
+    "client"
   ],
   "type": "module",
   "module": "src/index.ts",
@@ -17,7 +16,7 @@
     "client:typecheck": "cd client && bun run typecheck",
     "lint": "oxlint -c .oxlintrc.server.json --type-aware --deny-warnings && basalt-ui lint",
     "dead-exports": "fallow dead-code --unused-exports",
-    "test": "bun test --path-ignore-patterns='apps/**'",
+    "test": "bun test",
     "build": "cd client && bun run build",
     "client:dev": "cd client && bun run dev",
     "pins": "bun node_modules/basalt-config/src/pins.ts",

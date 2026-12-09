@@ -1,7 +1,7 @@
 # Spike: drafts, labels and flags over Proton Bridge
 
 Row mail-writes, 2 December 2026. The question: what does Bridge's IMAP do for a draft that is created, replaced and
-discarded, and for a label that is added and removed, so the core's Proton leg (`apps/mail-core/src/write/imap-edits.ts`)
+discarded, and for a label that is added and removed, so the core's Proton leg (`src/write/imap-edits.ts` in the argo repo's `apps/mail-core`)
 uses calls that work? Gmail needed no spike: `drafts.create/update/delete` keep a stable draft id and
 `messages.batchModify` adds and removes labels.
 

@@ -1,9 +1,0 @@
-[test]
-coverage = true
-# Keep "text": it prints the table that names the file under the floor (lcov alone skips the threshold).
-coverageReporter = ["text", "lcov"]
-coverageSkipTestFiles = true
-coveragePathIgnorePatterns = ["**/test/**"]
-# Per file, only rises. First floor 2026-12-02: lines src/sync/imap.ts (the imapflow adapter, exercised against the
-# provider, not in tests) 39.57%; functions src/http/health.ts 50%.
-coverageThreshold = { lines = 0.39, functions = 0.5 }

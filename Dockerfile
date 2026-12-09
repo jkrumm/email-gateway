@@ -9,8 +9,6 @@ WORKDIR /app
 # Eden's `App` import structurally compatible.
 COPY package.json bun.lock ./
 COPY client/package.json ./client/
-# The mail core is a workspace too (it runs on the mini, not in this image): its manifest only keeps the lockfile whole.
-COPY apps/mail-core/package.json ./apps/mail-core/
 RUN --mount=type=cache,target=/root/.bun/install/cache \
     bun install --frozen-lockfile
 COPY client/ ./client/
@@ -28,7 +26,6 @@ WORKDIR /app
 # runner never reads them. The client is built in its own stage above.
 COPY package.json bun.lock tsconfig.json ./
 COPY client/package.json ./client/
-COPY apps/mail-core/package.json ./apps/mail-core/
 RUN --mount=type=cache,target=/root/.bun/install/cache \
     bun install --frozen-lockfile --production --ignore-scripts --filter '!email-gateway-client'
 

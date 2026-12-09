@@ -14,7 +14,7 @@ Renamed from `bun-email-api` on 2026-09-27 to match `research-gateway` and
 | Area | Today |
 |-|-|
 | Send | Amazon SES with React Email templates, one route per caller on the VPS: `/fpp`, `/fpp-daily-analytics`, `/sy-serendipity`, `/jkrumm-contact`, `/shutterflow` |
-| Mail | The mail core on the mini (`apps/mail-core`): every Proton and Gmail account mirrored into Postgres, classified, filed and served by a read API, a cleanup API and the `mail` CLI. Argo reads it and serves the Cleanup page |
+| Mail | The mail core on the mini (the argo repo's `apps/mail-core`): every Proton and Gmail account mirrored into Postgres, classified, filed and served by a read API, a cleanup API and the `mail` CLI. Argo reads it and serves the Cleanup page |
 | Classify | LLM spam gate on contact forms and Jev in shadow mode on contact submissions, as a durable retried queue (VPS). Mail classification runs in the mail core |
 | Store | SQLite (`bun:sqlite`) in a VPS volume: send log, submissions, templates, jobs. Mail lives in the mail core's Postgres |
 | UI | React + basalt-ui SPA at `/app` (Templates, Submissions), signed session cookie login; `/admin` redirects to `/app` |
@@ -68,7 +68,7 @@ the answers were superseded on 2026-12-02 and 2026-12-09, as noted below.
 ## Decided 2026-12-02 and 2026-12-09
 
 - **The mail is a full mirror on the mini** (D6): Postgres in database `mail`,
-  a second process `apps/mail-core`, no MCP.
+  a second process (the mail core, now in the argo repo), no MCP.
 - **The owner approves cleanup; the core carries it out** (D7). Since 2026-12-05
   the approval is Argo's.
 - **The VPS is the send door only** (D9, 2026-12-09): mail sync, mail tables, mail

@@ -2,7 +2,7 @@
 
 The send door for the apps' mail: a public HTTP door that takes contact-form, analytics and template submissions, runs the spam gate and queues each mail, with Amazon SES sending it. Direction: [docs/vision.md](docs/vision.md).
 
-Two processes live here, and the mail is not on this one. This file documents the VPS app (`src/`), the send door: the send routes, SES, the spam gate, the job queue, and the send console at `/app` and `/api`. The **mail core** (`apps/mail-core/`, on the mini) is the mail's home: every account mirrored into Postgres, with classification, full-text search, a read API, the cleanup API and the `mail` CLI: [apps/mail-core/README.md](apps/mail-core/README.md).
+Two processes live here, and the mail is not on this one. This file documents the VPS app (`src/`), the send door: the send routes, SES, the spam gate, the job queue, and the send console at `/app` and `/api`. The **mail core** (on the mini; the argo repo's `apps/mail-core`) is the mail's home: every account mirrored into Postgres, with classification, full-text search, a read API, the cleanup API and the `mail` CLI.
 
 ## Local Development
 

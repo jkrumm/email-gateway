@@ -35,7 +35,7 @@ back to the send log. An LLM spam gate screens contact forms, and Jev judges the
 shadow mode through a durable queue. A React + basalt-ui console at `/app` (Templates,
 Submissions) and a bearer JSON API at `/api/*` cover the send side. Mail is not on this
 host any more: IMAP sync, the mail tables, classification, topics, the mail API and
-Cleanup moved to the mail core on the mini (`apps/mail-core/`; §Decisions D6–D9).
+Cleanup moved to the mail core on the mini (the argo repo's `apps/mail-core`; §Decisions D6–D9).
 Details: `README.md`; the full code map that informed this design is summarised in
 §Constraints.
 
@@ -54,7 +54,7 @@ Details: `README.md`; the full code map that informed this design is summarised 
                        │                          │
                  Amazon SES (send)     SQLite (send log, submissions, jobs)
 
-  mini (tailnet): mail core (apps/mail-core), its own Postgres mirror of Proton and Gmail;
+  mini (tailnet): mail core (the argo repo's `apps/mail-core`), its own Postgres mirror of Proton and Gmail;
   Argo reads mail from it.
 ```
 
@@ -63,7 +63,7 @@ Details: `README.md`; the full code map that informed this design is summarised 
 One interface, in `src/providers/send-port.ts`: `SendProvider`. It has one
 implementation, SES (`src/providers/ses/send.ts`). The mailbox port and its Proton
 and Gmail adapters left this process with the mail sync (§Decisions D9); the mail
-core reads Proton and Gmail itself (`apps/mail-core/README.md`).
+core reads Proton and Gmail itself (the argo repo's `apps/mail-core`).
 
 - **Send provider.** SES is the only one (Wave 15 removed the Resend adapter
   and its history sync). It has no read-back: `send_log` status comes only from
@@ -72,7 +72,7 @@ core reads Proton and Gmail itself (`apps/mail-core/README.md`).
 
 ## Store
 
-Mail is not in this store: it lives in the mail core (`apps/mail-core/README.md`).
+Mail is not in this store: it lives in the mail core (the argo repo's `apps/mail-core`).
 Migration 12 of `mail.sqlite` (`src/db/mail-migrations.ts`) dropped the mail tables.
 The old `email-gateway.sqlite` store is left untouched.
 
@@ -189,7 +189,7 @@ is `client/DESIGN.md`; the shipped `basalt-*` rules and `basalt-ui lint` hold th
 - Sends from the public routes and from `POST /api/sends` share one enqueue helper,
   `src/services/template-send.ts`.
 - Agents' mail reads and writes do not come here: they go to the mail core's REST API
-  (OpenAPI file) and the `mail` CLI (`apps/mail-core/README.md`).
+  (OpenAPI file) and the `mail` CLI (the argo repo's `apps/mail-core`).
 - **MCP `/mcp`** was removed with D6 (2026-12-02).
 
 ## Deployment topology
@@ -387,7 +387,7 @@ What they settle, replacing §Lean store and D1's reading side:
   2026-09-27 "lean" direction: read-through cannot answer a query over every message ("all mail about the credit,
   across 20 subjects and three years"), and Bridge has no full-text search worth the name. The provider stays the
   source of truth; the mirror is rebuilt by a sync. Raw source and attachment content are fetched on demand.
-- **A second process, `apps/mail-core`, on the mini; the send door stays on the VPS.** Fifteen years of mail do not
+- **A second process, the mail core, on the mini (first in this repo's `apps/mail-core`, since moved to the argo repo); the send door stays on the VPS.** Fifteen years of mail do not
   sit in the container that answers unauthenticated requests from the internet. The core is a new server on
   basalt-server and the Elysia 2 candidate; the VPS app keeps Elysia 1.4 until its own move.
 - **Identity per provider, labels as a set.** Gmail by X-GM-MSGID, Proton by Message-ID per account; a move or a
