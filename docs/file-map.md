@@ -145,4 +145,4 @@
   `mail.sqlite`), `scripts/ses-provision.ts` (Wave 13: idempotent AWS-CLI provisioning of the SES identities, configuration set, SNS topic and send-only IAM user; prints DNS records, never applies them), `scripts/backup.ts` + `scripts/backup.sh` (Wave 9: VACUUM
   INTO snapshot + off-box rsync — runs on the VPS via cron, not from a dev
   checkout; see `docs/vps-cutover.md`)
-- The mail core is not in this repo: it lives in the argo repo's `apps/mail-core`. The prompts and helpers it once took from `src/` are copies in `src/shared/`; an edit under `src/` does not reach it.
+- The mail core is not in this repo: it lives in the argo repo's `apps/mail-core`. The prompts and helpers it took from `src/` are copies in its own `src/shared/`; an edit under `src/` here does not reach it.
