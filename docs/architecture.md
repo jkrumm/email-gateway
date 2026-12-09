@@ -159,7 +159,7 @@ definitions in `src/queries/`), Eden Treaty typed against the Elysia app, wired
 by `createRouter` over `routerDefaults()` + `BasaltProvider`. The design record
 is `client/DESIGN.md`; the shipped `basalt-*` rules and `basalt-ui lint` hold the rest.
 
-- **Serving.** `@elysia/static` (1.4.12, the current scope; `@elysiajs/static`
+- **Serving.** `@elysia/static` (the `rc` tag; `@elysiajs/static`
   is the older alias) with `assets: 'client/dist'`, `prefix: '/app'`,
   `alwaysStatic: true`, plus an explicit `/app/*` catch-all returning
   `index.html` — the plugin's `indexHTML` only resolves directory indexes, not
@@ -389,7 +389,7 @@ What they settle, replacing §Lean store and D1's reading side:
   source of truth; the mirror is rebuilt by a sync. Raw source and attachment content are fetched on demand.
 - **A second process, the mail core, on the mini (first in this repo's `apps/mail-core`, since moved to the argo repo); the send door stays on the VPS.** Fifteen years of mail do not
   sit in the container that answers unauthenticated requests from the internet. The core is a new server on
-  basalt-server and the Elysia 2 candidate; the VPS app keeps Elysia 1.4 until its own move.
+  basalt-server and the Elysia 2 candidate; the VPS app moved to the same candidate on 2026-12-09.
 - **Identity per provider, labels as a set.** Gmail by X-GM-MSGID, Proton by Message-ID per account; a move or a
   label is a change in `locations` and `message_labels`, never a new row (closes the re-key-on-move gap of
   §Known gaps for the core).
@@ -465,7 +465,7 @@ VPS is the send door only; mail sync, mail tables, mail API and Cleanup left it 
 
 ## Research facts this design relies on (2026-09-27)
 
-| Fact                                                                                          | Source                         |
-| --------------------------------------------------------------------------------------------- | ------------------------------ |
-| Elysia 1.4.30; `@elysia/static` 1.4.11 — `indexHTML` is not an SPA fallback                   | elysia-static tests, issue #22 |
-| Vite 8.3.1 (Rolldown); `@elysia/eden` 1.4.10; cookies in Elysia core, `@elysiajs/cookie` dead | npm, elysiajs.com              |
+| Fact                                                                                                                  | Source                         |
+| --------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| Elysia 1.4.30; `@elysia/static` 1.4.11 — `indexHTML` is not an SPA fallback (still so in 2.0.0-rc.0, read 2026-12-09) | elysia-static tests, issue #22 |
+| Vite 8.3.1 (Rolldown); `@elysia/eden` 1.4.10; cookies in Elysia core, `@elysiajs/cookie` dead                         | npm, elysiajs.com              |

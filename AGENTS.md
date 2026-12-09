@@ -1,6 +1,6 @@
 # email-gateway — Agent Instructions
 
-The send door for the owner's apps; the mail's home is the mail core, which lives in the argo repo's `apps/mail-core`, not here. The VPS app (`src/`, Bun + Elysia 1.4) is the public send door only: it sends app mail through Amazon SES (`/fpp`, `/fpp-daily-analytics`, `/sy-serendipity`, `/shutterflow`, `/jkrumm-contact`), gates contact forms with an LLM plus Jev in shadow mode, and serves the `/app` console and a bearer `/api` for send views. It holds no mail. Before editing the SPA in `client/`, Read [client/AGENTS.md](client/AGENTS.md) and [client/DESIGN.md](client/DESIGN.md).
+The send door for the owner's apps; the mail's home is the mail core, which lives in the argo repo's `apps/mail-core`, not here. The VPS app (`src/`, Bun + Elysia 2) is the public send door only: it sends app mail through Amazon SES (`/fpp`, `/fpp-daily-analytics`, `/sy-serendipity`, `/shutterflow`, `/jkrumm-contact`), gates contact forms with an LLM plus Jev in shadow mode, and serves the `/app` console and a bearer `/api` for send views. It holds no mail. Before editing the SPA in `client/`, Read [client/AGENTS.md](client/AGENTS.md) and [client/DESIGN.md](client/DESIGN.md).
 **README.md is the contract** (endpoints, env vars, storage); this
 file is what a dispatched agent needs before touching code.
 
@@ -14,7 +14,7 @@ file is what a dispatched agent needs before touching code.
 
 ## Stack
 
-Bun 1.4 · Elysia 1.4 · `bun:sqlite` (WAL, migrations by
+Bun 1.4 · Elysia 2 · `bun:sqlite` (WAL, migrations by
 `PRAGMA user_version`, append-only) ·
 react-email 6 · `@aws-sdk/client-sesv2` 3.1176.0 (SES, the only send provider) · AI SDK 7 (`ai` 7.0.181; `@ai-sdk/openai-compatible` for the LLM; the shadow
 lane "Jev" runs `pplx-decider-v1-27b` on IU's native decision API
@@ -47,7 +47,7 @@ Gate for every change: `/check` (format:check, dead-exports, typecheck, `bun tes
 then `/review` on code. `typecheck` now covers both the server and the client
 workspace. `lint` runs `oxlint --type-aware --deny-warnings` (server lane `.oxlintrc.server.json`) and `basalt-ui lint` (client lane, the root `.oxlintrc.json`); oxfmt is the formatter.
 
-The server pins `basalt-server` 1.13.0 and `basalt-config` 1.1.2. It takes its lifecycle, telemetry, lint preset and doctor (in `make check`); the Elysia 1.4 pin is allowed until row be-e2-move-email-gateway. Lint, format and tsconfig come from `basalt-config` (exact version in `devDependencies`, the four tool versions pinned to the base's): `.oxlintrc.server.json` extends the base and the basalt-server preset, the client lane keeps the basalt-ui preset, `oxfmt.config.ts` spreads its format keys (width 100), `tsconfig.json` extends `basalt-config/tsconfig.base.json`. Rules and tools change in basalt-config, not here; each check turned off for volume in `.oxlintrc.server.json` and `tsconfig.json` names its finding count. `bunfig.toml` exempts `basalt-config`, `basalt-server` and `basalt-ui` alone from the release-age hold.
+The server pins `basalt-server` 1.14.0 and `basalt-config` 1.1.2. It takes its lifecycle, telemetry, lint preset and doctor (in `make check`). `elysia` and `@elysia/openapi` are the release candidate in basalt-server's `versions.json` (read it there, not here), `@elysia/static` and `@elysia/eden` the newest `rc` tag that clears the release-age hold, so the workspace holds one Elysia. Elysia 2 takes a route's options before its handler (`.get(path, { query }, handler)`), mounts no route for `openapi({ provider: null })` (`/api/openapi/json` is our own route), and answers HEAD only through `autoHead()` (`src/app.ts`); the migration notes are basalt-server's `MIGRATING.md`, "Elysia 2". Lint, format and tsconfig come from `basalt-config` (exact version in `devDependencies`, the four tool versions pinned to the base's): `.oxlintrc.server.json` extends the base and the basalt-server preset, the client lane keeps the basalt-ui preset, `oxfmt.config.ts` spreads its format keys (width 100), `tsconfig.json` extends `basalt-config/tsconfig.base.json`. Rules and tools change in basalt-config, not here; each check turned off for volume in `.oxlintrc.server.json` and `tsconfig.json` names its finding count. `bunfig.toml` exempts `basalt-config`, `basalt-server` and `basalt-ui` alone from the release-age hold.
 
 `make check` is `bun install --frozen-lockfile && bun run pins && basalt-server doctor && bun run format:check && bun run lint && bun run dead-exports && bun run
 typecheck && make test` (`make test`: `bun test --parallel=4`, so test files share no state; JUnit to `$FACTORY_JUNIT_DIR` if set). It does **not** cover the client bundle (`bun run
