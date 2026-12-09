@@ -42,6 +42,9 @@ async function testWebApp(
     assets,
     now: overrides.now,
   })
+  // The static plugin lists the assets dir asynchronously and mounts its routes
+  // when that finishes; until then /app/assets/* falls through to the SPA fallback.
+  await app.modules
   return app
 }
 
