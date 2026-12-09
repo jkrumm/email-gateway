@@ -26,7 +26,7 @@ function AppLayout() {
   async function handleLogout() {
     await logout()
     await queryClient.invalidateQueries({ queryKey: sessionQuery.queryKey })
-    await navigate({ to: '/inbox' })
+    await navigate({ to: '/templates' })
   }
 
   if (session.isPending) return null

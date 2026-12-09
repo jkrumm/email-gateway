@@ -16,16 +16,13 @@ the flags recorded in `.basalt/manifest.json`, so this region names no value. Si
 
 ## Direction
 
-The owner's console for the mail gateway: read the mail, topics and spam verdicts the gateway keeps, preview and
-test-send app templates, and clear out senders and lists after a preview. One reader, on a desktop and a phone, who wants
+The owner's console for the send door: read the submissions the gateway keeps and their spam verdicts, preview and test-send app templates, and read the send log. One reader, on a desktop and a phone, who wants
 the list first: every page is a bar and one table or one record, with no dashboard chrome. Tone: plain words, the state
-named as it is ("Could not load topics", "Not classified yet"), nothing decorative.
+named as it is ("Could not load submissions", "Could not load templates"), nothing decorative.
 
-The pages are the ones the 2.x app had (Topics, Inbox, Templates, Submissions, Cleanup, Accounts) in the same order. The
-scheme follows the system until the reader picks one; the 2.x app opened dark.
+The pages are Templates and Submissions, in that order (`client/src/lib/nav.tsx`). The scheme follows the system until the reader picks one; the 2.x app opened dark.
 
-Mail is untrusted: a message body and a template preview render only in a `sandbox=""` iframe, plain text in a `pre`,
-and every other mail field as text.
+Mail is untrusted: a template preview renders only in a `sandbox=""` iframe; every other mail field renders as text.
 
 ## Series
 
@@ -42,6 +39,4 @@ series earns a hue for a trend, a status or a split a reader must tell apart; th
 A deviation only narrows a default (a smaller set, a stricter limit) and carries its reason on the
 same line, set off by " — ", " -- ", " because " or "reason:" (`- no dark charts — print needs light`). A deviation that widens the law is an eject or a waiver, recorded where it lives.
 
-- Cleanup row actions sit in the row menu, not as four buttons — a phone card has room for one door, and a destructive action is a deliberate tap from the menu.
-- Cleanup rule toggles (archive on arrival) are row-menu actions, and a sender's first and last mail are two date columns — the table has no inline switch and no range cell.
 - The template preview takes two container steps (narrow, wide), not the pixel widths 375 and 600 — a child's width is its parent's job.

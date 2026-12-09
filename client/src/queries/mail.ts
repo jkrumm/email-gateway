@@ -1,17 +1,5 @@
-import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query'
-import {
-  getMessage,
-  getStats,
-  getTopic,
-  listAccounts,
-  listMessages,
-  listSendLog,
-  listSubmissions,
-  listTemplates,
-  listTopics,
-  type MessageFilters,
-  type TopicFilters,
-} from '../lib/api'
+import { queryOptions } from '@tanstack/react-query'
+import { listSendLog, listSubmissions, listTemplates } from '../lib/api'
 import { fetchSession } from '../lib/session'
 
 export const sessionQuery = queryOptions({
@@ -20,36 +8,12 @@ export const sessionQuery = queryOptions({
   staleTime: 30_000,
 })
 
-export const accountsQuery = queryOptions({ queryKey: ['accounts'], queryFn: listAccounts })
-
-export const statsQuery = queryOptions({ queryKey: ['stats'], queryFn: getStats })
-
 export const templatesQuery = queryOptions({ queryKey: ['templates'], queryFn: listTemplates })
 
 export const submissionsQuery = queryOptions({
   queryKey: ['submissions'],
   queryFn: () => listSubmissions(),
 })
-
-export const messagesQuery = (filters: MessageFilters) =>
-  queryOptions({
-    queryKey: ['messages', filters],
-    queryFn: () => listMessages(filters),
-  })
-
-export const messageQuery = (key: string) =>
-  queryOptions({ queryKey: ['message', key], queryFn: () => getMessage(key) })
-
-export const topicsQuery = (filters: TopicFilters) =>
-  infiniteQueryOptions({
-    queryKey: ['topics', filters],
-    initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) => listTopics({ ...filters, cursor: pageParam }),
-    getNextPageParam: (page) => page.nextCursor ?? undefined,
-  })
-
-export const topicQuery = (id: string) =>
-  queryOptions({ queryKey: ['topic', id], queryFn: () => getTopic(id) })
 
 export const sendLogQuery = (templateId: string) =>
   queryOptions({ queryKey: ['send-log', templateId], queryFn: () => listSendLog({ templateId }) })

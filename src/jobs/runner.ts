@@ -332,11 +332,9 @@ export function createJobRunner({
 // Drains a runner now and on every interval; returns a stop function.
 //
 // The guard keeps a new tick from starting a second drain() while the previous
-// one is still running a long handler (an LLM call or IMAP read, neither
-// bounded by a wall-clock ceiling per rules/agent-limits.md). Without it, two
-// concurrent sync_tick handlers for the same account could race
-// src/db/accounts.ts's updateCursor, and concurrent
-// classify/jev_message/jev_submission claims lose the queue's only implicit
+// one is still running a long handler (an LLM call, not bounded by a
+// wall-clock ceiling per rules/agent-limits.md). Without it, concurrent
+// jev_submission claims lose the queue's only implicit
 // throttle on LLM call concurrency (the 2026-09-28 Jev 429 incident
 // src/db/jobs.ts's own comment cites).
 export function startDrainLoop(runner: Pick<JobRunner, 'drain'>, intervalMs: number): () => void {

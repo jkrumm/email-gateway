@@ -6,8 +6,6 @@ import { createWebRoutes } from './plugin'
 import { createApiRoutes } from '../api/plugin'
 import { SESSION_MAX_AGE_MS } from '../session'
 import { openMailDatabase } from '../db/mail-client'
-import { createAccountsRepo } from '../db/accounts'
-import { createMessagesRepo } from '../db/messages'
 import { createMailSubmissionsRepo } from '../db/mail-submissions'
 import { createJobQueue } from '../db/jobs'
 
@@ -160,7 +158,7 @@ describe('web static serving', () => {
   test('serves index.html for /app and SPA routes, and hashed assets', async () => {
     const app = await testWebApp()
 
-    for (const path of ['/app', '/app/inbox', '/app/messages/abc']) {
+    for (const path of ['/app', '/app/templates', '/app/submissions']) {
       const response = await app.handle(new Request(`http://mail.test${path}`))
       expect(response.status).toBe(200)
       expect(response.headers.get('content-type')).toContain('text/html')
@@ -205,12 +203,8 @@ describe('api session door', () => {
     return createApiRoutes({
       apiKey: API_KEY,
       session: { secret: COOKIE_SECRET, now },
-      accounts: createAccountsRepo(db),
-      messages: createMessagesRepo(db),
       mailSubmissions: createMailSubmissionsRepo(db),
       jobs: createJobQueue({ db, claimedBy: 'test:1' }),
-      providerFor: () => null,
-      configuredProviders: () => [],
     })
   }
 

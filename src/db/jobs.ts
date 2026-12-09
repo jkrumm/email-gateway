@@ -3,8 +3,8 @@ import { errorMessage } from '../utils/error'
 import { log } from '../telemetry/log'
 
 // Generalises src/db/jev-queue.ts's claim/backoff/stale-takeover semantics
-// into one table for every async kind (classify, jev_message, jev_submission,
-// send, sync_tick, body_prefetch — see docs/architecture.md §Jobs).
+// into one table for every async kind (send, jev_submission, prune_send_bodies,
+// ses_account — see docs/architecture.md §Jobs).
 //
 // This module owns its DDL and issues it against whatever `Database` it is
 // given via `ensureJobsSchema` (also run automatically by `createJobQueue`).

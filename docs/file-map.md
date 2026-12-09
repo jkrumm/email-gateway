@@ -80,26 +80,12 @@
   reports no usage itself: usage-tracker's `email-gateway` collector reads these
   spans (tokens, model, outcome) from the VPS ClickStack into `usage.records`, so
   keep the `llm.*` span names and the `llm.model` / `llm.input_tokens` /
-  `llm.output_tokens` / `llm.cache_read_tokens` attributes stable
+  `llm.output_tokens` / `llm.cache_read_tokens` attributes stable (the VPS emits `llm.classify` and `llm.jev` only)
 - `src/spam/` contact-form gate (`gate.ts` deadline race, enqueues a
   `jev_submission` job on the new `mail.sqlite` `submissions` table instead of
   the old in-memory kick; `classify.ts`, `jev-judge.ts`)
-- `src/enrich/` LLM enrichment logic (`enrich-email.ts`) + `jev-email.ts`,
-  both now called from job handlers, not a poll loop; `src/llm/` model
-  factories (`model.ts`, `jev.ts` — picks the decision provider per
-  `DECISION_PROVIDER`, default `ue` = `createTypeSafeAi({ baseURL, apiKey
-  }).decisionModel(model)` over `…/decisions/v1/systemone`; base from
-  `DECISION_BASE_URL` or the `LLM_BASE_URL` origin; the SDK validates the
-  answers, the provider drops UE's `usage.cost` so `decide` computes it from
-  `DECISION_RATES` in `src/llm/jev.ts`; `@ai-sdk/provider` stays a
-  types-only devDependency, runtime error classes come from `ai`; the
-  OpenRouter model is wrapped in
-  `openrouter-decision-model.ts` (`unwrapDecisionState` undoes `decide`'s
-  normalized state)) plus `thread-summary.ts`/`draft-reply.ts`
-  (Wave 8's two prompt builders for the agent API, both modelled on
-  `enrich-email.ts`: same model plumbing, untrusted-data framing and 30-min
-  hang guard)
-- `src/db/jobs.ts` + `src/jobs/runner.ts` + `src/jobs/idle-watchdog.ts` +
+- `src/llm/` model factories (`model.ts`, `jev.ts` — picks the decision provider per `DECISION_PROVIDER`, default `ue` = `createTypeSafeAi({ baseURL, apiKey }).decisionModel(model)` over `…/decisions/v1/systemone`; base from `DECISION_BASE_URL` or the `LLM_BASE_URL` origin; the SDK validates the answers, the provider drops UE's `usage.cost` so `decide` computes it from `DECISION_RATES` in `src/llm/jev.ts`; `@ai-sdk/provider` stays a types-only devDependency, runtime error classes come from `ai`; the OpenRouter model is wrapped in `openrouter-decision-model.ts` (`unwrapDecisionState` undoes `decide`'s normalized state))
+- `src/db/jobs.ts` + `src/jobs/runner.ts` + `src/jobs/idle-watchdog.ts` (tested, no production caller) +
   `src/jobs/rate-limit.ts`'s `isRateLimitError` (job-queue-owned, not an LLM
   concept, despite classifying LLM-gateway 429s and, by error shape only, SES
   throttles — `TooManyRequestsException`/`SendingPausedException`/
@@ -107,15 +93,9 @@
   one job queue every async source now runs on (`docs/architecture.md`
   §Jobs), live against `mail.sqlite` via `src/jobs/queue.ts`'s `jobQueue`
   singleton. `src/jobs/register.ts` is the boot composition root
-  (`startJobSystem`): registers `sync_tick`/`classify`/`jev_message`/
-  `jev_submission`/`send`/`prune_send_bodies`/`ses_account` (the last two on
-  daily/hourly timers), reaps this host's
-  stale claims once, runs three drain loops (`startDrainLoop`: `send` every
-  second, `sync_tick` and the rest each every 10s), and wires IMAP `watch()`/IDLE to
-  kick a debounced `sync_tick`.
-  `src/jobs/classify.ts`, `src/jobs/jev.ts`, `src/jobs/send.ts`,
-  `src/jobs/prune-send-bodies.ts`, `src/jobs/ses-account.ts`
-  are the handler factories (Wave 15 removed `reconcile_send_log`); `runner.ts`'s `runOnce` now classifies a caught
+  (`startJobSystem`): registers `jev_submission`/`send`/`prune_send_bodies`/`ses_account` (the last two on daily/hourly timers), discards the retired kinds at boot (`src/jobs/discard-retired.ts`), reaps this host's stale claims once, runs two drain loops (`startDrainLoop`: `send` every second, the rest every 10s).
+  `src/jobs/jev.ts`, `src/jobs/send.ts`, `src/jobs/prune-send-bodies.ts`, `src/jobs/ses-account.ts`
+  are the handler factories; `runner.ts`'s `runOnce` now classifies a caught
   error via `isRateLimitError` and calls `fail({ rateLimited: true })` so a
   429 parks on `jobs.rate_limits`'s own escalating ladder (1m → 5m → 15m →
   capped 1h, never terminal, resets on success/other failure) instead of
@@ -123,58 +103,17 @@
   existing table idempotently — this module owns 100% of the jobs DDL, so a
   post-launch column has no versioned migration path, only this on-boot
   check (2026-09-28 fix, see README §Jev shadow mode).
-- `src/sync/ingest.ts` + `src/sync/composition.ts` (Wave 4): envelope-only
-  ingest of one mailbox through any `MailProvider` into `messages`/
-  `message_locations`, and the composition root (`runSyncTick`) that loops
-  every configured provider's mailboxes. `defaultMailboxesFor` keys each
-  provider to its own env (`IMAP_MAILBOXES` for Proton, `GMAIL_IMAP_MAILBOXES`
-  for Gmail) — one account's list is never applied to the other.
-  `src/providers/from-env.ts` builds the configured `MailProvider`s once per
-  process (Proton when `IMAP_HOST` is set; Gmail when
-  `GMAIL_IMAP_USER`/`GMAIL_IMAP_APP_PASSWORD` are) and resolves one back from
-  a stored account id.
-- `src/db/mail-index.ts` (Wave 4): the `mail.sqlite` repo singletons
-  (`accountsRepo`, `messagesRepo`, `mailSubmissionsRepo`, `templatesRepo`,
-  `sendLogRepo`, `threadSummariesRepo` — Wave 8's cached LLM thread
-  summaries, `sendBodiesRepo`, `sesAccountRepo` — Wave 18), each bound to `mailDb`.
+- `src/db/mail-index.ts`: the `mail.sqlite` repo singletons (`mailSubmissionsRepo`, `templatesRepo`, `sendLogRepo`, `sendBodiesRepo`, `sesAccountRepo`, `idempotencyRepo`), each bound to `mailDb`.
   `src/db/mail-migrations.ts`
   - `src/db/mail-client.ts` own the schema (`docs/architecture.md` §Lean
     store) and the `mailDb` singleton, opened alongside — never replacing — the
     untouched `email-gateway.sqlite` (`openDatabase` in `src/db/client.ts`); both share
     `src/db/migration-runner.ts`'s generic `applyMigrations`, and
     `mail-client.ts` also calls `ensureJobsSchema` so `jobs` is real there.
-    `src/db/{accounts,messages,mail-submissions,templates,send-log,thread-summaries,send-bodies,ses-account}.ts`
+    `src/db/{mail-submissions,templates,send-log,send-bodies,ses-account,idempotency}.ts`
     are the domain repos over that schema (same `createXRepo(db)`/`XRepo` shape
     as the repos below; `send-log.ts` also owns `send_events`:
     `recordProviderEvent`, `listSendEvents`, `getSendStats`).
-- `src/providers/port.ts` the `MailProvider` interface (capabilities, list,
-  read, search, setFlags, move, watch) every mailbox sits behind;
-  `src/providers/imap/adapter.ts` grows the old IMAP port with Bridge/Gmail
-  capability detection, `listMailboxes`, flags/move (`SELECT`, gated on
-  MOVE+UIDPLUS together), `search`; Gmail's `X-GM-EXT-1` adds `X-GM-THRID` to
-  the fetch as the generic `threadKey`, and `CONDSTORE` exposes an internal
-  `listChangedSince` fast path (only in `adapter.ts`, not the public port);
-  `src/providers/imap/provider.ts` wraps that into the generic `MailProvider`
-  (UIDVALIDITY + cross-provider ref checks) and keeps the per-mailbox modseq
-  bookmark process-local; `config.ts` reads env into `ImapConfig`
-  (`imapConfigsFromEnv` for Proton STARTTLS, `gmailImapConfigsFromEnv` for
-  `imap.gmail.com:993` implicit TLS; each yields one config per configured account). `list`/`read`/`search`/
-  `setFlags`/`move` share one pooled, reused `ImapSession` per provider
-  instance (serialized, idle-closed after `poolIdleMs`, one reconnect-and-
-  retry on a dead connection for read-only calls only — a mutating call
-  whose connection dies mid-flight is never replayed, since the server may
-  have already applied it) instead of opening a session per call;
-  `watch()`/IDLE runs on its own dedicated long-lived connection
-  (`adapter.ts`'s `createIdleClient`, no `disableAutoIdle`) with
-  reconnect/backoff, kept entirely separate from the pool.
-  `ProviderId` is `proton | gmail`.
-- Topics (Wave 21): `src/db/threading.ts` (headers → `thread_key` for
-  providers without a thread id), `src/db/topics.ts` (the repo: candidates,
-  assign, aggregates, list, merge, split), `src/enrich/importance.ts` (the one
-  rank rule) and `sender-organisation.ts`, `src/llm/assign-topic.ts` (the one
-  model call), `src/jobs/topics.ts` (`assign_topic`, `topic_summary`,
-  `topic_backfill`), `src/api/topics.ts` (routes; auth stays in
-  `api/plugin.ts`), `src/test/mail-fixture.ts`.
 - `src/db/` (the old `email-gateway.sqlite` store, kept only for
   `scripts/import-legacy.ts`) `client.ts` (`openDatabase`: pragmas, migrations),
   `migrations.ts`, `submissions.ts` + `jev-queue.ts` (the queue module
@@ -200,18 +139,7 @@
   an absolute expiry both doors validate, `sessionSecret`) used by both `src/web`
   and `src/api`; `src/host-gate.ts` the `MAIL_HOST` gate (`hostAllowed` +
   `createApp`'s scoped `.guard`) — a mismatching Host 404s `/app`, `/api` while the send routes and `/health` stay on any Host.
-- `src/api/plugin.ts` bearer JSON API (Wave 18 added, inside the one route
-  chain so Eden types flow: `GET /api/sends/stats`, `GET /api/sends/:id`,
-  `GET /api/ses/account`, `GET /api/ses/suppressions`,
-  `DELETE /api/ses/suppressions/:email`); a same-origin request carrying the valid
-  `/app` session cookie is accepted as an alternative to the bearer (the browser
-  client's door) — bearer semantics for agents are unchanged. Wave 8 added
-  `GET /api/threads/:key/summary`, `POST /api/drafts`, `POST /api/sends` and
-  `GET /api/needs-action`, and removed the legacy `/api/emails*` aliases; the
-  four call `src/services/agent-api.ts`'s `createAgentApi` — the one service
-  layer the REST routes call, never talking
-  to SQLite or a provider directly (injectable deps default to the production
-  singletons, `createApiRoutes`'s own DI style). `src/test/` fakes and setup;
+- `src/api/plugin.ts` bearer JSON API over the send views (`POST /api/sends`, `GET /api/submissions`, `GET /api/templates`, `GET /api/templates/:id/preview`, `POST /api/templates/:id/test-send`, `GET /api/send-log`, `GET /api/sends/stats`, `GET /api/sends/:id`, `GET /api/ses/account`, `GET /api/ses/suppressions`, `DELETE /api/ses/suppressions/:email`, `GET /api/stats`, `GET /api/jobs/:id`); a same-origin request carrying the valid `/app` session cookie is accepted as an alternative to the bearer (the browser client's door) — bearer semantics for agents are unchanged. Injectable deps default to the production singletons (`createApiRoutes`'s own DI style). `src/test/` fakes and setup;
   `scripts/seed-demo.ts` (submissions-only fixtures for the old store),
   `scripts/import-legacy.ts` (one-shot: old store's `submissions` →
   `mail.sqlite`), `scripts/ses-provision.ts` (Wave 13: idempotent AWS-CLI provisioning of the SES identities, configuration set, SNS topic and send-only IAM user; prints DNS records, never applies them), `scripts/backup.ts` + `scripts/backup.sh` (Wave 9: VACUUM

@@ -40,26 +40,9 @@ ADMIN_PASSWORD=local-dev-password
 # /api/* bearer key; 404 when unset.
 API_KEY=local-dev-api-key
 
-# Argo's read-only key for GET /api/topics(/:id), min 32 chars; unset -> only
-# API_KEY and the /app session read them. Prod: op://vps/email-gateway/ARGO_READ_KEY.
-ARGO_READ_KEY=local-dev-argo-read-key-0123456789
-
 # GET /sy-serendipity/requests bearer key (read-only SY Serendipity admin feed);
 # 404 when unset, min 32 chars. Prod: op://vps/email-gateway/SY_SERENDIPITY_READ_KEY.
 SY_SERENDIPITY_READ_KEY=local-dev-sy-serendipity-read-key-0123
-
-# IMAP ingest (Proton Mail Bridge on the homelab) is deliberately left UNSET
-# here: the tailnet ACL grants only VPS -> homelab tcp:1143 (verified
-# 2026-09-28, docs/waves/PLAN.md Wave 4) — the mini cannot reach Bridge
-# directly, so local dev always runs with Proton ingest disabled. Verify
-# IMAP-touching changes against the live production container instead (Wave
-# 4/5's `ssh vps` + `docker exec` probe pattern), never against this env.
-
-# Gmail IMAP (imap.gmail.com, public internet — no tailnet restriction).
-# Unset until the app password is in 1Password (docs/waves/PLAN.md Wave 5
-# "Open item for the delivery lead"); uncomment once it lands.
-# GMAIL_IMAP_USER=op://vps/email-gateway/GMAIL_IMAP_USER
-# GMAIL_IMAP_APP_PASSWORD=op://vps/email-gateway/GMAIL_IMAP_APP_PASSWORD
 
 # Host gate for /app and /api (src/host-gate.ts). Left unset in dev, same
 # as prod until Wave 9's cutover sets it — see docs/vps-cutover.md.

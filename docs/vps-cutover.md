@@ -9,23 +9,22 @@ handover; the owner applies it.
 
 `scripts/backup.sh` (§4 below) needs `tag:vps → tag:homelab` SSH to rsync
 snapshots to `homelab:/mnt/hdd/backups/email-gateway/`. Today's grant (verified
-2026-09-28) is:
+2026-09-28), minus the Proton Bridge entry this repo no longer uses, is:
 
 ```jsonc
 {
   // VPS → Homelab: argo → garmin-collector via Caddy (443),
   // argo → docker-socket-proxy-claude (2376),
-  // email-gateway → proton-bridge IMAP (1143)
   "src": ["tag:vps"],
   "dst": ["tag:homelab"],
-  "ip":  ["tcp:443", "tcp:1143", "tcp:2376"],
+  "ip":  ["tcp:443", "tcp:2376"],
 },
 ```
 
 Add `tcp:22`:
 
 ```jsonc
-"ip":  ["tcp:22", "tcp:443", "tcp:1143", "tcp:2376"],
+"ip":  ["tcp:22", "tcp:443", "tcp:2376"],
 ```
 
 Apply with `dotfiles/scripts/tailscale-acl-sync.sh` (or however that repo's
@@ -67,12 +66,7 @@ match, so the public router reaching the same service/port is safe):
 environment:
   # ...existing vars unchanged...
   MAIL_HOST: mail.${DOMAIN}
-  IMAP_TLS_CERT: ${EMAIL_GATEWAY_IMAP_TLS_CERT}
 ```
-
-The Gmail account, the other Bridge addresses and the mailbox defaults are already wired in the
-vps repo's `apps/email-gateway/compose.yml` and `.env.tpl` (applied; `IMAP_MAILBOXES` and `GMAIL_IMAP_MAILBOXES` default to
-`*`, so they are left unset). Do not re-add them from the older text below.
 
 ```yaml
 labels:
@@ -90,25 +84,7 @@ labels:
   - 'traefik.http.routers.email-gateway-mail.service=email-gateway'
 ```
 
-`IMAP_TLS_INSECURE: "true"` can come out once `IMAP_TLS_CERT` is set and
-verified (Bridge's pinned cert takes over — see `AGENTS.md` §Invariants "IMAP
-sync stays read-only").
-
-## 4. `vps/apps/email-gateway/.env.tpl`
-
-Add, matching the existing `EMAIL_GATEWAY_<VAR>=op://vps/email-gateway/<VAR>`
-convention:
-
-```
-# Pinned Bridge server certificate (PEM, literal "\n" — see src/utils/pem.ts),
-# replacing IMAP_TLS_INSECURE once verified.
-EMAIL_GATEWAY_IMAP_TLS_CERT=op://vps/email-gateway/IMAP_TLS_CERT
-```
-
-Refresh with the existing `make email-gateway-env` target — no new Makefile
-target needed.
-
-## 5. Backup cron (VPS host, not a container)
+## 4. Backup cron (VPS host, not a container)
 
 `scripts/backup.sh` + `scripts/backup.ts` VACUUM-INTO snapshot both SQLite
 files and rsync them to `homelab:/mnt/hdd/backups/email-gateway/` — a new
@@ -169,32 +145,16 @@ wired yet; add one (`email-gateway Backup - Push`, `uptime-kuma/monitors.yaml`)
 once the cron entry is live, matching `Warden Backup - Push`'s shape. Not a
 blocker for the cron entry itself.
 
-## 6. Owner's checklist
+## 5. Owner's checklist
 
 1. Apply §1 (ACL grant) and §2 (DNS record).
-2. Apply §3/§4 to the `vps` repo, run `make email-gateway-env` then `make
-   email-gateway-up` to recreate the container with the new env + labels.
-3. Clone this repo on the VPS host and install the §5 cron entry.
-4. Once Gmail's app password is in 1Password (`op://vps/email-gateway/
-   GMAIL_IMAP_USER`/`GMAIL_IMAP_APP_PASSWORD`) and a sync has run
-   successfully against it in prod: **revoke argo's Gmail OAuth scope** (the
-   argo `/gmail/*` deletion PR from Wave 5,
-   [jkrumm/argo#20](https://github.com/jkrumm/argo/pull/20), stays unmerged
-   until this step — merging it first would cut Gmail reads with nothing yet
-   replacing them).
-5. Once the mail surface (`https://mail.${DOMAIN}`) is confirmed reachable
-   and `/app` login works: **delete `email-gateway.sqlite`**
-   (`/var/lib/email-gateway/email-gateway.sqlite` on the VPS) — the fresh
-   store (`mail.sqlite`) is authoritative and `scripts/import-legacy.ts`
-   already migrated the one thing it couldn't rebuild (`submissions`). Not
-   automated by any wave (D4).
-6. Merge the Hermes repoint PR
-   ([jkrumm/hermes-agent#3](https://github.com/jkrumm/hermes-agent/pull/3))
-   once `https://mail.${DOMAIN}/api` is reachable and bearer-tested (there is no MCP door since 2026-12-02).
+2. Apply §3 to the `vps` repo, run `make email-gateway-env` then `make email-gateway-up` to recreate the container with the new labels. The retired values (`IMAP_*`, `GMAIL_*`, `ARGO_READ_KEY`, `MAIL_CORE_URL`, `MAIL_CORE_SESSION_TOKEN`) come out of the VPS deploy env in a separate change: this repo cannot do it, and a container that still carries them boots, since the process ignores them.
+3. Clone this repo on the VPS host and install the §4 cron entry.
+4. Once the mail core on the mini holds the mail and `https://mail.${DOMAIN}` is reachable with `/app` login working: **delete `email-gateway.sqlite`** (`/var/lib/email-gateway/email-gateway.sqlite` on the VPS). `scripts/import-legacy.ts` already migrated the one thing the fresh store couldn't rebuild (`submissions`). Not automated by any wave (D4).
 
-## 7. Parked (2026-10-12)
+## 6. Parked (2026-10-12)
 
-None of §1–§6 is applied yet. The owner parked the cutover behind a send-
+None of §1–§5 is applied yet. The owner parked the cutover behind a send-
 provider migration: Resend's custom-domain cap no longer fits the number of
 domains the gateway has to send from, and the provider choice (Postmark,
 Amazon SES with more logic in the gateway, or a self-hosted MTA) may reshape
@@ -205,12 +165,9 @@ the Resend-specific wiring is gone from this list.)
 
 Owner-only inputs still missing:
 
-- `IMAP_TLS_CERT`: store the Bridge PEM, then drop `IMAP_TLS_INSECURE`.
-- Confirm deleting `email-gateway.sqlite` (§6 item 5).
+- Confirm deleting `email-gateway.sqlite` (§5 item 4).
 
-Agent-applicable once the owner says go: §1 ACL grant, §2 DNS record, §3/§4
-compose + `.env.tpl`, §5 backup cron after a manual dry run, then §6 items 4
-and 6 (argo#20, hermes-agent#3).
+Agent-applicable once the owner says go: §1 ACL grant, §2 DNS record, §3 compose, §4 backup cron after a manual dry run.
 
 Already live, unaffected by the migration: the decision lane on IU's decision API
 (README §Jev shadow mode).

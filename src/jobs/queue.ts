@@ -4,7 +4,7 @@ import { mailDb } from '../db/mail-index'
 import type { JobQueue } from '../db/jobs'
 
 // The one production JobQueue singleton, shared by every enqueue call site
-// (src/spam/gate.ts, the classify/jev handlers' injected enqueue callbacks)
+// (src/spam/gate.ts, the send routes)
 // and src/jobs/register.ts's runner — createJobQueue's own ensureJobsSchema
 // is idempotent, and every caller points at the same mailDb, so one shared
 // instance is simplest.
@@ -31,13 +31,3 @@ export const jobQueue: JobQueue = new Proxy({} as JobQueue, {
     return typeof value === 'function' ? value.bind(instance) : value
   },
 })
-
-// The literal `{ kind: "sync_tick", payload: {}, subjectKey: "tick" }` is
-// duplicated across src/jobs/register.ts's periodic timer and the API
-// `POST /api/sync` route. The "tick"
-// subjectKey is load-bearing (docs/architecture.md §Jobs's "only one
-// sync_tick ever pending" invariant) — one shared helper keeps every call
-// site from drifting.
-export function enqueueSyncTick(queue: JobQueue): void {
-  queue.enqueue({ kind: 'sync_tick', payload: {}, subjectKey: 'tick' })
-}

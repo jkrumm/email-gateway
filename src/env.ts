@@ -1,55 +1,4 @@
-import { X509Certificate } from 'node:crypto'
 import { z } from 'zod'
-import { normalizePem } from './utils/pem'
-import { splitMailboxes } from './utils/mailboxes'
-
-// Extra accounts beyond the first of each provider: slot 1 is the unsuffixed
-// name (IMAP_USER, GMAIL_IMAP_USER), the further ones a _2, _3 (and for Proton
-// _4) suffix: Bridge lists one address per alias of the account.
-// Each Proton address has its own Bridge user and password (split mode); each
-// Gmail account its own app password. A slot's two keys are required together.
-const PROTON_SLOTS = [
-  { user: 'IMAP_USER', password: 'IMAP_PASSWORD' },
-  { user: 'IMAP_USER_2', password: 'IMAP_PASSWORD_2' },
-  { user: 'IMAP_USER_3', password: 'IMAP_PASSWORD_3' },
-  { user: 'IMAP_USER_4', password: 'IMAP_PASSWORD_4' },
-] as const
-const GMAIL_SLOTS = [
-  { user: 'GMAIL_IMAP_USER', password: 'GMAIL_IMAP_APP_PASSWORD' },
-  { user: 'GMAIL_IMAP_USER_2', password: 'GMAIL_IMAP_APP_PASSWORD_2' },
-  { user: 'GMAIL_IMAP_USER_3', password: 'GMAIL_IMAP_APP_PASSWORD_3' },
-] as const
-
-// Shared by both IMAP accounts' superRefine checks below: every key in
-// `keys` must be set once any one of them is, so a half-configured account
-// (host but no password, user but no app password) fails fast at startup
-// instead of connecting with an undefined credential.
-function requireTogether<T extends Record<string, unknown>>(
-  context: z.RefinementCtx,
-  value: T,
-  keys: readonly (keyof T & string)[],
-  reason: string,
-): void {
-  for (const key of keys) {
-    if (!value[key]) {
-      context.addIssue({
-        code: 'custom',
-        path: [key],
-        message: `${key} is required when ${reason}`,
-      })
-    }
-  }
-}
-
-function requireNonEmptyMailboxList(context: z.RefinementCtx, key: string, value: string): void {
-  if (splitMailboxes(value).length === 0) {
-    context.addIssue({
-      code: 'custom',
-      path: [key],
-      message: `${key} must name at least one mailbox`,
-    })
-  }
-}
 
 export const envSchema = z
   .object({
@@ -82,17 +31,13 @@ export const envSchema = z
     DECISION_BASE_URL: z.string().url().optional(),
     DECISION_MODEL: z.string().default('pplx-decider-v1-27b'),
     ADMIN_PASSWORD: z.string().optional(),
-    // The mail core's tailnet door and the bearer it knows as the owner session (cleanup page, src/web/cleanup-proxy.ts).
-    // Unset -> the page's data routes answer 503.
-    MAIL_CORE_URL: z.url().optional(),
-    MAIL_CORE_SESSION_TOKEN: z.string().min(32).optional(),
     // Signing secret for the /app session cookie. Falls back to
     // ADMIN_PASSWORD when unset or shorter than 12 chars (src/session.ts's
     // sessionSecret), so there is no new required secret and a weak override
     // can't become the signing key.
     COOKIE_SECRET: z.string().optional(),
-    // When set, the mail surface (/app, /api) answers only on this hostname;
-    // unset -> reachable on any Host. Dev and prod leave it unset until Wave 9.
+    // When set, the console and API (/app, /api) answer only on this hostname;
+    // unset -> reachable on any Host. Dev leaves it unset.
     // An empty string must be a validation error, not a silent gate bypass.
     MAIL_HOST: z.string().min(1).optional(),
     // Amazon SES, the only send provider (src/providers/ses). Region, both
@@ -126,58 +71,16 @@ export const envSchema = z
     // doesn't need any setup; ops sets it to a mounted volume path in prod.
     DATA_DIR: z.string().default('./data'),
     // Bearer key for /api/*. Unset -> bearer calls to /api are refused (404
-    // when ARGO_READ_KEY and ADMIN_PASSWORD are unset too).
+    // when ADMIN_PASSWORD is unset too).
     API_KEY: z.string().min(16).optional(),
     // Read-only bearer key for GET /sy-serendipity/requests (the SY Serendipity
     // admin panel). Opens nothing else: not /api, not the send routes. Unset ->
     // the route 404s.
     SY_SERENDIPITY_READ_KEY: z.string().min(32).optional(),
-    // Argo's read-only bearer for GET /api/topics and GET /api/topics/:id.
-    // Opens nothing else; unset -> only API_KEY and the session read them.
-    ARGO_READ_KEY: z.string().min(32).optional(),
     // POST /shutterflow: Shutterflow's auth-code mails. Its own bearer, never
     // SECRET_KEY; unset -> the route 404s. FROM falls back to the default sender.
     SHUTTERFLOW_SECRET_KEY: z.string().min(32).optional(),
     SHUTTERFLOW_FROM_EMAIL: z.string().optional(),
-
-    // IMAP ingest (Proton Mail Bridge). Unset host -> IMAP ingest disabled.
-    IMAP_HOST: z.string().optional(),
-    IMAP_PORT: z.coerce.number().int().min(1).max(65535).default(1143),
-    IMAP_USER: z.string().optional(),
-    IMAP_PASSWORD: z.string().optional(),
-    IMAP_USER_2: z.string().optional(),
-    IMAP_PASSWORD_2: z.string().optional(),
-    IMAP_USER_3: z.string().optional(),
-    IMAP_PASSWORD_3: z.string().optional(),
-    IMAP_USER_4: z.string().optional(),
-    IMAP_PASSWORD_4: z.string().optional(),
-    // Comma-separated, or "*": discover what Bridge lists (src/sync/mailboxes.ts
-    // drops Labels/*, All Mail, Starred, Drafts and Trash). Applies to every
-    // Proton account.
-    IMAP_MAILBOXES: z.string().default('*'),
-    // A newly seen mailbox backfills only this many days of history; the head
-    // pass is unaffected (src/sync/ingest.ts). Both providers.
-    IMAP_BACKFILL_DAYS: z.coerce.number().int().min(1).default(365),
-    // PEM of the server certificate to pin (literal "\n" sequences accepted so
-    // it fits a one-line secret). Preferred over IMAP_TLS_INSECURE.
-    IMAP_TLS_CERT: z.string().optional(),
-    IMAP_TLS_INSECURE: z
-      .enum(['true', 'false'])
-      .default('false')
-      .transform((value) => value === 'true'),
-
-    // IMAP ingest (Gmail, imap.gmail.com over implicit TLS). Unset user ->
-    // Gmail ingest disabled. The port is fixed (993) and the certificate is
-    // not pinned (a public CA). The default "*" discovers Gmail's \All mailbox
-    // by its special-use flag (the path is localized, never named here); an
-    // explicit list is used as given.
-    GMAIL_IMAP_USER: z.string().optional(),
-    GMAIL_IMAP_APP_PASSWORD: z.string().optional(),
-    GMAIL_IMAP_USER_2: z.string().optional(),
-    GMAIL_IMAP_APP_PASSWORD_2: z.string().optional(),
-    GMAIL_IMAP_USER_3: z.string().optional(),
-    GMAIL_IMAP_APP_PASSWORD_3: z.string().optional(),
-    GMAIL_IMAP_MAILBOXES: z.string().default('*'),
   })
   .superRefine((value, context) => {
     if (value.SES_SNS_TOPIC_ARN) {
@@ -191,48 +94,6 @@ export const envSchema = z
           message: 'SES_SNS_TOPIC_ARN must be a topic in SES_REGION',
         })
       }
-    }
-
-    // Slot 1 keeps its old rule (below: a host needs credentials, credentials
-    // without a host just leave ingest off). A further address is always an
-    // explicit ask, so a half-set one or one without a host fails fast.
-    for (const slot of PROTON_SLOTS.slice(1)) {
-      if (!value[slot.user] && !value[slot.password]) continue
-      requireTogether(context, value, [slot.user, slot.password], `${slot.user} is configured`)
-      if (!value.IMAP_HOST) {
-        context.addIssue({
-          code: 'custom',
-          path: ['IMAP_HOST'],
-          message: `IMAP_HOST is required when ${slot.user} is configured`,
-        })
-      }
-    }
-
-    if (value.IMAP_HOST) {
-      requireTogether(context, value, ['IMAP_USER', 'IMAP_PASSWORD'], 'IMAP_HOST is set')
-      if (value.IMAP_TLS_CERT) {
-        try {
-          // oxlint-disable-next-line no-new -- the constructor is the parse: it throws on a bad PEM
-          new X509Certificate(normalizePem(value.IMAP_TLS_CERT))
-        } catch {
-          context.addIssue({
-            code: 'custom',
-            path: ['IMAP_TLS_CERT'],
-            message: 'IMAP_TLS_CERT is not a valid PEM certificate',
-          })
-        }
-      }
-      requireNonEmptyMailboxList(context, 'IMAP_MAILBOXES', value.IMAP_MAILBOXES)
-    }
-
-    let gmailConfigured = false
-    for (const slot of GMAIL_SLOTS) {
-      if (!value[slot.user] && !value[slot.password]) continue
-      gmailConfigured = true
-      requireTogether(context, value, [slot.user, slot.password], 'Gmail IMAP is configured')
-    }
-    if (gmailConfigured) {
-      requireNonEmptyMailboxList(context, 'GMAIL_IMAP_MAILBOXES', value.GMAIL_IMAP_MAILBOXES)
     }
   })
 

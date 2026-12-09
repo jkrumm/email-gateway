@@ -8,8 +8,7 @@ const DEFAULT_FROM = 'Free-Planning-Poker.com <no-reply@free-planning-poker.com>
 
 // The one send_log-insert + send-job-enqueue sequence every template send
 // shares (the send routes through src/services/route-send.ts,
-// src/services/agent-api.ts's agent sends, src/api/plugin.ts's test-send
-// route). Both writes run inside one db.transaction(): they are two
+// src/api/plugin.ts's POST /api/sends and test-send routes). Both writes run inside one db.transaction(): they are two
 // independent, non-transactional writes otherwise, so a crash between them
 // would leave a send_log row with no job behind it while the caller already got
 // back the jobId.

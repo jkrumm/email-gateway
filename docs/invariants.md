@@ -45,28 +45,10 @@
   `reapOwnStaleClaims()` once at boot per `src/jobs/register.ts`), never an
   in-memory lock alone. Safe only while `vps/apps/email-gateway/compose.yml`
   sets no `hostname:` (see the comment next to `reapOwnStaleClaims`).
-- **IMAP sync stays read-only**: `EXAMINE` + `BODY.PEEK`, STARTTLS required for
-  Bridge (implicit TLS for Gmail), cert pinned by SHA-256 when `IMAP_TLS_CERT`
-  is set. The IMAP adapter (`src/providers/imap/adapter.ts`) does expose
-  `setFlags`/`move` (`SELECT`, per D2) for future callers — the sync tick
-  itself never opens a mailbox for write. Capabilities are detected per
-  connection, and each IMAP provider ingests only its own mailbox list
-  (`defaultMailboxesFor`, `src/sync/composition.ts`) — never another account's.
-- **`messages` rows refresh on every re-sight** (Wave 4) — unlike the old
-  Message-ID-derived id, `messages.key` is `sha256(account:provider:mailbox:
-  uidValidity:uid)`, never attacker-influenced, so `ON CONFLICT DO UPDATE`ing
-  envelope metadata (flags, subject, date) on re-sight carries none of the old
-  insert-only rule's spoofed-Message-ID risk. Ingest never touches a message's
-  body at all (`src/sync/ingest.ts` is envelope-only); `body_cache` is filled
-  separately, only by a live `read()` (the classify job, or an API caller).
 - **Fail open on the submission path.** The gate never 500s after delivery; DB
   errors there are logged, not thrown. The classifier and Jev are optional at
-  runtime (unset env → off, rows stay unclassified).
-- **Memory is 256 MB** in prod. Envelope-only ingest has no body-size bound to
-  enforce (bodies are never fetched during sync) — the only per-run bound is
-  `src/sync/ingest.ts`'s `DEFAULT_MAX_PAGES_PER_RUN` (20 pages of up to 500
-  envelopes each) on the backfill pass; the head pass is always exactly one
-  page.
+  runtime (unset env → off).
+- **Memory is 256 MB** in prod.
 - **`POST /webhooks/ses` is on the public door and signature-verified.** It sits
   outside the `MAIL_HOST` guard (SNS cannot reach the gated surface); the SNS
   message signature is its only auth. Order is fixed: `TopicArn` pin (403)
@@ -86,10 +68,7 @@
   gap. For the same reason a row can read `failed` for a mail SES did accept,
   if every attempt ends without its answer. Keep the SES client's request limits (`createSesClient`): the send lane
   runs one job at a time.
-- **Migrations are append-only**; `accounts.provider` has a CHECK constraint, so a
-  new provider is a migration (it still allows `resend`; migration 5 deleted the
-  Resend account's rows in Wave 15). Wave 18 added 7 (`send_log` bounce columns +
-  `send_events`), 8 (`send_bodies`) and 9 (`ses_account`). Version 10 is `idempotency_keys`.
+- **Migrations are append-only.** Wave 18 added 7 (`send_log` bounce columns + `send_events`), 8 (`send_bodies`) and 9 (`ses_account`). Version 10 is `idempotency_keys`. Version 12 drops the mail tables: the mail core owns mail.
 - **Stored mail is redacted, 30-day, never logged** (Wave 18). `send_bodies`
   holds a dispatched send's html + text, written only through
   `src/utils/send-body.ts`'s `storeSendBody` (called by the `send`
@@ -105,7 +84,7 @@
   tracking and no VDM.
 - **No timeouts on agent-style work** (`rules/agent-limits.md`): the LLM calls
   carry a 30-min hang guard, not a budget.
-- **The mail surface is host-gated and bearer-first.** `/app` and `/api` sit
+- **The console is host-gated and bearer-first.** `/app` and `/api` sit
   behind `MAIL_HOST` (`src/host-gate.ts`) — no-op while it is unset, 404 on any
   other Host once set; the send routes and `/health` are never gated. The
   browser door is the signed `/app` session cookie, accepted by `/api` only for
@@ -113,7 +92,7 @@
 
 ## The mail core (`apps/mail-core`)
 
-- **Its sync is read-only** (EXAMINE, PEEK), like the VPS app's. A provider write gets its own connection and key.
+- **Its sync is read-only** (EXAMINE, PEEK). A provider write gets its own connection and key.
 - **One message, one row per account**, keyed on the provider's identity (X-GM-MSGID, Message-ID); folders and
   labels are locations and `message_labels`. A UID alone never names a message: it is only unique within one
   mailbox and UIDVALIDITY.

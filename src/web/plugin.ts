@@ -17,7 +17,6 @@ import {
   sessionValue,
 } from '../session'
 import { log } from '../telemetry/log'
-import { createCleanupProxy, type CleanupProxyOptions } from './cleanup-proxy'
 
 const ASSET_MAX_AGE_SECONDS = 365 * 24 * 60 * 60
 
@@ -39,20 +38,16 @@ export function createWebRoutes({
   cookieSecret,
   assets,
   now = Date.now,
-  cleanup = { baseUrl: undefined, token: undefined },
 }: {
   password: string | undefined
   cookieSecret: string | undefined
   assets: string
   now?: () => number
-  // The mail core's cleanup door (the owner session only); unset answers 503.
-  cleanup?: Pick<CleanupProxyOptions, 'baseUrl' | 'token' | 'fetch'>
 }) {
   const secret = sessionSecret(password, cookieSecret)
-  const proxyCleanup = createCleanupProxy({ ...cleanup, now })
 
   // sessionSecret only returns a secret once the password is set and long
-  // enough, so a missing secret means the whole mail surface is disabled and
+  // enough, so a missing secret means the whole console is disabled and
   // no /app route exists at all (not even /admin). One chain for the enabled
   // case keeps every route in `typeof webRoutes` — separate `app.post(...)`
   // statements would leave the binding's type at the empty initial instance.
@@ -103,20 +98,6 @@ export function createWebRoutes({
       .get('/app/session', ({ cookie }) => ({
         authenticated: isSessionValue(cookie.session?.value, now()),
       }))
-      // The cleanup page's data and actions, forwarded to the mail core as the owner session. Cookie only: never the API key.
-      // One verb at a time: the SPA's GET catch-all below would win over an .all() for GET.
-      .get('/app/core/cleanup/*', ({ request, cookie, params }) =>
-        proxyCleanup({ request, session: cookie.session?.value, path: params['*'] }),
-      )
-      .post('/app/core/cleanup/*', ({ request, cookie, params }) =>
-        proxyCleanup({ request, session: cookie.session?.value, path: params['*'] }),
-      )
-      .patch('/app/core/cleanup/*', ({ request, cookie, params }) =>
-        proxyCleanup({ request, session: cookie.session?.value, path: params['*'] }),
-      )
-      .delete('/app/core/cleanup/*', ({ request, cookie, params }) =>
-        proxyCleanup({ request, session: cookie.session?.value, path: params['*'] }),
-      )
       // The SPA is rebuilt into client/dist; `/admin` is a permanent redirect to
       // the client so old bookmarks keep working. Registered only while the mail
       // surface is enabled — otherwise /admin 404s like the rest of /app.
@@ -154,5 +135,4 @@ export const webRoutes = createWebRoutes({
   password: env.ADMIN_PASSWORD,
   cookieSecret: env.COOKIE_SECRET,
   assets: 'client/dist',
-  cleanup: { baseUrl: env.MAIL_CORE_URL, token: env.MAIL_CORE_SESSION_TOKEN },
 })

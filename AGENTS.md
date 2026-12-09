@@ -1,26 +1,21 @@
 # email-gateway — Agent Instructions
 
-The one door to the owner's mail, two processes in one repo. The VPS app (`src/`, Bun + Elysia 1.4) sends app mail
-through Amazon SES (`/fpp`, `/fpp-daily-analytics`, `/sy-serendipity`, `/shutterflow`), still syncs IMAP into
-SQLite for `/app` and `/api/*` until row mail-retire-vps, and gates contact forms with an LLM plus Jev in shadow mode. The
-mail core (`apps/mail-core/`, on the mini, basalt-server and Elysia 2) mirrors every Proton address and Gmail into
-Postgres and serves the read API and the `mail` CLI. Before changing anything under `apps/mail-core/`, Read
-`apps/mail-core/AGENTS.md`; before editing the SPA in `client/`, Read [client/AGENTS.md](client/AGENTS.md) and [client/DESIGN.md](client/DESIGN.md).
-**README.md is the contract** (endpoints, env vars, storage, sync rules); this
+The send door for the owner's apps; the mail's home is the mail core. Two processes in one repo. The VPS app (`src/`, Bun + Elysia 1.4) is the public send door only: it sends app mail through Amazon SES (`/fpp`, `/fpp-daily-analytics`, `/sy-serendipity`, `/shutterflow`, `/jkrumm-contact`), gates contact forms with an LLM plus Jev in shadow mode, and serves the `/app` console and a bearer `/api` for send views. It holds no mail. The mail core (`apps/mail-core/`, on the mini, basalt-server and Elysia 2) mirrors every Proton address and Gmail into Postgres and serves the read API, the cleanup API and the `mail` CLI. Before changing anything under `apps/mail-core/`, Read `apps/mail-core/AGENTS.md`; before editing the SPA in `client/`, Read [client/AGENTS.md](client/AGENTS.md) and [client/DESIGN.md](client/DESIGN.md).
+**README.md is the contract** (endpoints, env vars, storage); this
 file is what a dispatched agent needs before touching code.
 
-| Doc                    | Holds                                                                                           |
-| ---------------------- | ----------------------------------------------------------------------------------------------- |
-| `README.md`            | Endpoints, env, spam gate, Jev queue, storage tables, sync and IMAP rules — first               |
-| `docs/vision.md`       | Where this is going, in the owner's words                                                       |
-| `docs/architecture.md` | The settled target: provider port, lean store, jobs, client, agent API, topology, **Decisions** |
-| `docs/agent-api.md`    | The VPS app's `/api/*` contract, curl for every route                                           |
-| `docs/waves/PLAN.md`   | The wave chain building it; exactly one wave is `active`                                        |
+| Doc                    | Holds                                                                 |
+| ---------------------- | --------------------------------------------------------------------- |
+| `README.md`            | Endpoints, env, spam gate, Jev queue, storage tables — first          |
+| `docs/vision.md`       | Where this is going, in the owner's words                             |
+| `docs/architecture.md` | The settled target: lean store, jobs, client, topology, **Decisions** |
+| `docs/agent-api.md`    | The VPS app's `/api/*` send views, curl for every route               |
+| `docs/waves/PLAN.md`   | The wave chain building it; exactly one wave is `active`              |
 
 ## Stack
 
 Bun 1.4 · Elysia 1.4 · `bun:sqlite` (WAL, migrations by
-`PRAGMA user_version`, append-only) · imapflow 2 + postal-mime ·
+`PRAGMA user_version`, append-only) ·
 react-email 6 · `@aws-sdk/client-sesv2` 3.1176.0 (SES, the only send provider) · AI SDK 7 (`ai` 7.0.181; `@ai-sdk/openai-compatible` for the LLM; the shadow
 lane "Jev" runs `pplx-decider-v1-27b` on IU's native decision API
 (`POST <ue-origin>/decisions/v1/systemone`) through the official
@@ -61,12 +56,11 @@ build`, built by the Dockerfile's client stage) or the React Email preview
 
 ## Invariants that change a decision
 
-Before changing a send route, the SES webhook, IMAP sync, the job queue, a migration or the host gate, Read `docs/invariants.md` (each rule with its reason). The ones every change must hold:
+Before changing a send route, the SES webhook, the job queue, a migration or the host gate, Read `docs/invariants.md` (each rule with its reason). The ones every change must hold:
 
 - `POST /jkrumm-contact` is the one unauthenticated send route: never add a recipient the caller controls (open relay).
 - Live callers (fpp-api, FPP v1, fpp-analytics, sy-serendipity) freeze the send routes' paths, body schemas and 2xx-on-suppressed (every send route answers 202). No route calls SES: it queues `send` jobs (`src/services/route-send.ts`). `/fpp` callers abort at 7 s: classifier deadline (5 s) plus the queue write stays under it.
 - `/shutterflow` carries one-time codes: own bearer, `sensitiveSubject: true`, never log a body, a rendered mail or a code.
-- IMAP sync stays read-only (`EXAMINE` + `BODY.PEEK`); each provider ingests only its own mailbox list.
 - Every push to `master` deploys, and two containers share one SQLite file during the overlap: queues go through `src/db/jobs.ts`.
 - Migrations are append-only. Fail open on the submission path: the gate never 500s after delivery.
 - SES is the only send provider; `POST /webhooks/ses` is signature-verified and is the only source of send status.
@@ -88,21 +82,14 @@ VPS container, `vps/apps/email-gateway/compose.yml` (image
 `rollhook.jkrumm.com/email-gateway`, port 3010, `/var/lib/email-gateway:/data`,
 Traefik host `email-gateway.<domain>` behind Cloudflare Tunnel, rate-limit +
 security-headers middlewares). Secrets:
-`vps/apps/email-gateway/.env.tpl` → `make email-gateway-env` (1Password). Bridge
-lives on the homelab (`homelab/docs/proton-bridge.md`), IMAP only, on the
-tailnet; the tailnet ACL grants the VPS and the mini → homelab `tcp:1143`. Gmail joins directly
-from the container (`imap.gmail.com:993`, app password). **No backup covers
+`vps/apps/email-gateway/.env.tpl` → `make email-gateway-env` (1Password). The process reads `SECRET_KEY`, the receiver and sender addresses, `SES_*`, `ADMIN_PASSWORD`, `COOKIE_SECRET`, `MAIL_HOST`, `API_KEY`, `SY_SERENDIPITY_READ_KEY`, `SHUTTERFLOW_*`, `LLM_*`, `DECISION_*`, `OPENROUTER_API_KEY`, `OTEL_*`, `DATA_DIR` and `GIT_SHA`. `IMAP_*`, `GMAIL_*`, `ARGO_READ_KEY`, `MAIL_CORE_URL` and `MAIL_CORE_SESSION_TOKEN` are no longer read. **No backup covers
 `/var/lib/email-gateway` yet** — `scripts/backup.ts` (VACUUM INTO snapshot +
 prune, warden's pattern) is unit-tested; `scripts/backup.sh` (container
 discovery + the off-box rsync) has no test harness in this repo and needs a
 manual dry-run before trusting it unattended. Neither is installed on the
 VPS: the cron entry needs a tailnet ACL
 grant (`tag:vps → tag:homelab tcp:22`) this repo cannot add on its own. See
-`docs/vps-cutover.md` for the exact grant and cron entry. Not wired in prod
-today: `IMAP_TLS_CERT` (runs `IMAP_TLS_INSECURE=true`) — `docs/vps-cutover.md`
-has the ready-to-apply `.env.tpl`/`compose.yml` changes for it plus the tailnet-only
-`MAIL_HOST` door. Mailboxes default to `*` (discovered, `src/sync/mailboxes.ts`);
-Gmail joins as soon as its `GMAIL_IMAP_*` secrets exist in 1Password.
+`docs/vps-cutover.md` for the exact grant and cron entry.
 
 ## Verify & Monitor
 
@@ -131,7 +118,7 @@ siblings. Only the model keys (`op://common/anthropic`, `op://common/openrouter`
 come from 1Password; the prod-only values (send secret, receiver
 addresses, `/app` password, API key) are local placeholders, so the mini's
 secrets cache never holds a key that sends real mail or opens the live `/app`.
-Local sends never reach SES: the `SES_*` vars are dummy placeholders (they are required, so startup needs them), by design. The VPS app's `.env.tpl` leaves IMAP unset;
+Local sends never reach SES: the `SES_*` vars are dummy placeholders (they are required, so startup needs them), by design. The VPS app's `.env.tpl` carries no mail values;
 the mail core reads every account on the mini itself (apps/mail-core/AGENTS.md).
 `src/test/setup.ts` sets dummy required env and `DATA_DIR=":memory:"`, so
 tests never need secrets.
@@ -142,9 +129,9 @@ Before changing a file under `src/`, Read `docs/file-map.md`: what each module h
 
 ## Conventions
 
-Deep modules, ports and adapters: route factories and the sync runner take their
+Deep modules, ports and adapters: route factories take their
 dependencies as parameters; tests inject in-memory SQLite (`openDatabase(":memory:")`),
-fake IMAP ports/clients, `MockLanguageModelV4`, `fakeJevModel`. No
+the fake send provider, `MockLanguageModelV4`, `fakeJevModel`. No
 `mock.module`, no `spyOn`. Tests live next to the code as `*.test.ts` and build
 Elysia apps from the factories, calling `app.handle(new Request(...))`. Dates
 render in `Europe/Berlin`. Never add AI/tool attribution anywhere.

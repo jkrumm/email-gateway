@@ -369,6 +369,23 @@ const MAIL_MIGRATIONS: Migration[] = [
       CREATE INDEX idx_message_refs_key ON message_refs (key);
     `,
   },
+  {
+    // Send door only: the mail (messages, their locations, bodies, classifications, topics and the thread summaries)
+    // lives in the mail core on the mini; this store keeps send_log and its siblings, submissions, templates and the
+    // idempotency keys. Children first, so no foreign key still points at a dropped parent.
+    version: 12,
+    up: `
+      DROP TABLE IF EXISTS messages_fts;
+      DROP TABLE IF EXISTS message_refs;
+      DROP TABLE IF EXISTS message_locations;
+      DROP TABLE IF EXISTS classifications;
+      DROP TABLE IF EXISTS body_cache;
+      DROP TABLE IF EXISTS thread_summaries;
+      DROP TABLE IF EXISTS messages;
+      DROP TABLE IF EXISTS topics;
+      DROP TABLE IF EXISTS accounts;
+    `,
+  },
 ]
 
 export function runMailMigrations(db: Database, opts?: { targetVersion?: number }): void {

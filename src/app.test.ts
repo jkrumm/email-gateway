@@ -3,8 +3,6 @@ import { createHealth } from 'basalt-server/lifecycle'
 import { createApp, app } from './app'
 import { createApiRoutes } from './api/plugin'
 import { openMailDatabase } from './db/mail-client'
-import { createAccountsRepo } from './db/accounts'
-import { createMessagesRepo } from './db/messages'
 import { createSendLogRepo } from './db/send-log'
 import { createMailSubmissionsRepo } from './db/mail-submissions'
 import { createJobQueue } from './db/jobs'
@@ -22,12 +20,8 @@ function gatedApiApp(mailHost: string | undefined) {
   const db = openMailDatabase(':memory:')
   const api = createApiRoutes({
     apiKey: TEST_API_KEY,
-    accounts: createAccountsRepo(db),
-    messages: createMessagesRepo(db),
     mailSubmissions: createMailSubmissionsRepo(db),
     jobs: createJobQueue({ db, claimedBy: 'test:1' }),
-    providerFor: () => null,
-    configuredProviders: () => [],
   })
   return createApp({ mailHost, api })
 }
@@ -183,7 +177,7 @@ describe('MAIL_HOST gate', () => {
       }),
     )
     const api = await gated.handle(
-      hostRequest('/api/accounts', 'other.test', {
+      hostRequest('/api/templates', 'other.test', {
         headers: bearerHeaders('other.test'),
       }),
     )

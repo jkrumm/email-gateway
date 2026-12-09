@@ -2,10 +2,10 @@ import { describe, expect, test } from 'bun:test'
 import { openMailDatabase } from '../db/mail-client'
 import { createJobQueue } from '../db/jobs'
 import { createSendLogRepo } from '../db/send-log'
-import { discardResendJobs } from './discard-resend'
+import { discardRetiredJobs } from './discard-retired'
 
-describe('discardResendJobs', () => {
-  test('drops pending send jobs for resend rows and every reconcile job, keeps the rest', () => {
+describe('discardRetiredJobs', () => {
+  test('drops pending send jobs for resend rows and every job of a retired kind, keeps the rest', () => {
     const db = openMailDatabase(':memory:')
     const sendLog = createSendLogRepo(db)
     const queue = createJobQueue({ db, claimedBy: 'test:1' })
@@ -27,8 +27,9 @@ describe('discardResendJobs', () => {
       subjectKey: 'reconcile_send_log',
     })
     queue.enqueue({ kind: 'sync_tick', payload: {}, subjectKey: 'tick' })
+    queue.enqueue({ kind: 'prune_send_bodies', payload: {}, subjectKey: 'prune' })
 
-    expect(discardResendJobs(db)).toBe(2)
+    expect(discardRetiredJobs(db)).toBe(3)
 
     const remaining = db
       .query<{ kind: string; subject_key: string }, []>(
@@ -36,8 +37,8 @@ describe('discardResendJobs', () => {
       )
       .all()
     expect(remaining).toEqual([
+      { kind: 'prune_send_bodies', subject_key: 'prune' },
       { kind: 'send', subject_key: 'ses-row' },
-      { kind: 'sync_tick', subject_key: 'tick' },
     ])
   })
 })

@@ -8,7 +8,7 @@
  * and the tailnet ACL grant it still needs.
  *
  * WHY A SNAPSHOT AND NOT JUST rsync-ing DATA_DIR directly: both databases run
- * WAL-mode SQLite with a live writer (the job runner, IMAP sync) touching
+ * WAL-mode SQLite with a live writer (the job runner) touching
  * them continuously — an rsync of an open database can copy the main file
  * and its `-wal` at different instants, restoring as stale or corrupt with
  * nothing announcing which. VACUUM INTO takes a consistent copy through

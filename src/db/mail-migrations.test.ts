@@ -80,7 +80,7 @@ describe('mail migration 5', () => {
     seedAccount(db, 'proton', 'hello@example.com', 'thread-proton')
     seedSendLog(db, 's1', 'resend', 'delivered', 're_1')
 
-    runMailMigrations(db)
+    runMailMigrations(db, { targetVersion: 5 })
 
     expect(db.query<{ id: string }, []>('SELECT id FROM accounts').all()).toEqual([
       { id: 'proton:hello@example.com' },
@@ -280,7 +280,79 @@ describe('mail migration 10 (idempotency keys)', () => {
     runMailMigrations(copy)
 
     expect(copy.query('SELECT id FROM send_log').all()).toEqual([{ id: 'old' }])
-    expect(copy.query('PRAGMA user_version').get()).toEqual({ user_version: 11 })
+    expect(copy.query('PRAGMA user_version').get()).toEqual({ user_version: 12 })
     expectUniquePerRoute(copy)
+  })
+})
+
+describe('mail migration 12 (send door only)', () => {
+  const MAIL_TABLES = [
+    'accounts',
+    'messages',
+    'message_locations',
+    'classifications',
+    'body_cache',
+    'thread_summaries',
+    'topics',
+    'message_refs',
+    'messages_fts',
+  ]
+  const KEPT_TABLES = [
+    'send_log',
+    'send_events',
+    'send_bodies',
+    'submissions',
+    'templates',
+    'ses_account',
+    'idempotency_keys',
+  ]
+
+  function tableNames(db: Database): string[] {
+    return db
+      .query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table'")
+      .all()
+      .map((row) => row.name)
+  }
+
+  test('drops every mail table of a store holding mail and keeps the send tables', () => {
+    const db = new Database(':memory:')
+    db.run('PRAGMA foreign_keys = ON')
+    runMailMigrations(db, { targetVersion: 11 })
+    const now = '2026-12-01T00:00:00.000Z'
+    db.run(
+      `INSERT INTO accounts (id, provider, address, created_at) VALUES ('proton:a', 'proton', 'a', ?)`,
+      [now],
+    )
+    db.run(
+      `INSERT INTO topics (id, title, summary, first_at, last_at, created_at, updated_at) VALUES ('t', 't', 's', ?, ?, ?, ?)`,
+      [now, now, now, now],
+    )
+    db.run(
+      `INSERT INTO messages (key, account, direction, to_addresses, date, topic_id, created_at, updated_at)
+       VALUES ('m', 'proton:a', 'inbound', '[]', ?, 't', ?, ?)`,
+      [now, now, now],
+    )
+    db.run(`INSERT INTO message_refs (account, ref, key) VALUES ('proton:a', 'r', 'm')`)
+    db.run(
+      `INSERT INTO send_log (id, recipients, provider, requested_by, created_at, updated_at)
+       VALUES ('kept', '[]', 'ses', 'route', ?, ?)`,
+      [now, now],
+    )
+
+    runMailMigrations(db)
+
+    const names = tableNames(db)
+    for (const table of MAIL_TABLES) expect(names).not.toContain(table)
+    for (const table of KEPT_TABLES) expect(names).toContain(table)
+    expect(db.query('SELECT id FROM send_log').all()).toEqual([{ id: 'kept' }])
+  })
+
+  test('a fresh store has the send tables only', () => {
+    const db = new Database(':memory:')
+    runMailMigrations(db)
+
+    const names = tableNames(db)
+    for (const table of MAIL_TABLES) expect(names).not.toContain(table)
+    for (const table of KEPT_TABLES) expect(names).toContain(table)
   })
 })

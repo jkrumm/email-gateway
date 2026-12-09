@@ -44,7 +44,7 @@ export function isSessionValue(value: unknown, now: number = Date.now()): boolea
 
 // The cookie signing secret: an explicit COOKIE_SECRET when set, otherwise the
 // admin password. Undefined when no valid password is configured, which is
-// what disables the whole mail surface. An empty or too-short explicit secret
+// what disables the whole console. An empty or too-short explicit secret
 // falls back to the password — a weak signing key would let a cookie be
 // forged, the same reason the password itself has a length floor.
 export function sessionSecret(

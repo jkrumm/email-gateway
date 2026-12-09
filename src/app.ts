@@ -46,9 +46,7 @@ export function createApp<
       // First, so its global hooks span every route below (skips /health).
       .use(httpTelemetry())
       // Public (no bearer, reachable on the tunnel) for Uptime Kuma's liveness
-      // check — never lists accounts here, that's real-address PII. The
-      // bearer-guarded GET /api/accounts is where every configured account is
-      // listed.
+      // check — never lists addresses or anything else that is personal data.
       .get('/health', () => health.response())
       .use(fppRoutes)
       .use(sySerendipityRoutes)
@@ -64,7 +62,7 @@ export function createApp<
       // routes (SNS cannot reach the MAIL_HOST-gated surface); the SNS
       // signature is its only auth, and unset SES_SNS_TOPIC_ARN 404s it.
       .use(ses)
-      // The mail surface (/app, /api) sits behind MAIL_HOST; the send
+      // The console (/app) and the bearer API (/api) sit behind MAIL_HOST; the send
       // routes above and /health never do. A mismatching Host 404s these
       // routes entirely. A `.guard()` (not a separate plugin used via `.use`,
       // whose local hook does not propagate) is what scopes the check over both

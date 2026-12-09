@@ -1,9 +1,9 @@
 # Vision
 
-**email-gateway is the one door to all of my email.** Every mailbox I own
-(Proton Mail, Gmail) and every mail my apps send (Amazon SES) sits behind one API
-and one UI. It classifies what arrives, shows me what matters, and hands the
-same data to Hermes and any other agent or app.
+**email-gateway is the send door for my apps, and the home of all my mail.** Every
+mail my apps send (Amazon SES) goes out through one public send door on the VPS.
+Every mailbox I own (Proton Mail, Gmail) is mirrored by one mail core on the mini,
+which classifies and files it and serves it to Hermes, Argo and any other agent or app.
 
 Renamed from `bun-email-api` on 2026-09-27 to match `research-gateway` and
 `audio-gateway`. The name describes the target, not the current state.
@@ -13,54 +13,63 @@ Renamed from `bun-email-api` on 2026-09-27 to match `research-gateway` and
 <!-- prettier-ignore -->
 | Area | Today |
 |-|-|
-| Send | Amazon SES with React Email templates, one route per caller: `/fpp`, `/fpp-daily-analytics`, `/sy-serendipity`, `/jkrumm-contact`, `/shutterflow` |
-| Receive | Read-only IMAP sync of Proton (`hello@`) through Proton Mail Bridge on the homelab over the tailnet |
-| Classify | LLM spam gate on contact forms, LLM enrichment of inbound mail, Jev in shadow mode as a durable retried queue |
-| Store | SQLite (`bun:sqlite`) in a VPS volume |
-| UI | React + basalt-ui SPA at `/app`, signed session cookie login; `/admin` redirects to `/app` |
-| API | `/api/*` behind a bearer token or the `/app` session cookie: messages, submissions, sends, stats, sync, SES account |
+| Send | Amazon SES with React Email templates, one route per caller on the VPS: `/fpp`, `/fpp-daily-analytics`, `/sy-serendipity`, `/jkrumm-contact`, `/shutterflow` |
+| Mail | The mail core on the mini (`apps/mail-core`): every Proton and Gmail account mirrored into Postgres, classified, filed and served by a read API, a cleanup API and the `mail` CLI. Argo reads it and serves the Cleanup page |
+| Classify | LLM spam gate on contact forms and Jev in shadow mode on contact submissions, as a durable retried queue (VPS). Mail classification runs in the mail core |
+| Store | SQLite (`bun:sqlite`) in a VPS volume: send log, submissions, templates, jobs. Mail lives in the mail core's Postgres |
+| UI | React + basalt-ui SPA at `/app` (Templates, Submissions), signed session cookie login; `/admin` redirects to `/app` |
+| API | `/api/*` on the VPS, behind a bearer token or the `/app` session cookie: sends, jobs, templates, submissions, send log, send stats, SES account and suppressions. Mail reads and writes go to the mail core's API |
 
 ## Target
 
-**The providers stay the source of truth.** Proton (through Bridge) and Gmail
-own the mail. The gateway reads through them live and keeps only what they
-don't have: classifications, the send log, templates and job state. There is
-no full mirror. If the gateway's store is wiped, nothing is lost that a
-re-read cannot rebuild.
+**The providers stay the source of truth.** Proton (through Bridge) and Gmail own
+the mail; Amazon SES owns what the send door sends. The mail core keeps a full
+mirror on the mini, so a query over every message is one local read, and the
+mirror is rebuilt by a sync. The send door keeps only what SES cannot give back:
+the send log, submissions, templates and job state.
 
-- **Providers as ports.** Proton (Bridge IMAP/SMTP) and Gmail each
-  sit behind one provider interface covering list, read, search, flag and
-  move; sending is its own port with Amazon SES as the one implementation.
-  A new mailbox means a new adapter, not a new code path.
-- **A lean store.** Rows are keyed by provider message ID and hold only
-  derived data: category, spam probability, importance, summary, and the
-  model that decided it. Bodies stay with the provider, with at most a short
-  cache for the reading view. That volume is small enough that SQLite is
-  enough. Postgres earns its place only if another app has to query the data
-  directly.
-- **Durable jobs.** Classification, Jev and outbound sends run as persisted
-  jobs with claim, backoff and a terminal state. The Jev queue already works
-  this way, so it becomes the template.
-- **Classification that earns attention.** The inbox sorts by "needs me"
-  rather than by date. The LLM and Jev stay side by side until Jev's agreement
-  rate justifies promoting it.
+- **Two processes, two homes.** The VPS app serves the send routes, the SES
+  webhook and the send console, and nothing else. The mail core on the mini holds
+  the mail. The VPS app no longer touches Proton or Gmail.
+- **Providers as ports.** Sending sits behind one send port with Amazon SES as the
+  one implementation. Each mailbox sits behind the mail core's adapters; a new
+  mailbox means a new adapter, not a new code path.
+- **Durable jobs.** Sends and Jev submissions run as persisted jobs with claim,
+  backoff and a terminal state. The Jev queue was the template.
+- **Classification that earns attention.** The mail core sorts mail by "needs me"
+  rather than by date and classifies the last 30 days first. On contact submissions
+  the LLM spam gate and Jev stay side by side until Jev's agreement rate justifies
+  promoting it.
 - **Templates managed in the dashboard.** Templates can be previewed and
   test-sent from the UI, and every send is recorded against its template.
 - **A real client.** A React + basalt-ui SPA built with Vite and served by the
   Elysia server itself, so it stays one deployable. It replaces the SSR admin.
-- **An API for agents.** Typed endpoints for
-  Hermes: search, read, summarize a thread, list what needs action, draft a
-  reply.
+- **Argo reads the mail core.** Argo serves the Cleanup page and its approval
+  (D7); it reads mail from the core, not from the send door.
+- **APIs for agents.** Agents send through the send door's API (`POST /api/sends`)
+  and read and triage mail through the mail core's API and the `mail` CLI. There
+  is no MCP.
 
 ## Decided 2026-09-27
 
 The four open questions were settled with the owner; the verbatim answers and
-what they bind are in [docs/architecture.md](architecture.md) §Decisions.
+what they bind are in [docs/architecture.md](architecture.md) §Decisions. Parts of
+the answers were superseded on 2026-12-02 and 2026-12-09, as noted below.
 
-- **Where it runs:** one VPS container, two hostnames — the public tunnel door
-  serves only the send routes, a tailnet-only door serves the mail surface.
+- **Where it runs:** one VPS container, two hostnames. Superseded on 2026-12-09:
+  the send door is the only thing on the VPS, and the mail surface moved to the mini.
 - **Mirror or mail client:** flags and moves, no sending as the owner yet.
+  Superseded on 2026-12-02 by the full mirror on the mini (D6).
 - **Gmail access:** IMAP with an app password through the same adapter as
-  Proton; argo's Gmail reads move here, argo keeps Calendar.
-- **Today's stored mail:** disposable — the lean store is built fresh, the old
-  file is left aside for the owner to delete.
+  Proton; argo's Gmail reads move to the mail core, argo keeps Calendar.
+- **Today's stored mail:** disposable, rebuilt from the providers. The mail core
+  now holds it.
+
+## Decided 2026-12-02 and 2026-12-09
+
+- **The mail is a full mirror on the mini** (D6): Postgres in database `mail`,
+  a second process `apps/mail-core`, no MCP.
+- **The owner approves cleanup; the core carries it out** (D7). Since 2026-12-05
+  the approval is Argo's.
+- **The VPS is the send door only** (D9, 2026-12-09): mail sync, mail tables, mail
+  API and Cleanup left it (concept decision 2).

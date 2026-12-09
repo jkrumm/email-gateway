@@ -1,35 +1,4 @@
-import type { Classification, MessageLocation } from '../../../src/db/messages'
 import type { SubmissionSource } from '../../../src/db/mail-submissions'
-
-export type { Classification, MessageLocation }
-
-export interface MessageRow {
-  key: string
-  account: string
-  direction: 'inbound' | 'outbound'
-  fromAddress: string | null
-  toAddresses: string[]
-  cc: string[] | null
-  subject: string | null
-  date: string | null
-  size: number | null
-  hasAttachments: boolean
-  threadKey: string | null
-  flags: string[]
-  classification: Classification | null
-}
-
-export interface MessageDetail extends MessageRow {
-  locations: MessageLocation[]
-  body?: { html: string | null; text: string | null; fetchedAt: string } | null
-}
-
-export interface MessageList {
-  rows: MessageRow[]
-  nextCursor: string | null
-}
-
-export type { Topic, TopicMessage } from '../../../src/db/topics'
 
 export interface Submission {
   id: string
@@ -55,32 +24,6 @@ export interface Submission {
 export interface SubmissionList {
   data: Submission[]
   nextCursor: string | null
-}
-
-export interface AccountSummary {
-  id: string
-  provider: string
-  address: string
-  lastSuccessAt?: string | null
-  lastError?: string | null
-}
-
-export interface Stats {
-  messages: {
-    total: number
-    inbound: number
-    outbound: number
-    byCategory: Record<string, number>
-  }
-  jevComparison: unknown
-  jobs: { pending: number; failed: number }
-  accounts: AccountSummary[]
-}
-
-export interface AccountInfo {
-  id: string
-  provider: string
-  address: string
 }
 
 export interface Template {
