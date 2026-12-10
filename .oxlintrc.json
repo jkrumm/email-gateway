@@ -101,6 +101,7 @@
         "ResizableHandle": "ResizableHandle",
         "ResizablePanel": "div",
         "ResizablePanelGroup": "div",
+        "RichTooltip": "div",
         "Ring": "div",
         "ScrollArea": "div",
         "Segmented": "div",
