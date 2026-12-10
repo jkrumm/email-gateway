@@ -24,10 +24,37 @@ describe('createJevSubmissionHandler', () => {
     await expect(handler({ id: 'missing' })).resolves.toBeUndefined()
   })
 
-  test('skips without a config', async () => {
+  test('an fpp job queued earlier reaches no model', async () => {
     const submissions = setup()
     const record = submissions.insertSubmission({
       source: 'fpp',
+      verdict: 'legit',
+      confidence: 0,
+      reason: 'ok',
+      model: null,
+      delivered: true,
+      submission: { message: 'hi' },
+    })
+    let asked = 0
+    const handler = createJevSubmissionHandler({
+      submissions,
+      config: () => JEV_CONFIG,
+      judgeSubmission: async () => {
+        asked += 1
+        return null as never
+      },
+    })
+
+    await handler({ id: record.id })
+
+    expect(asked).toBe(0)
+    expect(submissions.getSubmission(record.id)?.jev).toBeNull()
+  })
+
+  test('skips without a config', async () => {
+    const submissions = setup()
+    const record = submissions.insertSubmission({
+      source: 'sy-serendipity',
       verdict: 'legit',
       confidence: 0.9,
       reason: 'ok',
@@ -47,7 +74,7 @@ describe('createJevSubmissionHandler', () => {
   test('saves a successful verdict', async () => {
     const submissions = setup()
     const record = submissions.insertSubmission({
-      source: 'fpp',
+      source: 'sy-serendipity',
       verdict: 'legit',
       confidence: 0.9,
       reason: 'ok',
@@ -80,7 +107,7 @@ describe('createJevSubmissionHandler', () => {
   test('a rejecting judge throws so the runner retries and never writes an error result', async () => {
     const submissions = setup()
     const record = submissions.insertSubmission({
-      source: 'fpp',
+      source: 'sy-serendipity',
       verdict: 'legit',
       confidence: 0.9,
       reason: 'ok',

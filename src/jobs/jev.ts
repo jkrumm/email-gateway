@@ -1,6 +1,7 @@
 import type { MailSubmissionsRepo } from '../db/mail-submissions'
 import { mailSubmissionsRepo as defaultMailSubmissions } from '../db/mail-index'
 import { getJevConfig } from '../llm/jev'
+import { UNCLASSIFIED_SOURCES } from '../spam/classify'
 import { judgeSubmissionWithJev as defaultJudgeSubmission } from '../spam/jev-judge'
 import type { JobHandler } from './runner'
 import { log } from '../telemetry/log'
@@ -30,6 +31,9 @@ export function createJevSubmissionHandler({
       log.info(`[jev_submission] submission ${id} not found — skipping`)
       return
     }
+
+    // A job queued before the source was taken off the models.
+    if (UNCLASSIFIED_SOURCES.has(submission.source)) return
 
     const jevConfig = config()
     if (!jevConfig) {

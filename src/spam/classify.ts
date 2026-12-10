@@ -7,6 +7,12 @@ import { log } from '../telemetry/log'
 
 const SUPPRESS_CONFIDENCE_THRESHOLD = 0.7
 
+// Sources whose form text goes to no model, neither this classifier nor Jev.
+// Free Planning Poker's /privacy names who reads its contact form, and no
+// processing terms are recorded for the LLM endpoint. The gate delivers every
+// such submission, so its route must not mail an address the sender typed.
+export const UNCLASSIFIED_SOURCES: ReadonlySet<SubmissionSource> = new Set(['fpp'])
+
 const verdictSchema = z.object({
   verdict: z.enum(['legit', 'spam', 'marketing']),
   confidence: z.number().min(0).max(1),

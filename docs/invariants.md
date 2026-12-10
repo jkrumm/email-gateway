@@ -32,7 +32,7 @@
 - **No model reads `/fpp`, and `/fpp` mails nobody the sender names.** Free
   Planning Poker's `/privacy` states who reads its contact form, and no
   processing terms are recorded for the LLM endpoint
-  (`UNCLASSIFIED_SOURCES`, `src/spam/gate.ts`). Everything is therefore
+  (`UNCLASSIFIED_SOURCES`, `src/spam/classify.ts`). Everything is therefore
   delivered, spam included: a copy to the typed address would relay it.
   Classifying `fpp` again needs the terms recorded and the page changed first.
 - **Submissions and `send_log` are kept 180 days** (`RECORD_RETENTION_MS`,

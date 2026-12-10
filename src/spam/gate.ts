@@ -1,4 +1,4 @@
-import { classifySubmission, shouldSuppress } from './classify'
+import { classifySubmission, shouldSuppress, UNCLASSIFIED_SOURCES } from './classify'
 import { getJevConfig } from '../llm/jev'
 import { mailSubmissionsRepo } from '../db/mail-index'
 import { jobQueue } from '../jobs/queue'
@@ -19,12 +19,6 @@ import { log } from '../telemetry/log'
 // the shortest caller timeout: a caller that aborts reports a failure for a
 // delivered mail, and the user's retry sends it twice.
 export const CLASSIFY_DECISION_DEADLINE_MS = 5_000
-
-// Sources whose form text goes to no model, neither the classifier nor Jev.
-// Free Planning Poker's /privacy names who reads its contact form, and no
-// processing terms are recorded for the LLM endpoint. Every such submission is
-// delivered, so its route must not mail an address the sender typed.
-const UNCLASSIFIED_SOURCES: ReadonlySet<SubmissionSource> = new Set(['fpp'])
 
 const UNCLASSIFIED: ClassificationResult = {
   verdict: 'legit',
