@@ -1,7 +1,7 @@
 {
   "format": 1,
   "profile": "app",
-  "version": "3.21.0",
+  "version": "3.22.0",
   "roots": {
     "client/src": "app"
   },
