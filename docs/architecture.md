@@ -289,7 +289,8 @@ new decision. Hermes's "draft reply" returns text.
 Checked: argo (`apps/api/src/clients/google.ts`, `routes/gmail.ts`,
 `routes/oauth.ts`) has a read-only Gmail REST client — raw fetch, no library,
 no DB, no tests — sharing one OAuth grant (`gmail.readonly` +
-`calendar.readonly`, client in `op://common/google-oauth`) with Calendar; the
+`calendar.readonly`) with Calendar; that client item is since deleted, and Calendar
+now runs in the mail core (argo `apps/mail-core`, §D6); the
 refresh token sits in `/var/lib/argo/data/oauth-tokens.json`, the consent
 screen is in "Testing", so it expires every 7 days (argo's own AGENTS.md blames
 this for recurring 503s). Hermes reads Gmail through `argo-api`
