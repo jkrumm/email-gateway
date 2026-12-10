@@ -10,7 +10,7 @@ import { reclaimFreePages } from './reclaim'
  * Opens (and migrates) the lean `mail.sqlite` database at the given path —
  * the new store from Wave 4 (docs/architecture.md §Lean store), kept
  * alongside the untouched `email-gateway.sqlite` (D4: the old file is
- * abandoned in place, never modified, never deleted by code). Tests pass
+ * abandoned in place: only pruned and reclaimed, never deleted by code). Tests pass
  * ":memory:" for an isolated, ephemeral database.
  */
 export function openMailDatabase(path: string): Database {

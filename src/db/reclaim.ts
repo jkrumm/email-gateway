@@ -22,7 +22,8 @@ export function reclaimFreePages(
       database.run('VACUUM')
       log.info(`[db] reclaimed ${free.freelist_count} free pages`)
     }
-    database.query('PRAGMA wal_checkpoint(TRUNCATE)').get()
+    const wal = database.query<{ busy: number }, []>('PRAGMA wal_checkpoint(TRUNCATE)').get()!
+    if (wal.busy) log.warn('[db] the WAL was not emptied, a reader holds it')
   } catch (error) {
     log.warn('[db] could not reclaim free pages', { error })
   }
