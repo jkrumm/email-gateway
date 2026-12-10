@@ -199,6 +199,8 @@ Every `log.info/warn/error` line in `src/` keeps its stdout output byte for byte
 
 ## Storage
 
+Both stores overwrite what they delete (`PRAGMA secure_delete`). A store with many free pages is rewritten on open and after the daily prune, which also empties the WAL (`src/db/reclaim.ts`).
+
 Two SQLite databases, both opened with `bun:sqlite`, live side by side in `$DATA_DIR` (D4, `docs/architecture.md` §Decisions — the lean-store cutover never migrated the old file, it built a fresh one and left the old one for the owner to delete):
 
 - `${DATA_DIR}/mail.sqlite` — the live store (`src/db/mail-client.ts`, migrations in `src/db/mail-migrations.ts`, tracked via its own `PRAGMA user_version`, independent of the counter below). Tables (full shapes: `docs/architecture.md` §Lean store):

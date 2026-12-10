@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { env } from '../env'
 import { openDatabase } from './client'
+import { reclaimFreePages } from './reclaim'
 
 // The old `email-gateway.sqlite` still holds copies of the first submissions and
 // the mails sent for them, so the retention of mail.sqlite applies to it too.
@@ -15,7 +16,9 @@ export function pruneLegacyStore(
 
   const db = openDatabase(path)
   try {
-    return db.transaction(() => {
+    // FTS5 keeps a deleted row's words in its index unless told otherwise.
+    db.run("INSERT INTO emails_fts (emails_fts, rank) VALUES ('secure-delete', 1)")
+    const pruned = db.transaction(() => {
       db.run(
         'DELETE FROM emails_fts WHERE email_id IN (SELECT id FROM emails WHERE created_at < ?)',
         [iso],
@@ -27,6 +30,9 @@ export function pruneLegacyStore(
         .all(iso)
       return emails.length + submissions.length
     })()
+    // The file is small and was written without secure_delete: any free page goes.
+    reclaimFreePages(db, { above: 0 })
+    return pruned
   } finally {
     db.close()
   }

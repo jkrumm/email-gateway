@@ -1,4 +1,5 @@
 import type { IdempotencyRepo } from '../db/idempotency'
+import { reclaimFreePages } from '../db/reclaim'
 import { pruneLegacyStore } from '../db/legacy-prune'
 import type { MailSubmissionsRepo } from '../db/mail-submissions'
 import type { SendBodiesRepo } from '../db/send-bodies'
@@ -6,6 +7,7 @@ import { SEND_BODY_RETENTION_MS } from '../db/send-bodies'
 import type { SendLogRepo } from '../db/send-log'
 import {
   idempotencyRepo as defaultIdempotency,
+  mailDb,
   mailSubmissionsRepo as defaultSubmissions,
   sendBodiesRepo as defaultSendBodies,
   sendLogRepo as defaultSendLog,
@@ -33,6 +35,7 @@ export function createPruneSendBodiesHandler({
   submissions = defaultSubmissions,
   pruneLegacy = pruneLegacyStore,
   jobs = defaultJobs,
+  reclaim = () => reclaimFreePages(mailDb),
   now = () => new Date(),
 }: {
   sendBodies?: Pick<SendBodiesRepo, 'pruneOlderThan'>
@@ -41,6 +44,7 @@ export function createPruneSendBodiesHandler({
   submissions?: Pick<MailSubmissionsRepo, 'pruneOlderThan'>
   pruneLegacy?: (iso: string) => number
   jobs?: Pick<JobQueue, 'wipeFinishedPayloads'>
+  reclaim?: () => void
   now?: () => Date
 } = {}): JobHandler {
   return async () => {
@@ -63,6 +67,8 @@ export function createPruneSendBodiesHandler({
     if (prunedSends > 0) log.info(`[jobs] pruned ${prunedSends} send log rows`)
     const prunedLegacy = pruneLegacy(recordCutoff)
     if (prunedLegacy > 0) log.info(`[jobs] pruned ${prunedLegacy} rows of the old store`)
+    // Last: the WAL still holds what the deletes above removed.
+    reclaim()
   }
 }
 

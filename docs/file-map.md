@@ -115,7 +115,7 @@
     as the repos below; `send-log.ts` also owns `send_events`:
     `recordProviderEvent`, `listSendEvents`, `getSendStats`).
 - `src/db/` (the old `email-gateway.sqlite` store, kept only for
-  `scripts/import-legacy.ts` and the retention prune `legacy-prune.ts`) `client.ts` (`openDatabase`: pragmas, migrations),
+  `scripts/import-legacy.ts` and the retention prune `legacy-prune.ts`) `client.ts` (`openDatabase`: pragmas, migrations), `reclaim.ts` (VACUUM + WAL truncate, both stores),
   `migrations.ts`, `submissions.ts` + `jev-queue.ts` (the queue module
   `submissions.ts` still depends on) — every other old-store repo
   (`emails.ts`, `imap-state.ts`, `sync-state.ts`) is deleted

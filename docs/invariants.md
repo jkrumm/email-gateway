@@ -38,6 +38,9 @@
 - **Submissions and `send_log` are kept 180 days** (`RECORD_RETENTION_MS`,
   `src/jobs/prune-send-bodies.ts`), the old store's submissions and mails too.
   `/privacy` states the period; change both together.
+- **Deleted means gone from the file.** Both stores run `secure_delete` (the old
+  one's FTS index too), and `src/db/reclaim.ts` empties the WAL after the daily
+  prune and VACUUMs a store with many free pages. A new connection sets the same.
 - **Idempotency keys are per route and never read on `/jkrumm-contact`**: a
   shared or anonymous key space would let a stranger suppress someone else's
   mail.

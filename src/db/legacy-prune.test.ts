@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openDatabase } from './client'
@@ -44,6 +44,29 @@ describe('pruneLegacyStore', () => {
     expect(ids('SELECT email_id AS id FROM email_enrichments')).toEqual([{ id: 'new' }])
     expect(ids('SELECT email_id AS id FROM emails_fts')).toEqual([{ id: 'new' }])
     db.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  test('leaves no copy of a pruned mail in the file, its search index included', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'legacy-prune-'))
+    const path = join(dir, 'email-gateway.sqlite')
+    const db = openDatabase(path)
+    db.run(
+      `INSERT INTO emails_fts (subject, from_address, to_addresses, text, summary, email_id)
+       VALUES ('zebramarker', 'a@example.com', '', 'zebramarker', '', 'old')`,
+    )
+    db.run(
+      `INSERT INTO emails (id, direction, from_address, to_addresses, subject, created_at, attachments, synced_at)
+       VALUES ('old', 'outbound', 'a@example.com', '[]', 'zebramarker', '2026-09-15', '[]', '2026-09-15')`,
+    )
+    db.close()
+
+    expect(pruneLegacyStore('2027-01-01T00:00:00.000Z', { path })).toBe(1)
+
+    expect(readFileSync(path, 'latin1')).not.toContain('zebramarker')
+    expect(existsSync(`${path}-wal`) ? readFileSync(`${path}-wal`, 'latin1') : '').not.toContain(
+      'zebramarker',
+    )
     rmSync(dir, { recursive: true, force: true })
   })
 

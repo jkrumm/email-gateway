@@ -4,6 +4,7 @@ import { Database } from 'bun:sqlite'
 import { env } from '../env'
 import { ensureJobsSchema } from './jobs'
 import { runMailMigrations } from './mail-migrations'
+import { reclaimFreePages } from './reclaim'
 
 /**
  * Opens (and migrates) the lean `mail.sqlite` database at the given path —
@@ -21,8 +22,11 @@ export function openMailDatabase(path: string): Database {
   database.run('PRAGMA journal_mode = WAL')
   database.run('PRAGMA busy_timeout = 5000')
   database.run('PRAGMA foreign_keys = ON')
+  // A delete overwrites its bytes with zeros: /privacy promises deleted data is gone.
+  database.run('PRAGMA secure_delete = ON')
   runMailMigrations(database)
   ensureJobsSchema(database)
+  reclaimFreePages(database)
 
   return database
 }
