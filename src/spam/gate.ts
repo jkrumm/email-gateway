@@ -20,6 +20,19 @@ import { log } from '../telemetry/log'
 // delivered mail, and the user's retry sends it twice.
 export const CLASSIFY_DECISION_DEADLINE_MS = 5_000
 
+// Sources whose form text goes to no model, neither the classifier nor Jev.
+// Free Planning Poker's /privacy names who reads its contact form, and no
+// processing terms are recorded for the LLM endpoint. Every such submission is
+// delivered, so its route must not mail an address the sender typed.
+const UNCLASSIFIED_SOURCES: ReadonlySet<SubmissionSource> = new Set(['fpp'])
+
+const UNCLASSIFIED: ClassificationResult = {
+  verdict: 'legit',
+  confidence: 0,
+  reason: 'Not classified: this source goes to no model',
+  model: null,
+}
+
 type Submissions = Pick<MailSubmissionsRepo, 'insertSubmission' | 'updateVerdict'>
 
 // The new `submissions` table (src/db/mail-submissions.ts) has no
@@ -58,12 +71,8 @@ export async function gateSubmission({
   enqueueJevSubmission?: (id: string) => void
   deadlineMs?: number
 }): Promise<{ delivered: boolean }> {
-  const startedAt = Date.now()
+  const unclassified = UNCLASSIFIED_SOURCES.has(source)
   let llmLatencyMs: number | null = null
-  const classification = classify({ source, submission }).then((verdict) => {
-    llmLatencyMs = Date.now() - startedAt
-    return verdict
-  })
 
   // A DB write here must never turn an already-delivered (or intentionally
   // suppressed) submission into a 500 for the caller — that would make a
@@ -95,7 +104,7 @@ export async function gateSubmission({
       return null
     }
 
-    if (!jevEnabled()) return created.id
+    if (unclassified || !jevEnabled()) return created.id
     try {
       enqueueJevSubmission(created.id)
     } catch (error) {
@@ -106,6 +115,16 @@ export async function gateSubmission({
     }
     return created.id
   }
+
+  if (unclassified) {
+    return handleClassified({ source, submission, deliver, persist, verdict: UNCLASSIFIED })
+  }
+
+  const startedAt = Date.now()
+  const classification = classify({ source, submission }).then((verdict) => {
+    llmLatencyMs = Date.now() - startedAt
+    return verdict
+  })
 
   let timer: ReturnType<typeof setTimeout>
   const deadline = new Promise<{ kind: 'deadline' }>((resolve) => {

@@ -357,6 +357,11 @@ export function createSendLogRepo(db: Database) {
     return db.run('DELETE FROM send_events WHERE received_at < ?', [iso]).changes
   }
 
+  // Deletes every send created before `iso`. Returns how many.
+  function pruneOlderThan(iso: string): number {
+    return db.run('DELETE FROM send_log WHERE created_at < ?', [iso]).changes
+  }
+
   function ratesSince(since: string): SendRates {
     const row = db
       .query<{ sends: number; bounced: number | null; complained: number | null }, [string]>(
@@ -502,6 +507,7 @@ export function createSendLogRepo(db: Database) {
     recordProviderEvent,
     listSendEvents,
     pruneEventsOlderThan,
+    pruneOlderThan,
     getSendStats,
     claimSend,
     releaseSend,

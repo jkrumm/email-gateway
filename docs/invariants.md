@@ -29,6 +29,15 @@
   8 s, fpp-api answered 502 for a delivered mail and a retry would have sent it
   twice. Keep at least 2 s between the deadline and the 7 s abort, and keep new
   work off the `/fpp` request path.
+- **No model reads `/fpp`, and `/fpp` mails nobody the sender names.** Free
+  Planning Poker's `/privacy` states who reads its contact form, and no
+  processing terms are recorded for the LLM endpoint
+  (`UNCLASSIFIED_SOURCES`, `src/spam/gate.ts`). Everything is therefore
+  delivered, spam included: a copy to the typed address would relay it.
+  Classifying `fpp` again needs the terms recorded and the page changed first.
+- **Submissions and `send_log` are kept 180 days** (`RECORD_RETENTION_MS`,
+  `src/jobs/prune-send-bodies.ts`), the old store's submissions and mails too.
+  `/privacy` states the period; change both together.
 - **Idempotency keys are per route and never read on `/jkrumm-contact`**: a
   shared or anonymous key space would let a stranger suppress someone else's
   mail.

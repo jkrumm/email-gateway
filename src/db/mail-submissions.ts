@@ -360,7 +360,13 @@ export function createMailSubmissionsRepo(db: Database) {
     }
   }
 
+  // Deletes every submission received before `iso`. Returns how many.
+  function pruneOlderThan(iso: string): number {
+    return db.run('DELETE FROM submissions WHERE received_at < ?', [iso]).changes
+  }
+
   return {
+    pruneOlderThan,
     insertSubmission,
     getSubmission,
     updateVerdict,

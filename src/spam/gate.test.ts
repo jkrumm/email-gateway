@@ -61,6 +61,32 @@ describe('gateSubmission', () => {
     )
   })
 
+  test('an fpp submission reaches no model: delivered, recorded, no Jev job', async () => {
+    const { deliver, calls } = deliverSpy()
+    const asked: string[] = []
+    const submissions = testSubmissionsRepo()
+
+    const result = await gateSubmission({
+      source: 'fpp',
+      submission: { email: 'a@b.com' },
+      deliver,
+      classify: async () => {
+        asked.push('classify')
+        return classifyResult({ verdict: 'spam', confidence: 1 })
+      },
+      submissions,
+      jevEnabled: () => true,
+      enqueueJevSubmission: (id) => asked.push(id),
+    })
+
+    expect(result).toEqual({ delivered: true })
+    expect(asked).toEqual([])
+    expect(calls).toEqual([{ subjectPrefix: '' }])
+    expect(submissions.listSubmissions().data).toMatchObject([
+      { source: 'fpp', delivered: true, model: null, llmLatencyMs: null, jev: null },
+    ])
+  })
+
   test('suppresses a high-confidence spam verdict without delivering', async () => {
     const { deliver, calls } = deliverSpy()
     const classify = instantClassify(
@@ -73,7 +99,7 @@ describe('gateSubmission', () => {
     const submissions = testSubmissionsRepo()
 
     const result = await gateSubmission({
-      source: 'fpp',
+      source: 'sy-serendipity',
       submission: { email: 'a@b.com' },
       deliver,
       classify,
@@ -99,7 +125,7 @@ describe('gateSubmission', () => {
     const submissions = testSubmissionsRepo()
 
     const result = await gateSubmission({
-      source: 'fpp',
+      source: 'sy-serendipity',
       submission: { email: 'a@b.com' },
       deliver,
       classify,
@@ -118,7 +144,7 @@ describe('gateSubmission', () => {
     const submissions = testSubmissionsRepo()
 
     const result = await gateSubmission({
-      source: 'fpp',
+      source: 'sy-serendipity',
       submission: { email: 'a@b.com' },
       deliver,
       classify,
@@ -138,7 +164,7 @@ describe('gateSubmission', () => {
     const submissions = testSubmissionsRepo()
 
     const result = await gateSubmission({
-      source: 'fpp',
+      source: 'sy-serendipity',
       submission: { email: 'a@b.com' },
       deliver,
       classify,
@@ -172,7 +198,7 @@ describe('gateSubmission', () => {
     const submissions = testSubmissionsRepo()
 
     await gateSubmission({
-      source: 'fpp',
+      source: 'sy-serendipity',
       submission: { email: 'a@b.com' },
       deliver: async () => {},
       classify: () => new Promise<ClassificationResult>(() => {}),
@@ -198,7 +224,7 @@ describe('gateSubmission', () => {
 
     await expect(
       gateSubmission({
-        source: 'fpp',
+        source: 'sy-serendipity',
         submission: { email: 'a@b.com' },
         deliver: async () => {
           throw new Error('delivery down')
@@ -223,7 +249,7 @@ describe('gateSubmission', () => {
     let attempts = 0
 
     const result = await gateSubmission({
-      source: 'fpp',
+      source: 'sy-serendipity',
       submission: { email: 'a@b.com' },
       deliver: async () => {},
       classify: delayedClassify(classifyResult({ reason: 'genuine' }), 30),
@@ -258,7 +284,7 @@ describe('gateSubmission', () => {
     }
 
     const result = await gateSubmission({
-      source: 'fpp',
+      source: 'sy-serendipity',
       submission: { email: 'a@b.com' },
       deliver,
       classify,
@@ -280,7 +306,7 @@ describe('gateSubmission', () => {
 
     await expect(
       gateSubmission({
-        source: 'fpp',
+        source: 'sy-serendipity',
         submission: { email: 'a@b.com' },
         deliver,
         classify,
@@ -299,7 +325,7 @@ describe('gateSubmission', () => {
       overrides: Partial<Parameters<typeof gateSubmission>[0]> = {},
     ) =>
       gateSubmission({
-        source: 'fpp',
+        source: 'sy-serendipity',
         submission: { email: 'a@b.com' },
         deliver: async () => {},
         classify: instantClassify(classifyResult({ verdict: 'legit', confidence: 0.95 })),

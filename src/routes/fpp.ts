@@ -43,8 +43,8 @@ export function createFppRoutes({
         return INVALID_IDEMPOTENCY_KEY
       }
 
-      // Two mails, two jobs: a confirmation the provider rejects never
-      // blocks the receiver copy.
+      // The receiver copy only. No model reads this form (src/spam/gate.ts), so a
+      // copy to the typed address would mail any text to any stranger.
       await enqueueThroughGate({
         outbox,
         gate,
@@ -53,12 +53,6 @@ export function createFppRoutes({
         source: 'fpp',
         submission: body,
         mails: (subjectPrefix) => [
-          {
-            to: body.email,
-            subject: 'Free-Planning-Poker.com - Contact Form Submission',
-            templateId: TEMPLATE_IDS.fppSender,
-            templateProps: body,
-          },
           {
             to: env.RECEIVER_EMAIL,
             replyTo: replyToFor(body.name, body.email),
@@ -70,6 +64,7 @@ export function createFppRoutes({
       })
 
       set.status = 202
+      // Callers saw this body when two mails were queued; it stays.
       return { message: 'FPP contact emails queued' }
     })
     .post('/fpp-daily-analytics', { body: fppDailyAnalyticsBody }, ({ body, headers, set }) => {

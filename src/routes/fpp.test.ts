@@ -36,64 +36,28 @@ function setup({ deliver = true, gate }: { deliver?: boolean; gate?: typeof gate
 }
 
 describe('POST /fpp', () => {
-  test('202, nothing sent during the request, one send_log row and job per mail', async () => {
+  test('202, nothing sent during the request, one mail to the receiver only', async () => {
     const { post, fake, jobRows, payloads, sendRows } = setup()
     const response = await post()
 
     expect(response.status).toBe(202)
     expect(await response.json()).toEqual({ message: 'FPP contact emails queued' })
     expect(fake.sent).toHaveLength(0)
-    expect(jobRows().map((row) => [row.kind, row.status])).toEqual([
-      ['send', 'pending'],
-      ['send', 'pending'],
-    ])
+    expect(jobRows().map((row) => [row.kind, row.status])).toEqual([['send', 'pending']])
     expect(payloads().map((payload) => [payload.templateName, payload.to])).toEqual([
-      [TEMPLATE_IDS.fppSender, 'jane@example.com'],
       [TEMPLATE_IDS.fppReceiver, 'receiver@example.com'],
     ])
-    expect(payloads()[1]?.replyTo).toBe('Jane <jane@example.com>')
-    expect(sendRows().map((row) => [row.requestedBy, row.status])).toEqual([
-      ['route', null],
-      ['route', null],
-    ])
+    expect(payloads()[0]?.replyTo).toBe('Jane <jane@example.com>')
+    expect(sendRows().map((row) => [row.requestedBy, row.status])).toEqual([['route', null]])
   })
 
-  test('the queued jobs send both mails', async () => {
+  test('the typed address is never mailed: no model checked the text', async () => {
     const { post, fake, runner } = setup()
     await post()
     await runner.drain()
 
-    expect(fake.sent.map((mail) => mail.to)).toEqual(['jane@example.com', 'receiver@example.com'])
-    expect(fake.sent[1]?.html).toContain('Hello')
-  })
-
-  test('a failing confirmation never blocks the receiver copy', async () => {
-    const delivered: string[] = []
-    const harness = createRouteHarness({
-      provider: {
-        id: 'ses',
-        send: async ({ to }) => {
-          if (to === 'jane@example.com') throw new Error('rejected')
-          delivered.push(to)
-          return { providerMessageId: 'm1' }
-        },
-      },
-    })
-    const app = createFppRoutes({ gate: createFakeGate().gate, outbox: harness.outbox })
-    await app.handle(
-      new Request('http://localhost/fpp', {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          authorization: `Bearer ${process.env.SECRET_KEY}`,
-        },
-        body: JSON.stringify(contact),
-      }),
-    )
-    await harness.runner.drain()
-
-    expect(delivered).toEqual(['receiver@example.com'])
-    expect(harness.jobRows().map((row) => row.status)).toEqual(['pending', 'done'])
+    expect(fake.sent.map((mail) => mail.to)).toEqual(['receiver@example.com'])
+    expect(fake.sent[0]?.html).toContain('Hello')
   })
 
   test('a suppressed submission answers the same 202 and queues nothing', async () => {
@@ -115,8 +79,8 @@ describe('POST /fpp', () => {
     expect(repeat.status).toBe(202)
     expect(await repeat.json()).toEqual(await first.json())
     expect(gateCalls).toHaveLength(1)
-    expect(jobRows()).toHaveLength(2)
-    expect(sendRows()).toHaveLength(2)
+    expect(jobRows()).toHaveLength(1)
+    expect(sendRows()).toHaveLength(1)
   })
 
   test('the key row holds the send_log ids it created', async () => {
@@ -144,7 +108,7 @@ describe('POST /fpp', () => {
     await post('row-1')
     await postAnalytics('row-1')
 
-    expect(jobRows()).toHaveLength(3)
+    expect(jobRows()).toHaveLength(2)
   })
 
   test('requests without a key are never deduplicated', async () => {
@@ -152,7 +116,7 @@ describe('POST /fpp', () => {
     await post()
     await post()
 
-    expect(jobRows()).toHaveLength(4)
+    expect(jobRows()).toHaveLength(2)
   })
 
   test('two concurrent requests with one key enqueue once', async () => {
@@ -170,7 +134,7 @@ describe('POST /fpp', () => {
     const responses = await Promise.all([post('row-1'), post('row-1')])
 
     expect(responses.map((response) => response.status)).toEqual([202, 202])
-    expect(jobRows()).toHaveLength(2)
+    expect(jobRows()).toHaveLength(1)
   })
 
   test.each(['', 'x'.repeat(256), 'caf\u00e9', 'a\tb'])('key %p -> 422', async (key) => {
@@ -195,7 +159,7 @@ describe('POST /fpp', () => {
       jobs: {
         ...harness.jobs,
         enqueue: (input) => {
-          if (++calls === 2) throw new Error('SQLITE_BUSY')
+          if (++calls === 1) throw new Error('SQLITE_BUSY')
           return harness.jobs.enqueue(input)
         },
       },
@@ -220,7 +184,7 @@ describe('POST /fpp', () => {
     expect(harness.idempotency.find('/fpp', 'row-1')).toBeNull()
 
     expect((await post()).status).toBe(202)
-    expect(harness.jobRows()).toHaveLength(2)
+    expect(harness.jobRows()).toHaveLength(1)
   })
 })
 

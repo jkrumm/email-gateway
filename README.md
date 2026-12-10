@@ -45,7 +45,7 @@ This project was created using `bun init` in bun v1.0.7. [Bun](https://bun.sh) i
 
 ## Endpoints
 
-- `POST /fpp` — bearer `SECRET_KEY` (missing or wrong → `401 { "message": "Unauthorized" }` with `WWW-Authenticate`, the same on the next two routes). Body: `{ name, email, subject, message }` → `202 { "message" }`. Queues a contact-form confirmation to the sender and a copy to `RECEIVER_EMAIL`, one `send` job each (§Send routes).
+- `POST /fpp` — bearer `SECRET_KEY` (missing or wrong → `401 { "message": "Unauthorized" }` with `WWW-Authenticate`, the same on the next two routes). Body: `{ name, email, subject, message }` → `202 { "message" }`. Queues one `send` job: the mail to `RECEIVER_EMAIL`. Nothing goes to the sender and no model reads the form (§Spam filter).
 - `POST /fpp-daily-analytics` — bearer `SECRET_KEY`. Body: `{ votes, estimations, rooms, unique_users, page_views }`. Queues a daily analytics summary to `RECEIVER_EMAIL` → `202 { "message" }`.
 - `POST /sy-serendipity` — bearer `SECRET_KEY`. Body: `{ firstName, lastName, email, numberOfPeople, destination, duration, arrivalDate, departureDate, phone, message }` (all fields except `email` are nullable). → `202 { "message": "Message received" }`. Queues a charter-request email to `SY_SERENDIPITY_RECEIVER_EMAIL` and a confirmation to `body.email` (template `sy-serendipity-confirmation`); both use `SY_SERENDIPITY_FROM_EMAIL` when set, otherwise the default sender. Each is its own job, so a rejected confirmation never blocks the receiver mail; neither is queued for a held spam submission.
 - `POST /jkrumm-contact` — **public, no bearer** (the personal site is static and cannot hold `SECRET_KEY`). Body: `{ name: string|null (≤200), email, message (1–5000), website? }` → `202 { "message": "Message received" }`, `422` on validation, `403` when `Origin` is not in `JKRUMM_CONTACT_ORIGINS` (unset → 404). The `OPTIONS` preflight answers allowed origins only (`POST`, `Content-Type`). A non-empty `website` is the honeypot: `202`, nothing sent or recorded. Otherwise the submission runs the spam gate (source `jkrumm-contact`) and queues one mail to `JKRUMM_CONTACT_RECEIVER_EMAIL` (falls back to `RECEIVER_EMAIL`) with `replyTo` the visitor (sender `JKRUMM_CONTACT_FROM_EMAIL` when set); no visitor confirmation. `Origin` is browser-enforced, not a secret — it blocks other sites, not curl; the gate and Traefik's rate limit cover the rest. Not behind `MAIL_HOST`.
@@ -62,7 +62,9 @@ The four bearer routes read an `Idempotency-Key` header (1 to 255 printable ASCI
 
 ## Spam filter
 
-`/fpp`, `/sy-serendipity` and `/jkrumm-contact` run each submission through an LLM classifier (`src/spam/classify.ts`) before queueing any mail. It sorts submissions into `legit`, `spam`, or `marketing` (unsolicited SEO/link-building/web-design/lead-gen/dev-outsourcing pitches), biased towards `legit` when unsure. Submissions classified as `spam`/`marketing` with confidence ≥ `0.7` are silently dropped — no emails are sent, but the caller still gets the normal success response so bots aren't tipped off. Below that threshold, the receiver mail subject is prefixed with `[Possible spam]` instead. Every decision is recorded in `mail.sqlite`'s `submissions` table (`src/db/mail-submissions.ts`) for the Submissions page and `/api/submissions` to review. `delivered` there means the mail was queued; whether it was sent is its `send_log` row.
+`/sy-serendipity` and `/jkrumm-contact` run each submission through an LLM classifier (`src/spam/classify.ts`) before queueing any mail. It sorts submissions into `legit`, `spam`, or `marketing` (unsolicited SEO/link-building/web-design/lead-gen/dev-outsourcing pitches), biased towards `legit` when unsure. Submissions classified as `spam`/`marketing` with confidence ≥ `0.7` are silently dropped — no emails are sent, but the caller still gets the normal success response so bots aren't tipped off. Below that threshold, the receiver mail subject is prefixed with `[Possible spam]` instead. Every decision is recorded in `mail.sqlite`'s `submissions` table (`src/db/mail-submissions.ts`) for the Submissions page and `/api/submissions` to review. `delivered` there means the mail was queued; whether it was sent is its `send_log` row.
+
+`/fpp` goes to no model, neither the classifier nor Jev (`UNCLASSIFIED_SOURCES` in `src/spam/gate.ts`): no processing terms are recorded for the LLM endpoint, and Free Planning Poker’s `/privacy` page has to say who reads its form. Each submission is recorded (`legit`, confidence `0`, no model) and delivered, so `/fpp` mails the receiver only: a copy to the typed address would send any text to any stranger.
 
 The classifier fails open: if `LLM_BASE_URL`, `LLM_API_KEY`, or `LLM_MODEL` is unset, or the LLM call fails, the submission is treated as `legit` and delivered normally.
 
@@ -200,18 +202,18 @@ Every `log.info/warn/error` line in `src/` keeps its stdout output byte for byte
 Two SQLite databases, both opened with `bun:sqlite`, live side by side in `$DATA_DIR` (D4, `docs/architecture.md` §Decisions — the lean-store cutover never migrated the old file, it built a fresh one and left the old one for the owner to delete):
 
 - `${DATA_DIR}/mail.sqlite` — the live store (`src/db/mail-client.ts`, migrations in `src/db/mail-migrations.ts`, tracked via its own `PRAGMA user_version`, independent of the counter below). Tables (full shapes: `docs/architecture.md` §Lean store):
-  - `send_log` — one row per outbound send (template id, recipients, provider id, `provider_message_id`, status/last event, requested by). The `send` job writes `provider_message_id` and status `sent` when it completes; a job that expires or spends every attempt writes `failed` (`last_event` `expired` / `attempts_exhausted`). Migration 7 added `bounce_type`, `bounce_subtype` and `diagnostic_code` (set by a bounce event, never an address).
+  - `send_log` — one row per outbound send (template id, recipients, provider id, `provider_message_id`, status/last event, requested by), 180-day retention. The `send` job writes `provider_message_id` and status `sent` when it completes; a job that expires or spends every attempt writes `failed` (`last_event` `expired` / `attempts_exhausted`). Migration 7 added `bounce_type`, `bounce_subtype` and `diagnostic_code` (set by a bounce event, never an address).
   - `send_events` — the per-send SES event timeline (migration 7); no address column. See §Amazon SES.
   - `send_bodies` — the redacted rendered html + text of a dispatched send, 30-day retention (migration 8).
   - `ses_account` — the latest `GetAccount` snapshot, one row (migration 9).
   - `idempotency_keys` — the send routes’ `Idempotency-Key` store: `(route, key)` unique, the `send_log` ids created, 30-day retention (migration 10).
-  - `submissions` — one row per contact-form submission judged by the spam filter, including the Jev shadow columns.
+  - `submissions` — one row per contact-form submission, with the spam filter’s verdict and the Jev shadow columns; 180-day retention.
   - `templates` — registered template id, name, preview props, last test-send.
   - `jobs` — see below; owned by `src/db/jobs.ts`, not by the migrations file.
 
 Migration 12 dropped the mail tables (`accounts`, `messages`, `classifications`, `topics` and their dependents); the mail itself lives in the mail core.
 
-- `${DATA_DIR}/email-gateway.sqlite` — the old store (`src/db/migrations.ts`), kept only for `src/db/submissions.ts`'s one remaining legitimate caller, `scripts/import-legacy.ts` (below). Nothing else reads or writes it; it is never deleted by code.
+- `${DATA_DIR}/email-gateway.sqlite` — the old store (`src/db/migrations.ts`), kept only for `src/db/submissions.ts`'s one remaining legitimate caller, `scripts/import-legacy.ts` (below). Its only other writer is the retention job, which deletes its submissions and mails older than 180 days (`src/db/legacy-prune.ts`); the file itself is never deleted by code.
 
 New env var:
 
@@ -219,7 +221,7 @@ New env var:
 
 ### One-shot legacy import
 
-`bun run import-legacy` (`scripts/import-legacy.ts`) copies every row of the old store's `submissions` table into the new one, preserving the original `id` and `received_at` exactly (D4: `submissions` is the one table that can't be rebuilt from the providers). It reads the old file through `src/db/submissions.ts`'s repo, paginating every page; writes with `INSERT OR IGNORE` on `id`, so running it again is a safe no-op for rows already imported; and never modifies or deletes the old file. Not run automatically — invoke it once, explicitly, during the cutover: `bun run scripts/import-legacy.ts [oldPath] [newPath]` (defaults to `$DATA_DIR/email-gateway.sqlite` and `$DATA_DIR/mail.sqlite`).
+`bun run import-legacy` (`scripts/import-legacy.ts`) copies every row of the old store's `submissions` table into the new one, preserving the original `id` and `received_at` exactly (D4: `submissions` is the one table that can't be rebuilt from the providers). It reads the old file through `src/db/submissions.ts`'s repo, paginating every page; writes with `INSERT OR IGNORE` on `id`, so running it again is a safe no-op for rows already imported; and never modifies or deletes the old file (the retention job prunes it). Not run automatically — invoke it once, explicitly, during the cutover: `bun run scripts/import-legacy.ts [oldPath] [newPath]` (defaults to `$DATA_DIR/email-gateway.sqlite` and `$DATA_DIR/mail.sqlite`).
 
 ## Jobs
 
@@ -230,7 +232,7 @@ Everything asynchronous — sends, Jev submissions and the two housekeeping jobs
 |-|-|-|
 | `jev_submission` | `src/jobs/jev.ts` | `src/spam/gate.ts`, after recording a submission, once Jev is configured |
 | `send` | `src/jobs/send.ts` | Every send route; `POST /api/sends`; `POST /api/templates/:id/test-send` |
-| `prune_send_bodies` | `src/jobs/prune-send-bodies.ts` | A daily schedule (first run shortly after boot); deletes `send_bodies`, `send_events` and `idempotency_keys` rows older than 30 days and wipes the payloads of `send` jobs finished before that |
+| `prune_send_bodies` | `src/jobs/prune-send-bodies.ts` | A daily schedule (first run shortly after boot); deletes `send_bodies`, `send_events` and `idempotency_keys` rows older than 30 days and wipes the payloads of `send` jobs finished before that; deletes `submissions` and `send_log` rows (and the old store’s submissions and mails) older than 180 days |
 | `ses_account` | `src/jobs/ses-account.ts` | An hourly schedule (first run shortly after boot); snapshots SES `GetAccount` into `ses_account` |
 
 At boot, `src/jobs/discard-retired.ts` deletes every job of a retired kind (the mail sync, enrichment and topic kinds, and `reconcile_send_log`), and the pending `send` jobs of the retired Resend provider.

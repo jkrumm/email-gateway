@@ -1,6 +1,6 @@
 # email-gateway — Agent Instructions
 
-The send door for the owner's apps; the mail's home is the mail core, which lives in the argo repo's `apps/mail-core`, not here. The VPS app (`src/`, Bun + Elysia 2) is the public send door only: it sends app mail through Amazon SES (`/fpp`, `/fpp-daily-analytics`, `/sy-serendipity`, `/shutterflow`, `/jkrumm-contact`), gates contact forms with an LLM plus Jev in shadow mode, and serves the `/app` console and a bearer `/api` for send views. It holds no mail. Before editing the SPA in `client/`, Read [client/AGENTS.md](client/AGENTS.md) and [client/DESIGN.md](client/DESIGN.md).
+The send door for the owner's apps; the mail's home is the mail core, which lives in the argo repo's `apps/mail-core`, not here. The VPS app (`src/`, Bun + Elysia 2) is the public send door only: it sends app mail through Amazon SES (`/fpp`, `/fpp-daily-analytics`, `/sy-serendipity`, `/shutterflow`, `/jkrumm-contact`), gates contact forms with an LLM plus Jev in shadow mode (never `/fpp`: no model reads it), and serves the `/app` console and a bearer `/api` for send views. It holds no mail. Before editing the SPA in `client/`, Read [client/AGENTS.md](client/AGENTS.md) and [client/DESIGN.md](client/DESIGN.md).
 **README.md is the contract** (endpoints, env vars, storage); this
 file is what a dispatched agent needs before touching code.
 
@@ -64,7 +64,7 @@ Before changing a send route, the SES webhook, the job queue, a migration or the
 - Every push to `master` deploys, and two containers share one SQLite file during the overlap: queues go through `src/db/jobs.ts`.
 - Migrations are append-only. Fail open on the submission path: the gate never 500s after delivery.
 - SES is the only send provider; `POST /webhooks/ses` is signature-verified and is the only source of send status.
-- Stored mail is redacted and kept 30 days. Memory is 256 MB in prod.
+- Stored mail is redacted and kept 30 days, submissions and `send_log` 180 days. Memory is 256 MB in prod.
 
 ## Deploy
 

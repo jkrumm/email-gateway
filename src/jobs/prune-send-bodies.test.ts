@@ -1,10 +1,15 @@
 import { describe, expect, test } from 'bun:test'
 import { createIdempotencyRepo } from '../db/idempotency'
+import { createMailSubmissionsRepo } from '../db/mail-submissions'
 import { createJobQueue, WIPED_PAYLOAD } from '../db/jobs'
 import { openMailDatabase } from '../db/mail-client'
 import { createSendLogRepo } from '../db/send-log'
 import { createSendBodiesRepo, SEND_BODY_RETENTION_MS } from '../db/send-bodies'
-import { createPruneSendBodiesHandler, enqueuePruneSendBodies } from './prune-send-bodies'
+import {
+  createPruneSendBodiesHandler,
+  enqueuePruneSendBodies,
+  RECORD_RETENTION_MS,
+} from './prune-send-bodies'
 
 describe('createPruneSendBodiesHandler', () => {
   test('deletes bodies older than 30 days and keeps the rest', async () => {
@@ -98,6 +103,64 @@ describe('createPruneSendBodiesHandler', () => {
     expect(idempotency.find('/fpp', 'old')).toBeNull()
     expect(idempotency.find('/fpp', 'new')).toEqual([])
     expect(db.query('SELECT payload_json FROM jobs').get()).toEqual({ payload_json: WIPED_PAYLOAD })
+  })
+
+  test('deletes submissions and send_log rows older than 180 days', async () => {
+    const db = openMailDatabase(':memory:')
+    const submissions = createMailSubmissionsRepo(db)
+    const sendLog = createSendLogRepo(db)
+    const now = new Date('2027-06-01T12:00:00.000Z')
+    const at = (ageMs: number) => new Date(now.getTime() - ageMs).toISOString()
+    const submission = () =>
+      submissions.insertSubmission({
+        source: 'fpp',
+        verdict: 'legit',
+        confidence: 0,
+        reason: 'r',
+        model: null,
+        delivered: true,
+        submission: { email: 'jane@example.com' },
+      }).id
+    const old = submission()
+    const kept = submission()
+    db.run('UPDATE submissions SET received_at = ? WHERE id = ?', [
+      at(RECORD_RETENTION_MS + 60_000),
+      old,
+    ])
+    db.run('UPDATE submissions SET received_at = ? WHERE id = ?', [
+      at(RECORD_RETENTION_MS - 60_000),
+      kept,
+    ])
+    for (const [id, ageMs] of [
+      ['old', RECORD_RETENTION_MS + 60_000],
+      ['kept', RECORD_RETENTION_MS - 60_000],
+    ] as const) {
+      sendLog.insertSendLog({
+        id,
+        recipients: ['jane@example.com'],
+        provider: 'ses',
+        requestedBy: 'route',
+      })
+      db.run('UPDATE send_log SET created_at = ? WHERE id = ?', [at(ageMs), id])
+    }
+    const legacyCutoffs: string[] = []
+
+    await createPruneSendBodiesHandler({
+      sendBodies: createSendBodiesRepo(db),
+      sendLog,
+      submissions,
+      pruneLegacy: (iso) => {
+        legacyCutoffs.push(iso)
+        return 0
+      },
+      now: () => now,
+    })({})
+
+    expect(submissions.getSubmission(old)).toBeNull()
+    expect(submissions.getSubmission(kept)).not.toBeNull()
+    expect(sendLog.getSendLog('old')).toBeNull()
+    expect(sendLog.getSendLog('kept')).not.toBeNull()
+    expect(legacyCutoffs).toEqual([at(RECORD_RETENTION_MS)])
   })
 
   test('running twice is harmless', async () => {

@@ -74,20 +74,20 @@ core reads Proton and Gmail itself (the argo repo's `apps/mail-core`).
 
 Mail is not in this store: it lives in the mail core (the argo repo's `apps/mail-core`).
 Migration 12 of `mail.sqlite` (`src/db/mail-migrations.ts`) dropped the mail tables.
-The old `email-gateway.sqlite` store is left untouched.
+The old `email-gateway.sqlite` store is only pruned (`src/db/legacy-prune.ts`).
 
 SQLite, WAL, `${DATA_DIR}/mail.sqlite`, migrations append-only. What each table holds:
 
-| Table              | Holds                                                                                                              | Rebuildable from provider? |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------ | -------------------------- |
-| `send_log`         | one row per outbound send: template id, recipients, provider, provider message id, status/last event, requested by | no                         |
-| `send_events`      | one row per SES event posted to `POST /webhooks/ses`                                                               | no                         |
-| `send_bodies`      | rendered html and text of a send, kept 30 days and pruned by `prune_send_bodies`                                   | no                         |
-| `submissions`      | raw form JSON, LLM and Jev verdicts                                                                                | no                         |
-| `templates`        | registered template id, name, preview props, last test-send                                                        | partly (code is the truth) |
-| `ses_account`      | the latest SES account snapshot, one row, refreshed hourly                                                         | yes                        |
-| `idempotency_keys` | route and request key → the send ids the first request created                                                     | no                         |
-| `jobs`             | see §Jobs                                                                                                          | n/a                        |
+| Table              | Holds                                                                                                          | Rebuildable from provider? |
+| ------------------ | -------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| `send_log`         | one row per outbound send: template id, recipients, provider, provider message id, status/last event; 180 days | no                         |
+| `send_events`      | one row per SES event posted to `POST /webhooks/ses`                                                           | no                         |
+| `send_bodies`      | rendered html and text of a send, kept 30 days and pruned by `prune_send_bodies`                               | no                         |
+| `submissions`      | raw form JSON, LLM and Jev verdicts (none for `fpp`); 180 days                                                 | no                         |
+| `templates`        | registered template id, name, preview props, last test-send                                                    | partly (code is the truth) |
+| `ses_account`      | the latest SES account snapshot, one row, refreshed hourly                                                     | yes                        |
+| `idempotency_keys` | route and request key → the send ids the first request created                                                 | no                         |
+| `jobs`             | see §Jobs                                                                                                      | n/a                        |
 
 ## Jobs
 
