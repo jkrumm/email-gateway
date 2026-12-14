@@ -41,8 +41,8 @@ describe('judgeSubmissionWithJev', () => {
     })
     expect(outcome.latencyMs).toBeGreaterThanOrEqual(0)
     const state = stateOf(calls[0]!) as Record<string, unknown>
-    expect(state.source).toBe('fpp')
-    expect(JSON.stringify(state.sites)).toContain('yacht charter')
+    expect(state['source']).toBe('fpp')
+    expect(JSON.stringify(state['sites'])).toContain('yacht charter')
   })
 
   test('rejects when the call fails so the queue can retry', async () => {

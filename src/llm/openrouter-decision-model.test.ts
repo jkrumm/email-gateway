@@ -137,14 +137,14 @@ describe('createOpenRouterDecisionModel', () => {
 
     expect(requests).toHaveLength(1)
     expect(requests[0]!.url).toContain('/decisions')
-    expect(requests[0]!.body.state).toEqual({ subject: 'SEO audit' })
-    expect(requests[0]!.body.model).toBe('cloudflare/clef')
+    expect(requests[0]!.body['state']).toEqual({ subject: 'SEO audit' })
+    expect(requests[0]!.body['model']).toBe('cloudflare/clef')
     expect(answers.verdict.confidence).toBe(0.9)
   })
 
   test('a string state reaches the wire raw', async () => {
     const { requests } = await wireState('plain text')
 
-    expect(requests[0]!.body.state).toBe('plain text')
+    expect(requests[0]!.body['state']).toBe('plain text')
   })
 })

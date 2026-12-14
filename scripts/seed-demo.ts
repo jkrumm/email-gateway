@@ -188,4 +188,4 @@ for (const submission of submissionScenarios) {
 }
 
 console.log(`[seed-demo] seeded ${submissionScenarios.length} submissions`)
-console.log(`[seed-demo] done — data dir: ${process.env.DATA_DIR ?? './data'}`)
+console.log(`[seed-demo] done — data dir: ${process.env['DATA_DIR'] ?? './data'}`)

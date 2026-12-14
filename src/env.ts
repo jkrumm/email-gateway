@@ -104,7 +104,7 @@ export function parseEnv(environment: Record<string, string | undefined> = proce
   // and silently disable the mail-surface host gate (src/host-gate.ts), which
   // is exactly the bypass the schema's min(1) cannot catch once the strip has
   // run, so it is checked against the raw env before the generic strip.
-  if (environment.MAIL_HOST === '') {
+  if (environment['MAIL_HOST'] === '') {
     throw new Error('Invalid environment variables:\n  - MAIL_HOST: MAIL_HOST must not be empty')
   }
 

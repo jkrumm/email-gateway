@@ -150,7 +150,7 @@ export function createApiRoutes({
         return { error: 'not_found' }
       }
 
-      const token = extractBearerToken(headers.authorization)
+      const token = extractBearerToken(headers['authorization'])
 
       if (token && apiKey !== undefined && timingSafeEqualStrings(token, apiKey)) return undefined
 
@@ -159,7 +159,7 @@ export function createApiRoutes({
       if (
         session &&
         isSameOrigin(request) &&
-        isSessionValue(cookie?.session?.value, (session.now ?? Date.now)())
+        isSessionValue(cookie?.['session']?.value, (session.now ?? Date.now)())
       ) {
         return undefined
       }

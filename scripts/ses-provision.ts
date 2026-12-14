@@ -15,8 +15,8 @@
  * `eu-central-1`. Never run against another profile.
  */
 
-const REGION = process.env.AWS_REGION ?? 'eu-central-1'
-const PROFILE = process.env.AWS_PROFILE ?? 'jk-ses'
+const REGION = process.env['AWS_REGION'] ?? 'eu-central-1'
+const PROFILE = process.env['AWS_PROFILE'] ?? 'jk-ses'
 const CONFIG_SET = 'email-gateway'
 const TOPIC_NAME = 'email-gateway-ses'
 const IAM_USER = 'email-gateway-ses'

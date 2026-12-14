@@ -67,7 +67,7 @@ export function createSySerendipityRequestsRoutes({
         return { message: 'Not Found' }
       }
 
-      const token = extractBearerToken(headers.authorization)
+      const token = extractBearerToken(headers['authorization'])
       if (token && timingSafeEqualStrings(token, readKey)) return undefined
 
       set.status = 401

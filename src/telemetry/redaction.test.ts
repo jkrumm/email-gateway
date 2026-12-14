@@ -26,7 +26,7 @@ async function postCode({ sesFails }: { sesFails: boolean }) {
   const { outbox, runner } = createRouteHarness({
     provider: createSesSendProvider({ client: client as never, configurationSetName: 'events' }),
   })
-  const key = process.env.SHUTTERFLOW_SECRET_KEY ?? ''
+  const key = process.env['SHUTTERFLOW_SECRET_KEY'] ?? ''
   const app = new Elysia()
     .use(httpTelemetry())
     .use(createShutterflowRoutes({ secretKey: key, outbox }))

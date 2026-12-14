@@ -94,7 +94,7 @@ function formatReceivedAt(value: Date | string | undefined): string | null {
       .formatToParts(date)
       .map((part) => [part.type, part.value]),
   )
-  return `${parts.weekday}, ${parts.day} ${parts.month} ${parts.year}, ${parts.hour}:${parts.minute}`
+  return `${parts['weekday']}, ${parts['day']} ${parts['month']} ${parts['year']}, ${parts['hour']}:${parts['minute']}`
 }
 
 function buildPreview(props: SySerendipityRequestProps): string {

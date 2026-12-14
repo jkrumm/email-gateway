@@ -33,7 +33,7 @@ export function extractBearerToken(authorization: string | null | undefined): st
  */
 export function withBearerAuth(app: Elysia) {
   return app.onBeforeHandle(({ headers, set }) => {
-    if (!isValidBearer(extractBearerToken(headers.authorization))) {
+    if (!isValidBearer(extractBearerToken(headers['authorization']))) {
       set.status = 401
       set.headers['WWW-Authenticate'] = `Bearer realm='sign', error="invalid_token"`
       return { message: 'Unauthorized' }

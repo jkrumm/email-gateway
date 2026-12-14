@@ -21,7 +21,7 @@ function setup({ deliver = true, gate }: { deliver?: boolean; gate?: typeof gate
         method: 'POST',
         headers: {
           'content-type': 'application/json',
-          authorization: `Bearer ${process.env.SECRET_KEY}`,
+          authorization: `Bearer ${process.env['SECRET_KEY']}`,
           ...(key === undefined ? {} : { 'idempotency-key': key }),
         },
         body: JSON.stringify(body),
@@ -171,7 +171,7 @@ describe('POST /fpp', () => {
           method: 'POST',
           headers: {
             'content-type': 'application/json',
-            authorization: `Bearer ${process.env.SECRET_KEY}`,
+            authorization: `Bearer ${process.env['SECRET_KEY']}`,
             'idempotency-key': 'row-1',
           },
           body: JSON.stringify(contact),

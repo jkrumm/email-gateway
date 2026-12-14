@@ -6,7 +6,7 @@ import { createRouteHarness } from '../test/route-harness'
 import type { SendProvider } from '../providers/send-port'
 import { createShutterflowRoutes } from './shutterflow'
 
-const KEY = process.env.SHUTTERFLOW_SECRET_KEY ?? ''
+const KEY = process.env['SHUTTERFLOW_SECRET_KEY'] ?? ''
 const CODE = '482913'
 const valid = {
   kind: 'sign-in',

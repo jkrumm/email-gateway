@@ -266,15 +266,15 @@ describe('POST /api/sends', () => {
 
     expect(response.status).toBe(200)
     const body = await json(response)
-    expect(body.enqueued).toBe(true)
+    expect(body['enqueued']).toBe(true)
 
-    expect(sendLog.getSendLog(body.sendLogId as string)).toMatchObject({
+    expect(sendLog.getSendLog(body['sendLogId'] as string)).toMatchObject({
       templateId: TEMPLATE_IDS.fppSender,
       recipients: ['jane@example.com'],
       provider: 'ses',
       requestedBy: 'agent',
     })
-    expect(jobs.getJob(body.jobId as string)).toMatchObject({
+    expect(jobs.getJob(body['jobId'] as string)).toMatchObject({
       kind: 'send',
       status: 'pending',
     })
@@ -411,18 +411,18 @@ describe('POST /api/templates/:id/test-send', () => {
 
     expect(response.status).toBe(200)
     const body = await json(response)
-    expect(body.enqueued).toBe(true)
-    expect(typeof body.sendLogId).toBe('string')
-    expect(typeof body.jobId).toBe('string')
+    expect(body['enqueued']).toBe(true)
+    expect(typeof body['sendLogId']).toBe('string')
+    expect(typeof body['jobId']).toBe('string')
 
-    expect(sendLog.getSendLog(body.sendLogId as string)).toMatchObject({
+    expect(sendLog.getSendLog(body['sendLogId'] as string)).toMatchObject({
       templateId: TEMPLATE_IDS.fppSender,
       recipients: ['receiver@example.com'],
       provider: 'ses',
       requestedBy: 'test-send',
       status: null,
     })
-    expect(jobs.getJob(body.jobId as string)).toMatchObject({
+    expect(jobs.getJob(body['jobId'] as string)).toMatchObject({
       kind: 'send',
       status: 'pending',
     })

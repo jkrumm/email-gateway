@@ -27,7 +27,7 @@ function setup({ deliver = true }: { deliver?: boolean } = {}) {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
-          authorization: `Bearer ${process.env.SECRET_KEY}`,
+          authorization: `Bearer ${process.env['SECRET_KEY']}`,
           ...(key ? { 'idempotency-key': key } : {}),
         },
         body: JSON.stringify(body),

@@ -497,7 +497,7 @@ describe('decide with the ue provider', () => {
       subTool: 'decision-email',
     })
 
-    expect(wire[0]!.questions.is_spam!.type).toBe('noul')
+    expect(wire[0]!.questions['is_spam']!.type).toBe('noul')
     expect(answers.is_spam.probability).toBe(0.96)
   })
 

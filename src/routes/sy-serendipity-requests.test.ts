@@ -64,7 +64,7 @@ describe('GET /sy-serendipity/requests auth', () => {
   test('SECRET_KEY and API_KEY values are rejected', async () => {
     const { get } = setup()
 
-    expect((await get('', process.env.SECRET_KEY)).status).toBe(401)
+    expect((await get('', process.env['SECRET_KEY'])).status).toBe(401)
     expect((await get('', API_KEY)).status).toBe(401)
   })
 
@@ -218,8 +218,8 @@ describe('mounted in createApp', () => {
         }),
       )
 
-    expect((await request(process.env.SECRET_KEY!)).status).toBe(401)
-    expect((await request(process.env.SY_SERENDIPITY_READ_KEY!)).status).toBe(200)
+    expect((await request(process.env['SECRET_KEY']!)).status).toBe(401)
+    expect((await request(process.env['SY_SERENDIPITY_READ_KEY']!)).status).toBe(200)
   })
 
   test('the read key does not open the send route', async () => {
@@ -228,7 +228,7 @@ describe('mounted in createApp', () => {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
-          authorization: `Bearer ${process.env.SY_SERENDIPITY_READ_KEY}`,
+          authorization: `Bearer ${process.env['SY_SERENDIPITY_READ_KEY']}`,
         },
         body: JSON.stringify({
           firstName: null,

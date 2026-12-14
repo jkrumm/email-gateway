@@ -8,8 +8,7 @@
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,
     "exactOptionalPropertyTypes": true,
-    // Off: 64 errors at basalt-config 1.0.0 (process.env.X and similar index-signature reads); filed on basalt-server.
-    "noPropertyAccessFromIndexSignature": false
+    "noPropertyAccessFromIndexSignature": true
   },
   "exclude": ["client", "apps", "node_modules", "data"]
 }

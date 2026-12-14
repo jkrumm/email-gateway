@@ -121,7 +121,7 @@ describe('app', () => {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
-          authorization: `Bearer ${process.env.SECRET_KEY}`,
+          authorization: `Bearer ${process.env['SECRET_KEY']}`,
         },
         body: JSON.stringify({}),
       }),

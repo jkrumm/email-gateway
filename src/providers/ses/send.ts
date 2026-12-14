@@ -60,7 +60,7 @@ export function createSesSendProvider({
       // subject, body or auth code.
       return withSpan(
         'ses.send',
-        { 'email.template': tags?.template, 'email.source': tags?.source },
+        { 'email.template': tags?.['template'], 'email.source': tags?.['source'] },
         async (span) => {
           try {
             const response = await client.send(command)

@@ -42,7 +42,7 @@ export function createShutterflowRoutes({
         return { message: 'Not Found' }
       }
 
-      const token = extractBearerToken(headers.authorization)
+      const token = extractBearerToken(headers['authorization'])
       if (token && timingSafeEqualStrings(token, secretKey)) return undefined
 
       set.status = 401
