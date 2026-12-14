@@ -21,7 +21,7 @@ const SES_REQUEST_LIMITS = {
 
 function sesRequestHandler(
   limits: typeof SES_REQUEST_LIMITS = SES_REQUEST_LIMITS,
-): SESv2ClientConfig['requestHandler'] {
+): NonNullable<SESv2ClientConfig['requestHandler']> {
   // Without throwOnRequestTimeout the SDK only warns and keeps waiting.
   return { ...limits, throwOnRequestTimeout: true }
 }

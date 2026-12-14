@@ -42,7 +42,7 @@ export function createWebRoutes({
   password: string | undefined
   cookieSecret: string | undefined
   assets: string
-  now?: () => number
+  now?: (() => number) | undefined
 }) {
   const secret = sessionSecret(password, cookieSecret)
 

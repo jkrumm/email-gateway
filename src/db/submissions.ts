@@ -68,7 +68,7 @@ export interface ListSubmissionsFilters {
   source?: SubmissionSource
   delivered?: boolean
   limit?: number
-  cursor?: string
+  cursor?: string | undefined
 }
 
 export interface JevComparison {
@@ -218,7 +218,7 @@ export function createSubmissionsRepo(db: Database) {
   // Claims the next submission whose Jev verdict is due. `submission` is the
   // raw stored JSON — the worker parses it per row so one bad row can't
   // abort the drain.
-  function claimNextJev({ now }: { now?: Date } = {}): ClaimedJevSubmission | null {
+  function claimNextJev({ now }: { now?: Date | undefined } = {}): ClaimedJevSubmission | null {
     return jevQueue.claimNext<{
       source: SubmissionSource
       submission: string

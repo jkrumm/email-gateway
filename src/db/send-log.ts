@@ -111,9 +111,9 @@ export interface SendStats {
 }
 
 export interface ListSendLogFilters {
-  templateId?: string
-  limit?: number
-  cursor?: string
+  templateId?: string | undefined
+  limit?: number | undefined
+  cursor?: string | undefined
 }
 
 export interface ListSendLogResult {

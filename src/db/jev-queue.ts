@@ -81,7 +81,7 @@ export function createJevQueue({
     now = new Date(),
     extraColumns = [],
   }: {
-    now?: Date
+    now?: Date | undefined
     extraColumns?: string[]
   } = {}): (JevClaim & Extra) | null {
     const nowIso = now.toISOString()
@@ -161,7 +161,7 @@ export function createJevQueue({
     claimToken,
     error,
     now = new Date(),
-  }: JevClaim & { error: string; now?: Date }): boolean {
+  }: JevClaim & { error: string; now?: Date | undefined }): boolean {
     return failTx.immediate({ id, claimToken, error, now })
   }
 

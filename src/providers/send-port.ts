@@ -9,7 +9,7 @@ import type { ReactElement } from 'react'
 export interface SendMessage {
   from: string
   to: string
-  replyTo?: string
+  replyTo?: string | undefined
   subject: string
   html: string
   text: string

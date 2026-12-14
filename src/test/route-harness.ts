@@ -19,7 +19,7 @@ export interface JobRow {
   last_error: string | null
 }
 
-export function createRouteHarness({ provider }: { provider?: SendProvider } = {}) {
+export function createRouteHarness({ provider }: { provider?: SendProvider | undefined } = {}) {
   const db = openMailDatabase(':memory:')
   const jobs = createJobQueue({ db, claimedBy: 'test:1' })
   const sendLog = createSendLogRepo(db)

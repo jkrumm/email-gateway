@@ -42,7 +42,7 @@ export async function fetchSesAccount({
   now = () => new Date(),
 }: {
   client: SesAccountClient
-  now?: () => Date
+  now?: (() => Date) | undefined
 }): Promise<SesAccountSnapshot> {
   // Loaded on first use, like src/providers/ses/send.ts: the SDK is not
   // loaded at boot.

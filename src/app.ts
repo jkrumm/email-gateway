@@ -18,7 +18,7 @@ export interface CreateAppOptions<
   TApi extends AnyElysia = typeof apiRoutes,
 > {
   // Overrides env.MAIL_HOST; unset -> the gate is a no-op.
-  mailHost?: string
+  mailHost?: string | undefined
   // Route-factory seams for tests: mount a configured web/api app instead of
   // the env-bound singletons without re-declaring the gate. The instance type
   // is generic so a configured seam keeps its concrete routes in `App`.

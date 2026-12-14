@@ -185,7 +185,7 @@ export async function decide<const Questions extends Record<string, DecisionQues
   subTool: Extract<LlmSubTool, `decision-${string}`>
   config?: JevConfig | null
   // Injectable decision model (tests); defaults to the configured provider's.
-  model?: DecisionModel
+  model?: DecisionModel | undefined
 }): Promise<JevDecision<Questions> & { usage: JevUsage }> {
   if (!config) throw new Error('Jev not configured')
 
@@ -291,8 +291,8 @@ export function decideShadow<
   questions: Questions
   subTool: Extract<LlmSubTool, `decision-${string}`>
   pick: (answers: JevDecision<Questions>['answers']) => Fields
-  config?: JevConfig | null
-  model?: DecisionModel
+  config?: JevConfig | null | undefined
+  model?: DecisionModel | undefined
 }): Promise<Fields & JevCallMeta> | null {
   if (!config) return null
 

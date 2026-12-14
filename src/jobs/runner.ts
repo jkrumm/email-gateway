@@ -136,7 +136,7 @@ function recordFailOutcome({
   renewal: { currentToken: () => string }
   error: unknown
   log: (message: string, meta?: unknown) => void
-  onTerminalFailure?: (payload: unknown) => void
+  onTerminalFailure?: ((payload: unknown) => void) | undefined
 }): FailedJobOutcome {
   const rateLimited = isRateLimitError(error)
   const failNow = new Date()

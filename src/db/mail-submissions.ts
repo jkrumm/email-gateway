@@ -63,11 +63,11 @@ export type SaveJevResultInput =
   | { error: string; model?: string }
 
 export interface ListSubmissionsFilters {
-  verdict?: Verdict
-  source?: SubmissionSource
-  delivered?: boolean
-  limit?: number
-  cursor?: string
+  verdict?: Verdict | undefined
+  source?: SubmissionSource | undefined
+  delivered?: boolean | undefined
+  limit?: number | undefined
+  cursor?: string | undefined
 }
 
 export interface ListSubmissionsResult {
@@ -78,7 +78,7 @@ export interface ListSubmissionsResult {
 export interface ListBySourceInput {
   source: SubmissionSource
   // Inclusive lower bound on received_at (UTC ISO string, same format as stored).
-  since?: string
+  since?: string | undefined
   limit: number
 }
 

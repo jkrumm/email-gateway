@@ -22,7 +22,10 @@ export const SUPPRESSION_PAGE_SIZE = 100
 type SesSuppressionClient = Pick<SESv2Client, 'send'>
 
 export interface SesSuppressions {
-  list(input?: { reason?: SuppressionReason; cursor?: string }): Promise<SuppressionPage>
+  list(input?: {
+    reason?: SuppressionReason | undefined
+    cursor?: string | undefined
+  }): Promise<SuppressionPage>
   // Removes an address from the account-level suppression list. SES throws a
   // NotFoundException (name "NotFoundException") for an address not on it.
   remove(email: string): Promise<void>

@@ -90,10 +90,10 @@ function lastEventFor(
 function ownTimestampOf(
   eventType: string,
   parts: {
-    bounce?: { timestamp?: string }
-    delivery?: { timestamp?: string }
-    complaint?: { timestamp?: string }
-    deliveryDelay?: { timestamp?: string }
+    bounce?: { timestamp?: string | undefined } | undefined
+    delivery?: { timestamp?: string | undefined } | undefined
+    complaint?: { timestamp?: string | undefined } | undefined
+    deliveryDelay?: { timestamp?: string | undefined } | undefined
   },
 ): string | undefined {
   switch (eventType) {

@@ -136,7 +136,15 @@ function TripField({ label, value }: { label: string; value: string }) {
   )
 }
 
-function GuestRow({ label, value, href }: { label: string; value: string; href?: string }) {
+function GuestRow({
+  label,
+  value,
+  href,
+}: {
+  label: string
+  value: string
+  href?: string | undefined
+}) {
   return (
     <Section style={{ padding: '16px 0' }}>
       <Row>

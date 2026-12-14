@@ -122,7 +122,7 @@ export function createApiRoutes({
   // When set, a same-origin request carrying the /app session cookie is
   // accepted as an alternative to the bearer — that is how the browser client
   // reads data. The bearer contract for agents is unchanged.
-  session?: { secret: string; now?: () => number }
+  session?: { secret: string; now?: (() => number) | undefined } | undefined
   // The write connection the send/test-send transaction helper wraps; defaults
   // to the production mail.sqlite singleton and matches the repos above.
   db?: Database

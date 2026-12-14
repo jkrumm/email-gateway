@@ -104,7 +104,7 @@ describe('decide', () => {
       const { model } = fakeJevModel(() => ({
         answers: { verdict: rawAnswers.verdict },
         warnings: [],
-        providerMetadata,
+        ...(providerMetadata === undefined ? {} : { providerMetadata }),
       }))
 
       const { answers } = await decide({
@@ -209,7 +209,7 @@ describe('decide usage', () => {
       const { model } = fakeJevModel(() => ({
         answers: { is_spam: rawAnswers.is_spam },
         warnings: [],
-        providerMetadata,
+        ...(providerMetadata === undefined ? {} : { providerMetadata }),
       }))
 
       const { usage } = await decide({

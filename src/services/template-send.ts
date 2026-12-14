@@ -18,8 +18,8 @@ export interface EnqueueTemplateSendInput {
   subject: string
   templateProps: unknown
   requestedBy: string
-  replyTo?: string
-  from?: string
+  replyTo?: string | undefined
+  from?: string | undefined
   // The mail carries a secret (an auth code): the job's errors are reduced to
   // a name and its payload is wiped when it ends.
   sensitiveSubject?: boolean

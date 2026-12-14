@@ -323,7 +323,7 @@ export function createJobQueue({ db, claimedBy }: { db: Database; claimedBy: str
     return id
   }
 
-  function claimNextRow({ kinds, now }: { kinds?: string[]; now: Date }): {
+  function claimNextRow({ kinds, now }: { kinds?: string[] | undefined; now: Date }): {
     id: string
     kind: string
     payloadJson: string

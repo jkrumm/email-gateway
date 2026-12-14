@@ -93,7 +93,7 @@ export function importLegacySubmissions({
 }: {
   oldDb: Database
   newDb: Database
-  jobs?: JobQueue
+  jobs?: JobQueue | undefined
 }): ImportLegacyResult {
   const oldSubmissions = createSubmissionsRepo(oldDb)
   const newSubmissions = createMailSubmissionsRepo(newDb)

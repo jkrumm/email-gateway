@@ -7,8 +7,7 @@
     "types": ["bun"],
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,
-    // Off: 56 errors at basalt-config 1.0.0 (optional props passed as possibly undefined); filed on basalt-server.
-    "exactOptionalPropertyTypes": false,
+    "exactOptionalPropertyTypes": true,
     // Off: 64 errors at basalt-config 1.0.0 (process.env.X and similar index-signature reads); filed on basalt-server.
     "noPropertyAccessFromIndexSignature": false
   },
