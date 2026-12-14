@@ -184,6 +184,8 @@ Spans (all attributes are names, outcomes and counts — never an address, subje
 | `ses.send`                 | client | `email.template`, `email.source`, `outcome`; on failure the error name only                                                                                                     |
 | `llm.classify` / `llm.jev` | client | `llm.model`, `outcome`, `llm.latency_ms`, `llm.input_tokens`, `llm.output_tokens`, `llm.cache_read_tokens`; on failure the error name only                                      |
 
+The server span is basalt-server's `requestSpan`: an inbound W3C `traceparent` becomes its parent, and one marked unsampled (`-00`) records no spans for that request. A thrown 5xx adds an `exception` event with the error name. A body that fails to parse (400) is named by the method alone.
+
 Log events (OTLP log records, body = name, no stdout line; stamped with the active trace and span id):
 
 | Event              | Attributes                                                         |

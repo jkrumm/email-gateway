@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { Database } from 'bun:sqlite'
+import type { Database } from 'bun:sqlite'
+import { openSqlite } from 'basalt-server/sqlite'
 import { runMigrations } from './migrations'
 
 /**
@@ -12,10 +13,8 @@ export function openDatabase(path: string): Database {
     mkdirSync(dirname(path), { recursive: true })
   }
 
-  const database = new Database(path, { create: true })
-  database.run('PRAGMA journal_mode = WAL')
-  database.run('PRAGMA busy_timeout = 5000')
-  database.run('PRAGMA foreign_keys = ON')
+  // 5 s, not the helper's 10: a queue write sits inside the send routes' callers' 7 s abort.
+  const database = openSqlite(path, { busyTimeoutMs: 5000 })
   // A delete overwrites its bytes with zeros: /privacy promises deleted data is gone.
   database.run('PRAGMA secure_delete = ON')
   runMigrations(database)

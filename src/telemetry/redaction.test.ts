@@ -3,7 +3,7 @@ import { Elysia } from 'elysia'
 import { createSesSendProvider } from '../providers/ses/send'
 import { createShutterflowRoutes } from '../routes/shutterflow'
 import { createRouteHarness } from '../test/route-harness'
-import { httpTelemetry } from './http'
+import { requestTelemetry } from './http'
 import { SpanStatusCode } from 'basalt-server/telemetry'
 import { recordTelemetry } from '../test/telemetry'
 
@@ -28,7 +28,7 @@ async function postCode({ sesFails }: { sesFails: boolean }) {
   })
   const key = process.env['SHUTTERFLOW_SECRET_KEY'] ?? ''
   const app = new Elysia()
-    .use(httpTelemetry())
+    .use(requestTelemetry())
     .use(createShutterflowRoutes({ secretKey: key, outbox }))
 
   const capture = recordTelemetry()

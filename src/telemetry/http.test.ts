@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { Elysia, status } from 'elysia'
 import { createApp } from '../app'
-import { httpTelemetry } from './http'
+import { requestTelemetry } from './http'
+import { withSpan } from './otel'
 import { SpanKind, SpanStatusCode } from 'basalt-server/telemetry'
 import type { RecordedSpan } from 'basalt-server/test'
 import { recordTelemetry } from '../test/telemetry'
@@ -11,7 +12,7 @@ const attr = (span: RecordedSpan, key: string) => span.attributes[key]
 function testApp() {
   const sub = new Elysia({ prefix: '/sub' }).get('/items/:id', ({ params }) => ({ id: params.id }))
   return new Elysia()
-    .use(httpTelemetry())
+    .use(requestTelemetry())
     .get('/health', () => ({ ok: true }))
     .use(sub)
     .get('/bad-request', ({ set }) => {
@@ -28,7 +29,7 @@ function testApp() {
     })
 }
 
-// Elysia runs onAfterResponse after the response has been handed back.
+// Lets anything the request left running finish before the recording stops.
 const settle = () => Bun.sleep(5)
 
 async function spansFor(path: string, init?: RequestInit) {
@@ -39,7 +40,7 @@ async function spansFor(path: string, init?: RequestInit) {
   return { response, spans: capture.spans }
 }
 
-describe('httpTelemetry', () => {
+describe('requestTelemetry', () => {
   test('one server span per request with method, route pattern and status', async () => {
     const { response, spans } = await spansFor('/sub/items/4711?token=secret')
 
@@ -108,6 +109,28 @@ describe('httpTelemetry', () => {
     expect(attr(spans[0]!, 'http.route')).toBeUndefined()
     expect(spans[0]!.status.code).toBe(SpanStatusCode.UNSET)
     expect(JSON.stringify(spans)).not.toContain('wp-login')
+  })
+
+  test('an inbound traceparent becomes the span parent, also for the spans below it', async () => {
+    const traceId = '0af7651916cd43dd8448eb211c80319c'
+    const app = new Elysia().use(requestTelemetry()).get('/work', async () => {
+      await withSpan('handler', {}, async () => {})
+      return 'ok'
+    })
+
+    const capture = recordTelemetry()
+    await app.handle(
+      new Request('http://localhost/work', {
+        headers: { traceparent: `00-${traceId}-b7ad6b7169203331-01` },
+      }),
+    )
+    await settle()
+    capture.stop()
+
+    const server = capture.spans.find((span) => span.name === 'GET /work')
+    const child = capture.spans.find((span) => span.name === 'handler')
+    expect(server).toMatchObject({ traceId, parentSpanId: 'b7ad6b7169203331' })
+    expect(child).toMatchObject({ traceId, parentSpanId: server!.spanId })
   })
 
   test('/health records no span', async () => {

@@ -103,19 +103,6 @@ interface InternalSpanData {
 }
 
 const currentSpan = new AsyncLocalStorage<InternalSpanData>()
-const publicSpans = new WeakMap<InternalSpanData, Span>()
-const spanData = new WeakMap<Span, InternalSpanData>()
-
-const NOOP_SPAN: Span = {
-  traceId: '',
-  spanId: '',
-  setName() {},
-  setAttributes() {},
-  setStatus() {},
-  recordException() {},
-  addEvent() {},
-  end() {},
-}
 
 function createSpanData(
   name: string,
@@ -152,8 +139,6 @@ function createSpanData(
 }
 
 function toPublicSpan(data: InternalSpanData): Span {
-  const cached = publicSpans.get(data)
-  if (cached) return cached
   const span: Span = {
     traceId: data.traceId,
     spanId: data.spanId,
@@ -186,15 +171,7 @@ function toPublicSpan(data: InternalSpanData): Span {
       exportSpan(data)
     },
   }
-  publicSpans.set(data, span)
-  spanData.set(span, data)
   return span
-}
-
-/** The currently active span (via `withSpan`/`withRootSpan`/`activateSpan`), or a no-op span. */
-export function getActiveSpan(): Span {
-  const data = currentSpan.getStore()
-  return data ? toPublicSpan(data) : NOOP_SPAN
 }
 
 async function runInSpan<T>(data: InternalSpanData, fn: (span: Span) => Promise<T>): Promise<T> {
@@ -251,10 +228,8 @@ export function withRootSpan<T>(
 }
 
 /**
- * A span that is not bound to a callback — for lifecycle hooks (Elysia's onRequest /
- * onAfterResponse) where start and end happen in different functions. The caller must
- * `end()` it; call `activateSpan` to make it the active span for the rest of the async
- * flow so spans and logs created below it link to it.
+ * A span that is not bound to a callback, for work whose start and end happen apart. The caller must
+ * `end()` it.
  */
 export function startSpan(
   name: string,
@@ -262,16 +237,6 @@ export function startSpan(
   kind: SpanKind = 'internal',
 ): Span {
   return toPublicSpan(createSpanData(name, kind, attrs))
-}
-
-/**
- * Make `span` the active span for the remainder of the current async flow (`enterWith`).
- * Verified on Bun against Elysia's onRequest hook: the store follows the request's own
- * continuation and does not leak into other requests or timers.
- */
-export function activateSpan(span: Span): void {
-  const data = spanData.get(span)
-  if (data) currentSpan.enterWith(data)
 }
 
 // ── Hand-off to the OpenTelemetry API ────────────────────────────────────────

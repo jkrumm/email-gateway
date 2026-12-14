@@ -2,15 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { SpanStatusCode } from 'basalt-server/telemetry'
 import type { RecordedSpan } from 'basalt-server/test'
 import { recordTelemetry } from '../test/telemetry'
-import {
-  activateSpan,
-  emitOtelLog,
-  getActiveSpan,
-  startSpan,
-  traceIdFromJobId,
-  withRootSpan,
-  withSpan,
-} from './otel'
+import { emitOtelLog, traceIdFromJobId, withRootSpan, withSpan } from './otel'
 
 // Spans and logs are observed through basalt-server's recording providers: what the real code path emits.
 
@@ -79,21 +71,6 @@ describe('span context propagation', () => {
     expect(a.parentSpanId).toBe(rootSpanId)
     expect(b.parentSpanId).toBe(rootSpanId)
     expect(a.spanId).not.toBe(b.spanId)
-  })
-
-  test('activateSpan makes a detached span the parent for the rest of the flow', async () => {
-    const capture = recordTelemetry()
-    // A fresh async flow, as a request handler would have.
-    await (async () => {
-      const span = startSpan('GET', {}, 'server')
-      activateSpan(span)
-      expect(getActiveSpan().spanId).toBe(span.spanId)
-      await withSpan('handler', {}, async () => {})
-      span.end()
-    })()
-    capture.stop()
-
-    expect(byName(capture.spans, 'handler').parentSpanId).toBe(byName(capture.spans, 'GET').spanId)
   })
 })
 

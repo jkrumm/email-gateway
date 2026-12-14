@@ -11,7 +11,7 @@ import { webRoutes } from './web/plugin'
 import { apiRoutes } from './api/plugin'
 import { env } from './env'
 import { hostAllowed } from './host-gate'
-import { httpTelemetry } from './telemetry/http'
+import { requestTelemetry } from './telemetry/http'
 
 export interface CreateAppOptions<
   TWeb extends AnyElysia = typeof webRoutes,
@@ -44,8 +44,8 @@ export function createApp<
 
   return (
     new Elysia()
-      // First, so its global hooks span every route below (skips /health).
-      .use(httpTelemetry())
+      // First, so its global hooks cover every route below (skips /health).
+      .use(requestTelemetry())
       // Elysia 2 answers a GET route's HEAD with 404; a HEAD probe of /health must stay 200.
       .use(autoHead())
       // Public (no bearer, reachable on the tunnel) for Uptime Kuma's liveness
