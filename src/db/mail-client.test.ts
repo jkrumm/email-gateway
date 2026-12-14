@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { openDatabase } from './client'
 import { openMailDatabase } from './mail-client'
 
 describe('openMailDatabase', () => {
@@ -39,4 +40,12 @@ describe('openMailDatabase', () => {
       .get()!.count
     expect(tableCount).toBe(1)
   })
+})
+
+test('both stores open with foreign keys, secure delete and the 5 s busy timeout', () => {
+  for (const db of [openDatabase(':memory:'), openMailDatabase(':memory:')]) {
+    expect(db.query('PRAGMA foreign_keys').get()).toEqual({ foreign_keys: 1 })
+    expect(db.query('PRAGMA secure_delete').get()).toEqual({ secure_delete: 1 })
+    expect(db.query('PRAGMA busy_timeout').get()).toEqual({ timeout: 5000 })
+  }
 })
