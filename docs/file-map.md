@@ -8,7 +8,7 @@
   `log.ts` the `log.info/warn/error` wrapper every `src/` console call goes
   through (stdout unchanged, OTLP record additive) plus `log.event(name, attrs)`
   for the metric-style events; `http.ts` mounts basalt-server's `requestSpan` for each
-  request's server span and adds the error type of a thrown 5xx. Call sites never touch the API directly. New code logs via
+  request's server span (the error type of a thrown 5xx, and unsampled traces kept on the public door, come from it). Call sites never touch the API directly. New code logs via
   `log`, never `console.*`, and puts only names/outcomes/counts on a span.
 - `src/index.ts` boot and drain as basalt-server lifecycle steps (environment, telemetry, migrations, composition, listener, schedules: `startJobSystem` in `src/jobs/register.ts`); `src/index.test.ts` boots the real process;
   `src/app.ts` mounts routes; `src/env.ts` zod env (parsed at import — modules

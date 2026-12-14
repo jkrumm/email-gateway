@@ -69,14 +69,14 @@ describe('requestTelemetry', () => {
     expect(json).not.toContain('session=abc')
   })
 
-  test('5xx from a thrown error -> error status with the exception, scrubbed', async () => {
+  test('5xx from a thrown error -> error status with its error type, never the message', async () => {
     const { response, spans } = await spansFor('/boom')
 
     expect(response.status).toBe(500)
     const [span] = spans
     expect(span!.status.code).toBe(SpanStatusCode.ERROR)
     expect(attr(span!, 'http.response.status_code')).toBe(500)
-    expect(span!.events?.[0]?.name).toBe('exception')
+    expect(attr(span!, 'error.type')).toBe('Error')
     expect(JSON.stringify(spans)).not.toContain('guest@example.com')
   })
 
@@ -131,6 +131,24 @@ describe('requestTelemetry', () => {
     const child = capture.spans.find((span) => span.name === 'handler')
     expect(server).toMatchObject({ traceId, parentSpanId: 'b7ad6b7169203331' })
     expect(child).toMatchObject({ traceId, parentSpanId: server!.spanId })
+  })
+
+  test('an unsampled inbound traceparent still records the public door span', async () => {
+    const traceId = '0af7651916cd43dd8448eb211c80319c'
+    const app = new Elysia().use(requestTelemetry()).get('/work', () => 'ok')
+
+    const capture = recordTelemetry()
+    await app.handle(
+      new Request('http://localhost/work', {
+        headers: { traceparent: `00-${traceId}-b7ad6b7169203331-00` },
+      }),
+    )
+    await settle()
+    capture.stop()
+
+    expect(capture.spans).toMatchObject([
+      { name: 'GET /work', traceId, parentSpanId: 'b7ad6b7169203331' },
+    ])
   })
 
   test('/health records no span', async () => {

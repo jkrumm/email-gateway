@@ -175,7 +175,7 @@ OpenTelemetry traces and trace-linked logs for `service.name` `email-gateway`, e
 
 The resource carries `service.name`, `service.namespace` (`email-gateway`), `deployment.environment.name` (`APP_ENV`), `service.version` (the short `GIT_SHA`; omitted in dev) and `host.name`. There is no way to add resource attributes by environment.
 
-Spans (all attributes are names, outcomes and counts — never an address, subject, body, auth code, message id, header, query string or prompt; a failed span's status text and its `exception` event carry the error name only, never the message or stack):
+Spans (all attributes are names, outcomes and counts — never an address, subject, body, auth code, message id, header, query string or prompt; a failed span's `exception` event or server `error.type` carries the error name only, never the message or stack):
 
 | Span                       | Kind   | Attributes                                                                                                                                                                      |
 | -------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -184,7 +184,7 @@ Spans (all attributes are names, outcomes and counts — never an address, subje
 | `ses.send`                 | client | `email.template`, `email.source`, `outcome`; on failure the error name only                                                                                                     |
 | `llm.classify` / `llm.jev` | client | `llm.model`, `outcome`, `llm.latency_ms`, `llm.input_tokens`, `llm.output_tokens`, `llm.cache_read_tokens`; on failure the error name only                                      |
 
-The server span is basalt-server's `requestSpan`: an inbound W3C `traceparent` becomes its parent, and one marked unsampled (`-00`) records no spans for that request. A thrown 5xx adds an `exception` event with the error name. A body that fails to parse (400) is named by the method alone.
+The server span is basalt-server's `requestSpan`: an inbound W3C `traceparent` becomes its parent, and the public door records its span even when the caller marked the trace unsampled (`-00`; `ignoreRemoteUnsampled`). A thrown 5xx sets `error.type` to the error's class name. A body that fails to parse (400) is named by the method alone.
 
 Log events (OTLP log records, body = name, no stdout line; stamped with the active trace and span id):
 
