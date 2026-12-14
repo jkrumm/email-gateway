@@ -11,14 +11,16 @@
     "typescript/unbound-method": "off",
     // Off: 117 findings at basalt-config 1.0.0 (test fakes and typed Eden responses); filed on basalt-server.
     "typescript/no-unsafe-type-assertion": "off",
+    "typescript/no-base-to-string": "error",
     // Off: 41 findings at basalt-config 1.0.0 (test helpers and handlers); filed on basalt-server.
     "unicorn/consistent-function-scoping": "off"
   },
   "overrides": [
     {
       // Tests await mocks, spread fakes and use inline fallbacks on purpose.
-      "files": ["**/*.test.ts", "**/*.test.tsx"],
+      "files": ["**/*.test.ts", "**/*.test.tsx", "**/test/**"],
       "rules": {
+        "typescript/no-base-to-string": "off",
         "typescript/await-thenable": "off",
         "typescript/no-misused-spread": "off",
         "unicorn/no-useless-fallback-in-spread": "off",
