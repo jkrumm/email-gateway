@@ -9,7 +9,7 @@
   "rules": {
     // The unbound-method pattern is used on purpose across the repo.
     "typescript/unbound-method": "off",
-    // Off: 117 findings at basalt-config 1.0.0 (test fakes and typed Eden responses); filed on basalt-server.
+    // Off: 18 findings in 13 files (unknown job payloads and templates cast to a type, createApp's generic seams, the Jev answer map); see package.json basaltServer.doctor.allow.
     "typescript/no-unsafe-type-assertion": "off",
     "typescript/no-base-to-string": "error",
     // Off: 41 findings at basalt-config 1.0.0 (test helpers and handlers); filed on basalt-server.

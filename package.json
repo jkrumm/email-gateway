@@ -73,11 +73,13 @@
       "exactOptionalPropertyTypes": true,
       "noPropertyAccessFromIndexSignature": true,
       "no-base-to-string": true,
-      "effect": true
+      "effect": true,
+      "no-unsafe-type-assertion": true
     },
     "doctor": {
       "allow": {
-        "strict:effect": "not on Effect: 53 async and 65 Date reads in src and scripts outside tests (ripgrep count), plain async I/O; the Effect move is more than a day"
+        "strict:effect": "not on Effect: 53 async and 65 Date reads in src and scripts outside tests (ripgrep count), plain async I/O; the Effect move is more than a day",
+        "strict:no-unsafe-type-assertion": "18 casts in 13 files: unknown job payloads and template props cast to a type (decoding changes which stored rows are accepted), createApp's generic seams, the Jev answer map: more than a day"
       }
     }
   }
