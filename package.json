@@ -69,13 +69,7 @@
   },
   "packageManager": "bun@1.4.3",
   "basaltServer": {
-    "strict": {
-      "exactOptionalPropertyTypes": true,
-      "noPropertyAccessFromIndexSignature": true,
-      "no-base-to-string": true,
-      "effect": true,
-      "no-unsafe-type-assertion": true
-    },
+    "strict": true,
     "doctor": {
       "allow": {
         "strict:effect": "not on Effect: 53 async and 65 Date reads in src and scripts outside tests (ripgrep count), plain async I/O; the Effect move is more than a day",
