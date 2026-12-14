@@ -18,14 +18,18 @@
   "overrides": [
     {
       // Tests await mocks, spread fakes and use inline fallbacks on purpose.
-      "files": ["**/*.test.ts", "**/*.test.tsx", "**/test/**"],
+      "files": ["**/*.test.ts", "**/*.test.tsx"],
       "rules": {
-        "typescript/no-base-to-string": "off",
         "typescript/await-thenable": "off",
         "typescript/no-misused-spread": "off",
         "unicorn/no-useless-fallback-in-spread": "off",
         "no-console": "off"
       }
+    },
+    {
+      // The shared test helpers under test/ are outside the no-base-to-string flag, like the test files.
+      "files": ["**/test/**"],
+      "rules": { "typescript/no-base-to-string": "off" }
     },
     {
       // Edge folders that are not src/http: the routes, the /api and /app plugins, the guards that read a request, and
