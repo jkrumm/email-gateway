@@ -1,7 +1,7 @@
 {
   "format": 1,
   "profile": "app",
-  "version": "3.29.0",
+  "version": "3.30.0",
   "roots": {
     "client/src": "app"
   },
@@ -24,7 +24,7 @@
     ".claude/skills/basalt-charts/references/advanced.md": "b282f94a77d2da503b9105dd4cc01d0a89ee351a63b79d955c881757247c4907",
     ".claude/skills/basalt-charts/references/custom-marks.md": "1d5edf5025dfe3f61dc33835574766a9de8031e3606b4cd2b718811b254fa9ba",
     ".claude/skills/basalt-charts/references/linked-parts.md": "c221f1d959da0cf9e6991aa8f22e137e1247ed5dbd12940834e9f11b6d7f6aee",
-    ".claude/skills/basalt-charts/SKILL.md": "5d72ca59e739942af6c1e57f0e9277f1df60ff6c5be8422245dca2dd51821bea",
+    ".claude/skills/basalt-charts/SKILL.md": "b51cb7beeaab8878e2a69092d12bc92e16c4506d101b491a9eee429b8fac8679",
     ".claude/skills/basalt-design/references/ai.md": "b721eeb4bd573b0300812fb43ea635720b7c932164fa3566756a865ad39ce798",
     ".claude/skills/basalt-design/references/anti-defaults.md": "547db539053365b8c3966c8355548bda200a7b3c148d355a7904b418b21e1426",
     ".claude/skills/basalt-design/references/cards.md": "733c29317a2bf1e11a876e7f653ef9ba977107f643f0c28285a8c01f399c6a2c",
