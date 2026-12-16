@@ -1,6 +1,10 @@
-import { describe, expect, test } from 'bun:test'
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { Elysia, status } from 'elysia'
 import { createApp } from '../app'
+import { createWebRoutes } from '../web/plugin'
 import { requestTelemetry } from './http'
 import { withSpan } from './otel'
 import { SpanKind, SpanStatusCode } from 'basalt-server/telemetry'
@@ -156,6 +160,51 @@ describe('requestTelemetry', () => {
 
     expect(response.status).toBe(200)
     expect(spans).toEqual([])
+  })
+
+  describe('built SPA files', () => {
+    let dir = ''
+    let app: { handle: (request: Request) => Response | Promise<Response> }
+
+    const record = async (path: string) => {
+      const capture = recordTelemetry()
+      const response = await app.handle(new Request(`http://localhost${path}`))
+      await settle()
+      capture.stop()
+      return { response, spans: capture.spans }
+    }
+
+    beforeAll(async () => {
+      dir = await mkdtemp(join(tmpdir(), 'eg-telemetry-'))
+      await mkdir(join(dir, 'assets'), { recursive: true })
+      await writeFile(join(dir, 'index.html'), '<!doctype html><div>app</div>')
+      await writeFile(join(dir, 'assets', 'app-ABC123.js'), "console.log('x')")
+      const built = new Elysia().use(requestTelemetry()).use(
+        createWebRoutes({
+          password: 'local-admin-pass-123',
+          cookieSecret: 'test-cookie-secret-1234567890',
+          assets: dir,
+        }),
+      )
+      await built.modules
+      app = built
+    })
+
+    afterAll(async () => {
+      if (dir) await rm(dir, { recursive: true })
+    })
+
+    test('a hashed asset answers 200 and records no span', async () => {
+      const { response, spans } = await record('/app/assets/app-ABC123.js')
+
+      expect(response.status).toBe(200)
+      expect(spans).toEqual([])
+    })
+
+    test('the SPA entry and the session route stay traced', async () => {
+      expect((await record('/app')).spans.map((s) => s.name)).toEqual(['GET /app'])
+      expect((await record('/app/session')).spans).toHaveLength(1)
+    })
   })
 
   test("the real app's hooks also cover mounted plugins and skip /health", async () => {
