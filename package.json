@@ -10,7 +10,6 @@
     "dev": "secrets-run run --env-file=.env.tpl -- bun run --watch src/index.ts",
     "email": "email dev --dir src/emails",
     "seed:demo": "bun run scripts/seed-demo.ts",
-    "import-legacy": "bun run scripts/import-legacy.ts",
     "typecheck": "bun run --cwd client tsr generate && tsc --noEmit && bun run client:typecheck",
     "managed": "basalt-ui sync --check && basalt-ui doctor",
     "client:typecheck": "cd client && bun run typecheck",

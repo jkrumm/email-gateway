@@ -114,11 +114,9 @@
     are the domain repos over that schema (same `createXRepo(db)`/`XRepo` shape
     as the repos below; `send-log.ts` also owns `send_events`:
     `recordProviderEvent`, `listSendEvents`, `getSendStats`).
-- `src/db/` (the old `email-gateway.sqlite` store, kept only for
-  `scripts/import-legacy.ts` and the retention prune `legacy-prune.ts`) `client.ts` (`openDatabase`: pragmas, migrations), `reclaim.ts` (VACUUM + WAL truncate, both stores),
-  `migrations.ts`, `submissions.ts` + `jev-queue.ts` (the queue module
-  `submissions.ts` still depends on) — every other old-store repo
-  (`emails.ts`, `imap-state.ts`, `sync-state.ts`) is deleted
+- `src/db/` (the old `email-gateway.sqlite` store, kept for the retention prune `legacy-prune.ts` only) `client.ts` (`openDatabase`: pragmas, migrations), `reclaim.ts` (VACUUM + WAL truncate, both stores),
+  `migrations.ts` — every old-store repo
+  (submissions, the Jev queue, `emails.ts`, `imap-state.ts`, `sync-state.ts`) is deleted
 - `client/` the Vite 8 + React 19 + basalt-ui SPA (a Bun workspace of the root
   package — one hoisted `node_modules` and lockfile, so the client's `elysia`
   and the server's are the same instance and Eden's `App` type resolves;
@@ -141,8 +139,7 @@
   `createApp`'s scoped `.guard`) — a mismatching Host 404s `/app`, `/api` while the send routes and `/health` stay on any Host.
 - `src/api/plugin.ts` bearer JSON API over the send views (`POST /api/sends`, `GET /api/submissions`, `GET /api/templates`, `GET /api/templates/:id/preview`, `POST /api/templates/:id/test-send`, `GET /api/send-log`, `GET /api/sends/stats`, `GET /api/sends/:id`, `GET /api/ses/account`, `GET /api/ses/suppressions`, `DELETE /api/ses/suppressions/:email`, `GET /api/stats`, `GET /api/jobs/:id`); a same-origin request carrying the valid `/app` session cookie is accepted as an alternative to the bearer (the browser client's door) — bearer semantics for agents are unchanged. Injectable deps default to the production singletons (`createApiRoutes`'s own DI style). `src/test/` fakes and setup;
   `scripts/seed-demo.ts` (submissions-only fixtures for the old store),
-  `scripts/import-legacy.ts` (one-shot: old store's `submissions` →
-  `mail.sqlite`), `scripts/ses-provision.ts` (Wave 13: idempotent AWS-CLI provisioning of the SES identities, configuration set, SNS topic and send-only IAM user; prints DNS records, never applies them), `scripts/backup.ts` + `scripts/backup.sh` (Wave 9: VACUUM
+  `scripts/ses-provision.ts` (Wave 13: idempotent AWS-CLI provisioning of the SES identities, configuration set, SNS topic and send-only IAM user; prints DNS records, never applies them), `scripts/backup.ts` + `scripts/backup.sh` (Wave 9: VACUUM
   INTO snapshot + off-box rsync — runs on the VPS via cron, not from a dev
   checkout; see `docs/vps-cutover.md`)
 - The mail core is not in this repo: it lives in the argo repo's `apps/mail-core`. The prompts and helpers it took from `src/` are copies in its own `src/shared/`; an edit under `src/` here does not reach it.

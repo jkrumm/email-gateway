@@ -1,10 +1,7 @@
 import type { Database } from 'bun:sqlite'
 
 // Repo for the new `submissions` table in mail.sqlite (docs/architecture.md
-// §Lean store) — distinct from the old src/db/submissions.ts, which stays
-// targeting email-gateway.sqlite untouched. Named `mail-submissions.ts` so
-// nothing accidentally imports the wrong one. Unlike the old table, this one
-// carries no jev_status/jev_attempts/queue columns — that state lives in
+// §Lean store). Unlike the old table, this one carries no jev_status/jev_attempts/queue columns — that state lives in
 // `jobs` (kind `jev_submission`, subject_key = submission id), owned by a
 // later brief.
 

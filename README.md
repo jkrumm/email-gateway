@@ -120,7 +120,7 @@ bun run client:dev      # Vite dev server on 5173, proxying /api and the /app se
 - `SES_REGION`, `SES_ACCESS_KEY_ID`, `SES_SECRET_ACCESS_KEY`, `SES_CONFIGURATION_SET` — **required**; Amazon SES is the only send provider (§Amazon SES). Credentials are passed to the client explicitly, never from the ambient AWS chain. Missing any of the four fails startup.
 - `SES_SNS_TOPIC_ARN` — optional; the one SNS topic `POST /webhooks/ses` accepts (must be in `SES_REGION`). Unset → the webhook path 404s.
 
-`bun run seed:demo` (refuses to run with `NODE_ENV=production`) seeds `$DATA_DIR`'s `mail.sqlite` with fake spam-filter submissions for exploring the Submissions page locally. `bun run import-legacy` (`scripts/import-legacy.ts`) is the one-shot legacy import — see §Storage below.
+`bun run seed:demo` (refuses to run with `NODE_ENV=production`) seeds `$DATA_DIR`'s `mail.sqlite` with fake spam-filter submissions for exploring the Submissions page locally.
 
 ## Amazon SES
 
@@ -217,15 +217,11 @@ Two SQLite databases, both opened with `bun:sqlite`, live side by side in `$DATA
 
 Migration 12 dropped the mail tables (`accounts`, `messages`, `classifications`, `topics` and their dependents); the mail itself lives in the mail core.
 
-- `${DATA_DIR}/email-gateway.sqlite` — the old store (`src/db/migrations.ts`), kept only for `src/db/submissions.ts`'s one remaining legitimate caller, `scripts/import-legacy.ts` (below). Its only other writer is the retention job, which deletes its submissions and mails older than 180 days (`src/db/legacy-prune.ts`); the file itself is never deleted by code.
+- `${DATA_DIR}/email-gateway.sqlite` — the old store (`src/db/migrations.ts`), kept until the owner deletes it (D4, `docs/architecture.md`). Nothing writes to it but the retention job, which still prunes its submissions and mails older than 180 days (`src/db/legacy-prune.ts`); the file itself is never deleted by code.
 
 New env var:
 
 - `DATA_DIR` — directory for both SQLite files. Defaults to `./data`. In the Docker image this is `/data`.
-
-### One-shot legacy import
-
-`bun run import-legacy` (`scripts/import-legacy.ts`) copies every row of the old store's `submissions` table into the new one, preserving the original `id` and `received_at` exactly (D4: `submissions` is the one table that can't be rebuilt from the providers). It reads the old file through `src/db/submissions.ts`'s repo, paginating every page; writes with `INSERT OR IGNORE` on `id`, so running it again is a safe no-op for rows already imported; and never modifies or deletes the old file (the retention job prunes it). Not run automatically — invoke it once, explicitly, during the cutover: `bun run scripts/import-legacy.ts [oldPath] [newPath]` (defaults to `$DATA_DIR/email-gateway.sqlite` and `$DATA_DIR/mail.sqlite`).
 
 ## Jobs
 
