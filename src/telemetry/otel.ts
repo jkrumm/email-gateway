@@ -1,8 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import {
   context,
-  logs,
-  SeverityNumber,
+  createLog,
   SpanKind as OtelSpanKind,
   SpanStatusCode,
   startRootSpan,
@@ -64,10 +63,9 @@ const nowMs = (): number => performance.timeOrigin + performance.now()
 
 // ── Span ─────────────────────────────────────────────────────────────────────
 
-export type SpanKind = 'internal' | 'server' | 'client'
+export type SpanKind = 'internal' | 'client'
 const KIND: Record<SpanKind, OtelSpanKind> = {
   internal: OtelSpanKind.INTERNAL,
-  server: OtelSpanKind.SERVER,
   client: OtelSpanKind.CLIENT,
 }
 
@@ -264,11 +262,8 @@ function exportSpan(data: InternalSpanData): void {
   }
 }
 
-const SEVERITY: Record<LogSeverity, { number: SeverityNumber; text: string }> = {
-  info: { number: SeverityNumber.INFO, text: 'INFO' },
-  warn: { number: SeverityNumber.WARN, text: 'WARN' },
-  error: { number: SeverityNumber.ERROR, text: 'ERROR' },
-}
+// Record only, no console line: as before, the line is the caller's. Emits in the context active at the call.
+const otelLog = createLog({ scope: SCOPE, console: false })
 
 /**
  * Emits one log record, linked to the active span so the line is reachable from its trace.
@@ -282,13 +277,9 @@ export function emitOtelLog(
 ): void {
   try {
     const active = currentSpan.getStore()
-    logs.getLogger(SCOPE).emit({
-      severityNumber: SEVERITY[severity].number,
-      severityText: SEVERITY[severity].text,
-      body,
+    context.with(active ? trace.setSpan(context.active(), active.otel) : context.active(), () => {
       // The SDK drops an Error before any processor sees it, so fields are mapped here.
-      attributes: toAttributes(fields),
-      context: active ? trace.setSpan(context.active(), active.otel) : context.active(),
+      otelLog[severity](body, toAttributes(fields))
     })
   } catch (err) {
     console.warn('[otel] failed to emit log record:', err)
