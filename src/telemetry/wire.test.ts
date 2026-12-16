@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { emitOtelLog, withSpan } from './otel'
+import { withSpan } from 'basalt-server/telemetry'
+import { emitOtelLog } from './otel'
 import { startRedactedTelemetry } from './start'
 
 // What leaves the process: the real providers of basalt-server, a collector that is a local listener. The redaction
@@ -25,7 +26,13 @@ describe('the OTLP wire', () => {
     try {
       await withSpan(
         'ses.send',
-        { 'email.template': 'shutterflow-code', to: 'guest@example.com', code: '482913' },
+        {
+          attributes: {
+            'email.template': 'shutterflow-code',
+            to: 'guest@example.com',
+            code: '482913',
+          },
+        },
         async () => {
           emitOtelLog('send.result', { status: 'sent', note: 'ping guest@example.com' })
         },

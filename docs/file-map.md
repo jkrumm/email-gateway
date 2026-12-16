@@ -1,14 +1,14 @@
 # File map
 
-- `src/telemetry/` (the one OTel module; the exporter is basalt-server's, started in `src/index.ts`): `otel.ts` span model on
-  `AsyncLocalStorage` over the OpenTelemetry API (`withSpan`, `withRootSpan`, `startSpan`),
+- `src/telemetry/` (the one OTel module; the exporter is basalt-server's, started in `src/index.ts`): `otel.ts` the job root span
+  (`withRootSpan` on basalt-server's `startRootSpan`, `traceIdFromJobId`) and `emitOtelLog`; other spans are the package's `withSpan` or the tracer's own;
   tests read its spans and logs through `src/test/telemetry.ts` (basalt-server's `recordingTelemetry`);
   `otel-format.ts` the pure parts (header parsing,
-  `severityFor`, and the redaction: `isSensitiveKey`, `scrubText`); `start.ts` starts telemetry with the log record redaction processor (`logRecordProcessors`, which the test recorder runs too); `wire.test.ts` reads the bytes a real exporter sends;
+  `severityFor`, and the redaction: `isSensitiveKey`, `scrubText`); `start.ts` starts telemetry with the span and log record redaction processors (`spanProcessors`, `logRecordProcessors`, which the test recorder runs too); `wire.test.ts` reads the bytes a real exporter sends;
   `log.ts` the `log.info/warn/error` wrapper every `src/` console call goes
   through (stdout unchanged, OTLP record additive) plus `log.event(name, attrs)`
   for the metric-style events; `http.ts` mounts basalt-server's `requestSpan` for each
-  request's server span, except `/health` and the hashed SPA files under `/app/assets/` (the error type of a thrown 5xx, and unsampled traces kept on the public door, come from it). Call sites never touch the API directly. New code logs via
+  request's server span, except `/health` and the hashed SPA files under `/app/assets/` (the error type of a thrown 5xx, and unsampled traces kept on the public door, come from it). New code logs via
   `log`, never `console.*`, and puts only names/outcomes/counts on a span.
 - `src/index.ts` boot and drain as basalt-server lifecycle steps (environment, telemetry, migrations, composition, listener, schedules: `startJobSystem` in `src/jobs/register.ts`); `src/index.test.ts` boots the real process;
   `src/app.ts` mounts routes; `src/env.ts` zod env (parsed at import — modules

@@ -1,45 +1,20 @@
-import { AsyncLocalStorage } from 'node:async_hooks'
 import {
   context,
   createLog,
-  SpanKind as OtelSpanKind,
   SpanStatusCode,
   startRootSpan,
   trace,
-  type Span as OtelSpan,
+  type Attributes,
+  type Span,
 } from 'basalt-server/telemetry'
-import {
-  errorName,
-  redactAttributes,
-  scrubText,
-  severityFor,
-  toAttributes,
-  type LogSeverity,
-} from './otel-format'
+import { errorName, severityFor, toAttributes, type LogSeverity } from './otel-format'
 
-// The server's span and log vocabulary over the OpenTelemetry API that basalt-server/telemetry registers
-// (src/index.ts starts it through start.ts). What this module adds is the privacy rule for spans: every attribute and
-// status message passes through otel-format.ts, which drops sensitive keys and scrubs address-shaped text, so a call
-// site that gets it wrong still cannot ship mail content. A span records an error by type only. Log records are
-// redacted by the processor in start.ts.
-//
-// Not used, on purpose: the AI SDK's own `experimental_telemetry`, which records prompts and outputs — mail content
-// must never reach a span.
-//
-// Without a registered provider (dev) the API records nothing; the tests register basalt-server's recording one, which
-// is what makes the redaction testable without a collector. Counters travel as named structured log events (log.ts's
-// `event`): the dashboards and alerts are ClickStack tiles over spans and logs.
+// What this server adds to basalt-server/telemetry's API: the job root span and the log record. Other spans are the
+// package's `withSpan` or the tracer's own. Redaction is the processors in start.ts. Without a registered provider
+// (dev) nothing is recorded. Counters travel as named structured log events (log.ts's `event`): the dashboards and
+// alerts are ClickStack tiles over spans and logs.
 
-const SCOPE = 'email-gateway'
-
-type AttrValue = string | number | boolean
-export type SpanAttributes = Record<string, AttrValue | null | undefined>
-
-// ── IDs ──────────────────────────────────────────────────────────────────────
-
-function toHex(bytes: Uint8Array): string {
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
-}
+export const SCOPE = 'email-gateway'
 
 /**
  * Derive a 32-hex OTel trace id from a job id when it is UUID-shaped (dashes stripped), so a
@@ -48,221 +23,32 @@ function toHex(bytes: Uint8Array): string {
  */
 export function traceIdFromJobId(jobId: string): string {
   const hex = jobId.replace(/-/g, '').toLowerCase()
-  return /^(?!0{32})[0-9a-f]{32}$/.test(hex) ? hex : newTraceId()
+  return /^(?!0{32})[0-9a-f]{32}$/.test(hex) ? hex : crypto.randomUUID().replace(/-/g, '')
 }
 
-function newTraceId(): string {
-  return toHex(crypto.getRandomValues(new Uint8Array(16)))
-}
-
-function newSpanId(): string {
-  return toHex(crypto.getRandomValues(new Uint8Array(8)))
-}
-
-const nowMs = (): number => performance.timeOrigin + performance.now()
-
-// ── Span ─────────────────────────────────────────────────────────────────────
-
-export type SpanKind = 'internal' | 'client'
-const KIND: Record<SpanKind, OtelSpanKind> = {
-  internal: OtelSpanKind.INTERNAL,
-  client: OtelSpanKind.CLIENT,
-}
-
-export type StatusCode = 'unset' | 'ok' | 'error'
-
-export interface Span {
-  readonly traceId: string
-  readonly spanId: string
-  setName(name: string): void
-  setAttributes(attrs: SpanAttributes): void
-  setStatus(code: StatusCode, message?: string): void
-  recordException(err: unknown): void
-  addEvent(name: string, attrs?: SpanAttributes): void
-  end(attrs?: SpanAttributes): void
-}
-
-interface SpanEventData {
-  name: string
-  timeMs: number
-  attributes: Record<string, AttrValue>
-}
-
-interface InternalSpanData {
-  otel: OtelSpan
-  traceId: string
-  spanId: string
-  name: string
-  attributes: Record<string, AttrValue>
-  statusCode: StatusCode
-  statusMessage: string | undefined
-  events: SpanEventData[]
-  ended: boolean
-}
-
-const currentSpan = new AsyncLocalStorage<InternalSpanData>()
-
-function createSpanData(
-  name: string,
-  kind: SpanKind,
-  attrs?: SpanAttributes,
-  explicitTraceId?: string,
-): InternalSpanData {
-  // An explicit trace id starts a root of that trace, whatever span is active.
-  const parent = explicitTraceId ? undefined : currentSpan.getStore()
-  const attributes = redactAttributes({ ...attrs })
-  const tracer = trace.getTracer(SCOPE)
-  const options = { kind: KIND[kind], startTime: nowMs() }
-  const otel = explicitTraceId
-    ? startRootSpan(tracer, name, { ...options, traceId: explicitTraceId })
-    : tracer.startSpan(
-        name,
-        options,
-        parent ? trace.setSpan(context.active(), parent.otel) : context.active(),
-      )
-  // Only a recording span of a registered provider carries ids of its own; without one the ids are made here, so
-  // parent and child still link in dev and in tests.
-  const own = otel.isRecording() ? otel.spanContext() : undefined
-  return {
-    otel,
-    traceId: own?.traceId ?? explicitTraceId ?? parent?.traceId ?? newTraceId(),
-    spanId: own?.spanId ?? newSpanId(),
-    name,
-    attributes,
-    statusCode: 'unset',
-    statusMessage: undefined,
-    events: [],
-    ended: false,
-  }
-}
-
-function toPublicSpan(data: InternalSpanData): Span {
-  const span: Span = {
-    traceId: data.traceId,
-    spanId: data.spanId,
-    setName(name: string): void {
-      data.name = name
-    },
-    setAttributes(attrs: SpanAttributes): void {
-      Object.assign(data.attributes, redactAttributes({ ...attrs }))
-    },
-    setStatus(code: StatusCode, message?: string): void {
-      data.statusCode = code
-      if (message) data.statusMessage = scrubText(message)
-    },
-    // The type only — never `exception.message` or a stacktrace, which can echo the mail
-    // being handled. Debug detail lives in the (console) logs, not on spans.
-    recordException(err: unknown): void {
-      data.events.push({
-        name: 'exception',
-        timeMs: nowMs(),
-        attributes: { 'exception.type': errorName(err) },
-      })
-    },
-    addEvent(name: string, attrs?: SpanAttributes): void {
-      data.events.push({ name, timeMs: nowMs(), attributes: redactAttributes({ ...attrs }) })
-    },
-    end(attrs?: SpanAttributes): void {
-      if (data.ended) return
-      if (attrs) span.setAttributes(attrs)
-      data.ended = true
-      exportSpan(data)
-    },
-  }
-  return span
-}
-
-async function runInSpan<T>(data: InternalSpanData, fn: (span: Span) => Promise<T>): Promise<T> {
-  const span = toPublicSpan(data)
-  return currentSpan.run(data, async () => {
+/**
+ * Run `fn` inside a new ROOT span with an explicit trace id (see `traceIdFromJobId`), active for
+ * the spans and logs below it. A throw marks it failed by the error's type only and is rethrown.
+ */
+export function withRootSpan<T>(
+  { traceId, name, attrs = {} }: { traceId: string; name: string; attrs?: Attributes },
+  fn: (span: Span) => Promise<T>,
+): Promise<T> {
+  const span = startRootSpan(trace.getTracer(SCOPE), name, { traceId, attributes: attrs })
+  return context.with(trace.setSpan(context.active(), span), async () => {
     try {
-      const result = await fn(span)
-      if (data.statusCode === 'unset') span.setStatus('ok')
-      return result
-    } catch (err) {
-      // A callback that already described its own failure (status error set) keeps that
-      // description — the way for a span whose error text must not be recorded.
-      if (data.statusCode !== 'error') {
-        span.setStatus('error', errorName(err))
-        span.recordException(err)
-      }
-      throw err
+      return await fn(span)
+    } catch (error) {
+      span.setAttribute('error.type', errorName(error))
+      span.setStatus({ code: SpanStatusCode.ERROR })
+      throw error
     } finally {
       span.end()
     }
   })
 }
 
-/**
- * Run `fn` inside a new child span (parent = whatever span is currently active). Ends the
- * span on settle either way, marking error status + recording the exception on a throw
- * (unless `fn` already set an error status itself), which it then re-throws — this wraps a
- * step, it does not swallow its failure.
- */
-export function withSpan<T>(
-  name: string,
-  attrs: SpanAttributes,
-  fn: (span: Span) => Promise<T>,
-  kind: SpanKind = 'internal',
-): Promise<T> {
-  return runInSpan(createSpanData(name, kind, attrs), fn)
-}
-
-/**
- * Run `fn` inside a new ROOT span with an explicit trace id (see `traceIdFromJobId`). A
- * status the callback sets itself is kept; otherwise ok on return, error on a throw.
- */
-export function withRootSpan<T>(
-  params: {
-    traceId: string
-    name: string
-    attrs?: SpanAttributes
-    kind?: SpanKind
-  },
-  fn: (span: Span) => Promise<T>,
-): Promise<T> {
-  const data = createSpanData(params.name, params.kind ?? 'internal', params.attrs, params.traceId)
-  return runInSpan(data, fn)
-}
-
-/**
- * A span that is not bound to a callback, for work whose start and end happen apart. The caller must
- * `end()` it.
- */
-export function startSpan(
-  name: string,
-  attrs: SpanAttributes = {},
-  kind: SpanKind = 'internal',
-): Span {
-  return toPublicSpan(createSpanData(name, kind, attrs))
-}
-
-// ── Hand-off to the OpenTelemetry API ────────────────────────────────────────
-
-const STATUS: Record<Exclude<StatusCode, 'unset'>, SpanStatusCode> = {
-  ok: SpanStatusCode.OK,
-  error: SpanStatusCode.ERROR,
-}
-
-function exportSpan(data: InternalSpanData): void {
-  try {
-    const { otel } = data
-    otel.updateName(data.name)
-    otel.setAttributes(data.attributes)
-    for (const event of data.events) otel.addEvent(event.name, event.attributes, event.timeMs)
-    if (data.statusCode !== 'unset') {
-      otel.setStatus({
-        code: STATUS[data.statusCode],
-        ...(data.statusMessage ? { message: data.statusMessage } : {}),
-      })
-    }
-    otel.end(nowMs())
-  } catch (err) {
-    console.warn('[otel] failed to export span:', err)
-  }
-}
-
-// Record only, no console line: as before, the line is the caller's. Emits in the context active at the call.
+// Record only, no console line: the line is the caller's. Emits in the context active at the call.
 const otelLog = createLog({ scope: SCOPE, console: false })
 
 /**
@@ -276,11 +62,8 @@ export function emitOtelLog(
   severity: LogSeverity = severityFor(body, fields),
 ): void {
   try {
-    const active = currentSpan.getStore()
-    context.with(active ? trace.setSpan(context.active(), active.otel) : context.active(), () => {
-      // The SDK drops an Error before any processor sees it, so fields are mapped here.
-      otelLog[severity](body, toAttributes(fields))
-    })
+    // The SDK drops an Error before any processor sees it, so fields are mapped here.
+    otelLog[severity](body, toAttributes(fields))
   } catch (err) {
     console.warn('[otel] failed to emit log record:', err)
   }

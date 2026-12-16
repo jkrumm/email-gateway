@@ -1,6 +1,5 @@
 import type { SESv2Client } from '@aws-sdk/client-sesv2'
-import { withSpan } from '../../telemetry/otel'
-import { errorName } from '../../telemetry/otel-format'
+import { SpanKind, withSpan } from 'basalt-server/telemetry'
 import type { SendProvider } from '../send-port'
 
 // SES message tag names and values accept only [A-Za-z0-9_\-.@], at most 256
@@ -60,23 +59,25 @@ export function createSesSendProvider({
       // subject, body or auth code.
       return withSpan(
         'ses.send',
-        { 'email.template': tags?.['template'], 'email.source': tags?.['source'] },
+        {
+          kind: SpanKind.CLIENT,
+          attributes: { 'email.template': tags?.['template'], 'email.source': tags?.['source'] },
+          // A failure's text could echo the subject or body; its type travels as `error.type`.
+          recordException: false,
+        },
         async (span) => {
           try {
             const response = await client.send(command)
             if (!response.MessageId) {
               throw new Error('SES accepted the message but returned no MessageId')
             }
-            span.setAttributes({ outcome: 'ok' })
+            span.setAttribute('outcome', 'ok')
             return { providerMessageId: response.MessageId }
           } catch (error) {
-            span.setAttributes({ outcome: 'error' })
-            // The error name only: a failure's text could echo the subject or body.
-            span.setStatus('error', errorName(error))
+            span.setAttribute('outcome', 'error')
             throw error
           }
         },
-        'client',
       )
     },
   }

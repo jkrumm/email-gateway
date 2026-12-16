@@ -1,5 +1,5 @@
 import { recordingTelemetry, type RecordingTelemetry } from 'basalt-server/test'
-import { logRecordProcessors } from '../telemetry/start'
+import { logRecordProcessors, spanProcessors } from '../telemetry/start'
 
 let open: RecordingTelemetry | undefined
 
@@ -9,6 +9,6 @@ let open: RecordingTelemetry | undefined
  */
 export function recordTelemetry(): RecordingTelemetry {
   open?.stop()
-  open = recordingTelemetry({ logRecordProcessors })
+  open = recordingTelemetry({ spanProcessors, logRecordProcessors })
   return open
 }

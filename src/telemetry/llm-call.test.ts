@@ -79,7 +79,9 @@ describe('traceLlmCall', () => {
     capture.stop()
 
     expect(capture.spans[0]?.name).toBe('llm.jev')
-    expect(capture.spans[0]?.status).toEqual({ code: SpanStatusCode.ERROR, message: 'TypeError' })
+    expect(capture.spans[0]?.status).toEqual({ code: SpanStatusCode.ERROR })
+    expect(capture.spans[0]?.attributes['error.type']).toBe('TypeError')
+    expect(capture.spans[0]?.events).toEqual([])
     expect(JSON.stringify(capture.spans)).not.toContain('hello@example.com')
     expect(capture.logs.find((l) => l.body === 'llm.call')?.severityText).toBe('WARN')
   })

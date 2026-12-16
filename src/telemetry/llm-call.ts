@@ -1,6 +1,7 @@
 import type { LanguageModelUsage } from 'ai'
+import { SpanKind, SpanStatusCode, trace } from 'basalt-server/telemetry'
 import { log } from './log'
-import { startSpan } from './otel'
+import { SCOPE } from './otel'
 import { errorName } from './otel-format'
 
 export type LlmSubTool = 'spam-classify' | 'decision-email' | 'decision-submission'
@@ -38,7 +39,10 @@ function laneOf(subTool: LlmSubTool): string {
 export function startLlmCall(subTool: LlmSubTool, model: string) {
   const lane = laneOf(subTool)
   const startedAt = Date.now()
-  const span = startSpan(`llm.${lane}`, { 'llm.model': model }, 'client')
+  const span = trace.getTracer(SCOPE).startSpan(`llm.${lane}`, {
+    kind: SpanKind.CLIENT,
+    attributes: { 'llm.model': model },
+  })
   return {
     finish({
       outcome,
@@ -60,7 +64,8 @@ export function startLlmCall(subTool: LlmSubTool, model: string) {
         }),
       })
       if (outcome === 'error') {
-        span.setStatus('error', errorName(error))
+        span.setAttribute('error.type', errorName(error))
+        span.setStatus({ code: SpanStatusCode.ERROR })
       }
       span.end()
       log.event(

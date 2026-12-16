@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test'
-import { SeverityNumber, SpanStatusCode } from 'basalt-server/telemetry'
+import { SeverityNumber, SpanStatusCode, withSpan } from 'basalt-server/telemetry'
 import type { RecordedSpan } from 'basalt-server/test'
 import { recordTelemetry } from '../test/telemetry'
-import { emitOtelLog, traceIdFromJobId, withRootSpan, withSpan } from './otel'
+import { emitOtelLog, traceIdFromJobId, withRootSpan } from './otel'
 
 // Spans and logs are observed through basalt-server's recording providers: what the real code path emits.
 
@@ -36,7 +36,7 @@ describe('span context propagation', () => {
     const traceId = traceIdFromJobId('0189d4f1-2a3b-4c5d-8e9f-a0b1c2d3e4f5')
     let rootSpanId = ''
     await withRootSpan({ traceId, name: 'job.x' }, async (root) => {
-      rootSpanId = root.spanId
+      rootSpanId = root.spanContext().spanId
       await withSpan('child', {}, async () => {})
     })
     capture.stop()
@@ -61,7 +61,7 @@ describe('span context propagation', () => {
     const capture = recordTelemetry()
     let rootSpanId = ''
     await withRootSpan({ traceId: traceIdFromJobId('-'), name: 'job.x' }, async (root) => {
-      rootSpanId = root.spanId
+      rootSpanId = root.spanContext().spanId
       await Promise.all([withSpan('a', {}, async () => {}), withSpan('b', {}, async () => {})])
     })
     capture.stop()
@@ -74,44 +74,39 @@ describe('span context propagation', () => {
   })
 })
 
-describe('withSpan', () => {
-  test('records the exception TYPE only, marks the span errored, and re-throws', async () => {
+describe('withRootSpan', () => {
+  test('a throw marks the span errored by type only and re-throws', async () => {
     const capture = recordTelemetry()
-    let thrown: unknown = null
-    try {
-      await withSpan('boom', {}, async () => {
-        throw new Error('kaboom')
-      })
-    } catch (err) {
-      thrown = err
-    }
+    await expect(
+      withRootSpan({ traceId: traceIdFromJobId('-'), name: 'boom' }, async () => {
+        throw new TypeError('kaboom')
+      }),
+    ).rejects.toThrow('kaboom')
     capture.stop()
 
-    expect(thrown).toBeInstanceOf(Error)
     const span = byName(capture.spans, 'boom')
-    expect(span.status).toEqual({ code: SpanStatusCode.ERROR, message: 'Error' })
-    expect(span.events?.find((e) => e.name === 'exception')?.attributes).toEqual({
-      'exception.type': 'Error',
-    })
+    expect(span.status).toEqual({ code: SpanStatusCode.ERROR })
+    expect(span.attributes['error.type']).toBe('TypeError')
+    expect(span.events).toEqual([])
     expect(JSON.stringify(capture.spans)).not.toContain('kaboom')
   })
 
   test('a status the callback set itself is kept on return', async () => {
     const capture = recordTelemetry()
-    await withSpan('custom', {}, async (span) => {
-      span.setStatus('error', 'handled failure')
+    await withRootSpan({ traceId: traceIdFromJobId('-'), name: 'custom' }, async (span) => {
+      span.setStatus({ code: SpanStatusCode.ERROR })
     })
     capture.stop()
 
     expect(byName(capture.spans, 'custom').status.code).toBe(SpanStatusCode.ERROR)
   })
 
-  test('ends ok when nothing set a status', async () => {
+  test('leaves the status unset when nothing set one', async () => {
     const capture = recordTelemetry()
-    await withSpan('fine', {}, async () => {})
+    await withRootSpan({ traceId: traceIdFromJobId('-'), name: 'fine' }, async () => {})
     capture.stop()
 
-    expect(byName(capture.spans, 'fine').status.code).toBe(SpanStatusCode.OK)
+    expect(byName(capture.spans, 'fine').status.code).toBe(SpanStatusCode.UNSET)
   })
 })
 
@@ -121,9 +116,11 @@ describe('redaction', () => {
     await withSpan(
       'ses.send',
       {
-        'email.template': 'shutterflow-code',
-        to: 'guest@example.com',
-        code: '482913',
+        attributes: {
+          'email.template': 'shutterflow-code',
+          to: 'guest@example.com',
+          code: '482913',
+        },
       },
       async () => {},
     )
@@ -146,7 +143,7 @@ describe('redaction', () => {
     expect(json).not.toContain('482913')
     expect(json).not.toContain('guest@example.com')
     expect(json).not.toContain('stacktrace')
-    expect(byName(capture.spans, 'fail').status.message).toBe('TypeError')
+    expect(byName(capture.spans, 'fail').attributes['error.type']).toBe('TypeError')
   })
 
   test('log bodies and attributes are scrubbed too', () => {
@@ -189,7 +186,8 @@ describe('emitOtelLog', () => {
     const capture = recordTelemetry()
     let ids = { traceId: '', spanId: '' }
     await withSpan('job', {}, async (span) => {
-      ids = { traceId: span.traceId, spanId: span.spanId }
+      const { traceId, spanId } = span.spanContext()
+      ids = { traceId, spanId }
       emitOtelLog('inside', {})
     })
     emitOtelLog('outside', {})

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { createLogger } from './log'
 import { recordTelemetry } from '../test/telemetry'
-import { withSpan } from './otel'
+import { withSpan } from 'basalt-server/telemetry'
 
 function setup() {
   const out: { level: string; args: unknown[] }[] = []
@@ -70,7 +70,7 @@ describe('createLogger', () => {
     const { capture, logger } = setup()
     let spanId = ''
     await withSpan('job', {}, async (span) => {
-      spanId = span.spanId
+      spanId = span.spanContext().spanId
       logger.info('inside')
       logger.event('e')
     })

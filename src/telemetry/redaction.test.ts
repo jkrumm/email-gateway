@@ -87,7 +87,8 @@ describe('a shutterflow-code send in telemetry', () => {
 
     expect(response.status).toBe(202)
     const ses = capture.spans.find((s) => s.name === 'ses.send')!
-    expect(ses.status).toEqual({ code: SpanStatusCode.ERROR, message: 'Error' })
+    expect(ses.status).toEqual({ code: SpanStatusCode.ERROR })
+    expect(ses.attributes['error.type']).toBe('Error')
     expect(ses.events).toEqual([])
     const job = capture.spans.find((s) => s.name === 'job.send')!
     expect(job.status.code).toBe(SpanStatusCode.ERROR)

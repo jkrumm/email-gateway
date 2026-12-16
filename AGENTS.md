@@ -22,7 +22,7 @@ lane "Jev" runs `pplx-decider-v1-27b` on IU's native decision API
 `@ai-sdk/typesafe-ai` provider and `experimental_decide`, OpenRouter's
 Decisions API via `@openrouter/ai-sdk-provider` as the
 `DECISION_PROVIDER=openrouter` alternative) · OpenTelemetry through `basalt-server/telemetry` (no
-`@opentelemetry/*` import; `src/telemetry/` adds the redaction, `AsyncLocalStorage` for context) · a Vite 8 + React 19 + basalt-ui SPA in `client/`
+`@opentelemetry/*` import; `src/telemetry/` adds the redaction) · a Vite 8 + React 19 + basalt-ui SPA in `client/`
 (TanStack Router + Query, Eden Treaty typed against `src/app.ts`'s `App`) served
 by Elysia at `/app` from `client/dist` · zod 4 · TypeScript strict,
 `verbatimModuleSyntax`. One small build step now: the client is built into

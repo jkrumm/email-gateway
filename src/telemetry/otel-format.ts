@@ -1,6 +1,6 @@
 // Pure mapping and redaction helpers for the telemetry layer — dependency-free (no env, no
-// network) so they are unit-testable on their own. The span and log vocabulary over the OpenTelemetry
-// API lives in otel.ts, which imports these.
+// network) so they are unit-testable on their own. otel.ts (job root span, log record) and the processors in
+// start.ts import these.
 
 /**
  * `OTEL_EXPORTER_OTLP_HEADERS` → header map. `key=value,key=value`; values MAY contain `=`
@@ -21,8 +21,8 @@ export function parseOtlpHeadersEnv(raw: string): Record<string, string> {
 
 /**
  * The only part of a caught error that spans may carry: a failure's message and stack can
- * echo the mail being handled (subject, body, an auth code, a prompt), so span status and
- * exception events record the name alone.
+ * echo the mail being handled (subject, body, an auth code, a prompt), so a span records
+ * the name alone, as `error.type`.
  */
 export function errorName(error: unknown): string {
   return error instanceof Error ? error.name : 'Error'
@@ -30,8 +30,8 @@ export function errorName(error: unknown): string {
 
 // ── Redaction ────────────────────────────────────────────────────────────────
 // Telemetry is the one place mail content could leak by accident, so it is sanitised at a
-// choke point instead of trusting each call site: spans in otel.ts, log records in the
-// processor of start.ts. Console output is not affected: only the OTLP copy is scrubbed.
+// choke point instead of trusting each call site: the span and log record processors of
+// start.ts. Console output is not affected: only the OTLP copy is scrubbed.
 
 const REDACTED_EMAIL = '[redacted-email]'
 const EMAIL_PATTERN = /[^\s<>"'(),;:@]+@[^\s<>"'(),;:@]+\.[^\s<>"'(),;:@]+/g

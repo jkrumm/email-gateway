@@ -6,6 +6,7 @@ import {
   type JobFailOutcome,
   type JobQueue,
 } from '../db/jobs'
+import { SpanStatusCode } from 'basalt-server/telemetry'
 import { log as logger } from '../telemetry/log'
 import { traceIdFromJobId, withRootSpan } from '../telemetry/otel'
 import { errorName } from '../telemetry/otel-format'
@@ -291,10 +292,9 @@ export function createJobRunner({
             log,
             onTerminalFailure: terminalHooks.get(claim.kind),
           })
-          span.setAttributes({ outcome })
-          // Name only: the message can echo the mail the handler was working on.
-          span.setStatus('error', errorName(error))
-          span.recordException(error)
+          // The type only, never the message or stack: they can echo the mail the handler was working on.
+          span.setAttributes({ outcome, 'error.type': errorName(error) })
+          span.setStatus({ code: SpanStatusCode.ERROR })
           return true
         }
 
