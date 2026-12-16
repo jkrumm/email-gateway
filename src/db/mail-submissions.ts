@@ -1,9 +1,9 @@
 import type { Database } from 'bun:sqlite'
 
 // Repo for the new `submissions` table in mail.sqlite (docs/architecture.md
-// §Lean store). Unlike the old table, this one carries no jev_status/jev_attempts/queue columns — that state lives in
-// `jobs` (kind `jev_submission`, subject_key = submission id), owned by a
-// later brief.
+// §Lean store). Unlike the old table, this one carries no
+// jev_status/jev_attempts/queue columns — that state lives in `jobs` (kind
+// `jev_submission`, subject_key = submission id), owned by a later brief.
 
 export type SubmissionSource = 'fpp' | 'sy-serendipity' | 'jkrumm-contact'
 export type Verdict = 'legit' | 'spam' | 'marketing'

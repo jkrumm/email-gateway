@@ -95,7 +95,7 @@ SQLite, WAL, `${DATA_DIR}/mail.sqlite`, migrations append-only. What each table 
 `complete`/`fail` guarded by that token, backoff 1m→5m→15m→1h→3h→6h→12h→24h, terminal
 `failed` after nine attempts, stale claims taken over after 35 min (longer than the
 30-min LLM hang guard, so RollHook's two-container overlap never double-runs). The
-ladder is the Jev queue's (`src/db/jev-queue.ts`).
+ladder is `JOB_BACKOFF_MS` in `src/db/jobs.ts`.
 
 ```
 jobs(id, kind, subject_key, status, attempts, rate_limits, next_attempt_at,

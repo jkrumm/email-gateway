@@ -2,8 +2,8 @@ import type { Database } from 'bun:sqlite'
 import { errorMessage } from '../utils/error'
 import { log } from '../telemetry/log'
 
-// Generalises src/db/jev-queue.ts's claim/backoff/stale-takeover semantics
-// into one table for every async kind (send, jev_submission, prune_send_bodies,
+// One table for the claim/backoff/stale-takeover semantics of every async
+// kind (send, jev_submission, prune_send_bodies,
 // ses_account — see docs/architecture.md §Jobs).
 //
 // This module owns its DDL and issues it against whatever `Database` it is
@@ -25,7 +25,7 @@ const MINUTE_MS = 60_000
 const HOUR_MS = 60 * MINUTE_MS
 
 // Wait after the Nth consecutive failure (index N-1). The last failure has no
-// wait — it is terminal. Identical ladder to src/db/jev-queue.ts.
+// wait — it is terminal.
 const JOB_BACKOFF_MS = [
   MINUTE_MS,
   5 * MINUTE_MS,
@@ -462,10 +462,7 @@ export function createJobQueue({ db, claimedBy }: { db: Database; claimedBy: str
   }
 
   // Immediate transaction: the attempt count is read and advanced under one
-  // write lock, matching src/db/jev-queue.ts's failTx (fallow flags the
-  // ~18-line overlap; not worth sharing across a two-table jev_*-column
-  // queue and this generic one-table queue for the one wave they coexist —
-  // jev-queue.ts's consumers move onto this module in Wave 4).
+  // write lock.
   //
   // Built lazily on first use, not at createJobQueue() construction time:
   // `db` can be mail.sqlite's lazy Proxy (src/db/mail-client.ts) once
