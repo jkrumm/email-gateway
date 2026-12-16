@@ -7,8 +7,9 @@ import { Elysia } from 'elysia'
 const HASHED_ASSET_PREFIX = '/app/assets/'
 
 /**
- * basalt-server's `requestSpan` (one server span per request, named by the route pattern, continuing an
- * inbound `traceparent`). A thrown 5xx gets its error type, the class name, never its message or stack, which can
+ * basalt-server's `requestSpan` (one server span per request, except `/health` and everything under
+ * `/app/assets/`, the SPA build's hashed files, so a probe of a missing file there is not spanned either;
+ * named by the route pattern, continuing an inbound `traceparent`). A thrown 5xx gets its error type, the class name, never its message or stack, which can
  * echo the mail being handled. `ignoreRemoteUnsampled`: the public door records every request, even one whose caller
  * marked the trace unsampled. `.use` it before every route.
  */
