@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { SpanStatusCode } from 'basalt-server/telemetry'
+import { SeverityNumber, SpanStatusCode } from 'basalt-server/telemetry'
 import type { RecordedSpan } from 'basalt-server/test'
 import { recordTelemetry } from '../test/telemetry'
 import { emitOtelLog, traceIdFromJobId, withRootSpan, withSpan } from './otel'
@@ -172,6 +172,7 @@ describe('emitOtelLog', () => {
     const [record] = capture.logs
     expect(record?.body).toBe('job.failed')
     expect(record?.severityText).toBe('ERROR')
+    expect(record?.severityNumber).toBe(SeverityNumber.ERROR)
     expect(record?.attributes).toMatchObject({ kind: 'send' })
   })
 
@@ -181,6 +182,7 @@ describe('emitOtelLog', () => {
     capture.stop()
 
     expect(capture.logs[0]?.severityText).toBe('WARN')
+    expect(capture.logs[0]?.severityNumber).toBe(SeverityNumber.WARN)
   })
 
   test('stamps the active span ids inside a span and none outside one', async () => {
