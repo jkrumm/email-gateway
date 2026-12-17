@@ -9,6 +9,10 @@ PARALLEL = --parallel=4
 # The test step runs in a factory test slot where there is one; in CI and a bare local run it runs directly.
 slot = $(if $(FACTORY_STEP_CORES),,$(if $(shell command -v factory 2>/dev/null),factory slot run --name "email-gateway $(1)" --,))
 
+# RollHook service name; ROLLHOOK_URL and ROLLHOOK_TOKEN (a read token) say where and who. The public probe URL is overridable.
+SERVICE = email-gateway
+HEALTH_URL ?= https://email-gateway.jkrumm.com/health
+
 .PHONY: dev
 dev: ## Run the dev server (secrets-run + bun --watch — see .env.tpl)
 	@bun run dev
@@ -37,26 +41,25 @@ deploy: ## Nothing to run: CI deploys the VPS on push
 verify: verify-vps ## Probe VPS health
 
 .PHONY: verify-vps
-verify-vps: ## Probe production /health; exit 0 = status ok on the build the container runs (HEALTH_URL=… probes the public URL, status only)
-	@if [ -n "$(HEALTH_URL)" ]; then \
-	  curl -fsS "$(HEALTH_URL)" | grep -q '"status":"ok"' \
-	    && echo "email-gateway: healthy ($(HEALTH_URL))" \
-	    || { echo "email-gateway: UNHEALTHY ($(HEALTH_URL))"; exit 1; }; \
-	else \
-	  body=$$(ssh vps 'docker exec $$(docker ps -q --filter "label=com.docker.compose.service=email-gateway" | head -n1) curl -fsS http://localhost:3010/health') \
-	    && sha=$$($(MAKE) --no-print-directory version-vps) \
+verify-vps: ## Exit 0 = RollHook reports the running sha healthy and the public /health is status ok on that sha (HEALTH_URL overrides the probe URL)
+	@sha=$$($(MAKE) --no-print-directory version-vps) || exit 1; \
+	  rollhook verify $(SERVICE) --sha "$$sha" --format plain >/dev/null \
+	    || { echo "$(SERVICE): UNHEALTHY — rollhook verify failed for $$sha"; exit 1; }; \
+	  body=$$(curl -fsS --max-time 10 "$(HEALTH_URL)") \
 	    && echo "$$body" | grep -q '"status":"ok"' \
 	    && echo "$$body" | grep -q "\"version\":\"$$sha\"" \
-	    && echo "email-gateway: healthy on $$sha (container /health)" \
-	    || { echo "email-gateway: UNHEALTHY — container /health is not status ok on the image sha (got: $$body)"; exit 1; }; \
-	fi
+	    && echo "$(SERVICE): healthy on $$sha (rollhook verify + $(HEALTH_URL))" \
+	    || { echo "$(SERVICE): UNHEALTHY — $(HEALTH_URL) is not status ok on $$sha (got: $$body)"; exit 1; }
 
 .PHONY: version
-version: version-vps ## Print the VPS deployed commit sha (the running container's image tag). Read-only.
+version: version-vps ## Print the deployed commit sha, as RollHook reports it (ROLLHOOK_URL, ROLLHOOK_TOKEN). Read-only.
 
 .PHONY: version-vps
-version-vps: ## Print the VPS deployed commit sha (the running container's image tag; CI tags each build with the pushed sha). Read-only.
-	@ssh vps 'docker inspect --format "{{.Config.Image}}" $$(docker ps -q --filter "label=com.docker.compose.service=email-gateway" | head -n1)' | sed 's/.*://'
+version-vps: ## Print the deployed commit sha from `rollhook status` (CI tags each build with the pushed sha). Read-only.
+	@out=$$(rollhook status $(SERVICE) --format json) || { echo "$(SERVICE): rollhook status failed (ROLLHOOK_URL=$$ROLLHOOK_URL)" >&2; exit 1; }; \
+	  sha=$$(echo "$$out" | jq -r 'if type=="array" then .[0] else . end | .version // empty'); \
+	  [ -n "$$sha" ] || { echo "$(SERVICE): rollhook reports no running version" >&2; exit 1; }; \
+	  echo "$$sha"
 
 .PHONY: logs
 logs: ## Bounded tail of the production container logs (last 200 lines, then exits)

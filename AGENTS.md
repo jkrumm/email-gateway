@@ -104,9 +104,10 @@ grant (`tag:vps → tag:homelab tcp:22`) this repo cannot add on its own. See
   `service.version` (short `GIT_SHA`), `host.name`. Span and event names: README.md §Observability.
   Telemetry never carries an address, subject, body, auth code or message id (`src/telemetry/` drops sensitive
   keys and scrubs address-shaped text).
-- `make verify` runs `verify-vps` (the container's `/health` over ssh; `HEALTH_URL=<public-url>` probes the
-  public URL). `make logs` prints the last lines, then exits.
-- `make version` prints the container's image tag (`make version-vps`).
+- `make verify` runs `verify-vps`: `rollhook verify email-gateway --sha <running sha>`, then the public `/health` must be
+  `status ok` on that sha (`HEALTH_URL=<public-url>` overrides the probe URL). It needs `ROLLHOOK_URL` and a read
+  `ROLLHOOK_TOKEN`. `make logs` stays on ssh (RollHook serves no logs of a healthy container); it prints the last lines, then exits.
+- `make version` prints `.version` from `rollhook status email-gateway` (`make version-vps`).
   `project.yaml`: `deploy.mode make`, target `vps`, ship by push.
 
 ## Local dev
