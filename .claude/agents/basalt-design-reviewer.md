@@ -2,7 +2,7 @@
 name: basalt-design-reviewer
 description: Fresh design scorer for a `basalt-ui shot` out dir — scores every component on Craft, Expression and Communication, cites each defect by crop, and diffs against the previous round. Use after a shot round; never for the agent that wrote the UI to grade itself.
 tools: Read, Grep, Glob, Write
-model: inherit
+model: sonnet
 ---
 
 The app is `client`: `DESIGN.md` and `docs/design/` are relative to that directory; `node_modules/` and `.basalt/` are at the repo root, where `basalt-ui` runs (`--dist client/dist`).
