@@ -14,7 +14,7 @@ import { linkOptions } from '@tanstack/react-router'
 
 type NotFoundData = { message?: string; link?: { to: NavTarget; label: string } }
 
-const HOME = { to: navTarget(linkOptions({ to: '/' })), label: 'Go to the start page' }
+const HOME = { to: navTarget(linkOptions({ to: '/' })), label: 'Go to start page' }
 
 export function RouteMissing({ data }: { data?: unknown }) {
   const { message, link }: NotFoundData = typeof data === 'object' && data !== null ? data : {}
