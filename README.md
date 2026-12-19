@@ -197,7 +197,7 @@ Log events (OTLP log records, body = name, no stdout line; stamped with the acti
 | `llm.call`         | `lane`, `outcome`, `latency_ms`                                    |
 | `ses.account`      | `sending_enabled`, `sent_24h`, `max_24h_send`, `headroom_pct`      |
 
-Every `log.info/warn/error` line in `src/` keeps its stdout output byte for byte and additionally ships one log record (message as body, fields as attributes). The OTLP copy is sanitised before export (the span and log record processors of `src/telemetry/start.ts`): sensitive attribute names (`to`, `from`, `subject`, `body`, `code`, `*messageId`, ...) are dropped and address-shaped text is replaced with `[redacted-email]` in every attribute, status message and body, and a recorded exception keeps its type only. The AI SDK's `experimental_telemetry` is deliberately not used (it records prompts and outputs).
+Every `log.info/warn/error` call in `src/` is one console line (basalt-server's logger format: the message, then the fields as JSON) and one log record (message as body, fields as attributes; an `Error` becomes `exception.type` and `exception.message`, its stack is dropped); `log.event` is a record only. The records and spans are sanitised before export (the span and log record processors of `src/telemetry/start.ts`): sensitive attribute names (`to`, `from`, `subject`, `body`, `code`, `*messageId`, ...) are dropped and address-shaped text is replaced with `[redacted-email]` in every attribute, status message and body, and a recorded exception keeps its type only. The AI SDK's `experimental_telemetry` is deliberately not used (it records prompts and outputs).
 
 ## Storage
 

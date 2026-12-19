@@ -41,8 +41,11 @@ const redactSpans: SpanProcessor = {
   shutdown: () => Promise.resolve(),
 }
 
+// The package's logger puts an Error's `exception.message` and `exception.stacktrace` on the record: the message
+// is scrubbed like any attribute, the stack (it can echo the mail being handled) never ships.
 const redactLogRecords: LogRecordProcessor = {
   onEmit(record) {
+    delete record.attributes['exception.stacktrace']
     const { body } = record
     if (body !== undefined && body !== null) {
       record.setBody(scrubText(typeof body === 'string' ? body : JSON.stringify(body)))
