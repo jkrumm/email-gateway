@@ -18,7 +18,7 @@ dev: ## Run the dev server (secrets-run + bun --watch — see .env.tpl)
 	@bun run dev
 
 .PHONY: check
-check: ## frozen install + basalt-config pin compare + basalt-server doctor + oxfmt --check + oxlint --type-aware --deny-warnings (+ basalt-ui lint) + typecheck (server + client) + dead-exports (fallow: unused exports) + test
+check: ## frozen install + basalt-config pin compare + basalt-server doctor + bun fmt --check + bun lint --type-aware --deny-warnings (+ basalt-ui lint) + bun check (server + client) + dead-exports (fallow: unused exports) + test
 	@bun install --frozen-lockfile && bun run pins && bunx --no-install basalt-server doctor . && bun run format:check && bun run lint && bun run dead-exports && bun run typecheck && $(MAKE) --no-print-directory test
 
 .PHONY: test

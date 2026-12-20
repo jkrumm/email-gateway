@@ -1,7 +1,6 @@
 {
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
   // The client lane: the basalt-config base, then the basalt-ui 3 preset (.oxlintrc.basalt.json, written by `basalt-ui init`). Its
-  // rules would replace basalt-server's import rule, so the server lane (.oxlintrc.server.json, `oxlint -c`) does not share a config.
+  // rules would replace basalt-server's import rule, so the server lane (.oxlintrc.server.json, `bun lint --config`) does not share a config.
   "extends": ["./node_modules/basalt-config/oxlint.json", "./.oxlintrc.basalt.json"],
   // Copied from .oxlintrc.basalt.json: oxlint drops a preset's settings through `extends`.
   "settings": {
@@ -122,6 +121,7 @@
         "SheetTrigger": "SheetTrigger",
         "Skeleton": "div",
         "Slider": "Slider",
+        "SmartInput": "div",
         "SortableList": "div",
         "Spinner": "div",
         "Status": "div",

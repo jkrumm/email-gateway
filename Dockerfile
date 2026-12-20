@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # The client SPA is built first: its `client/dist` is copied into the runner
 # stage, where the Elysia service serves it at /app.
-FROM oven/bun:1.4-alpine AS client-builder
+FROM oven/bun:1.5.0-alpine AS client-builder
 WORKDIR /app
 # The client is a workspace of the root package, so one root install (root
 # manifests first, for layer caching) provides the hoisted `node_modules` the
@@ -17,7 +17,7 @@ COPY client/ ./client/
 COPY src ./src
 RUN bun run build
 
-FROM oven/bun:1.4-alpine AS builder
+FROM oven/bun:1.5.0-alpine AS builder
 WORKDIR /app
 
 # The workspace manifest must be present for the frozen install, but the client's
@@ -32,7 +32,7 @@ RUN --mount=type=cache,target=/root/.bun/install/cache \
 COPY src ./src
 COPY scripts ./scripts
 
-FROM oven/bun:1.4-alpine AS runner
+FROM oven/bun:1.5.0-alpine AS runner
 WORKDIR /app
 
 RUN apk add --no-cache curl ca-certificates \

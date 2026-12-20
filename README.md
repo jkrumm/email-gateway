@@ -30,12 +30,12 @@ Other scripts:
 ```bash
 bun run dev              # watch mode
 bun run email             # preview email templates (src/emails)
-bun run typecheck         # tsc --noEmit for the server and the client workspace
+bun run typecheck         # bun check for the server and the client workspace
 bun test                  # run tests
 bun run build             # build the client SPA into client/dist
 bun run client:dev        # Vite dev server for the client (proxies /api to bun run dev)
-bun run format             # oxfmt --write .
-bun run format:check       # oxfmt --check .
+bun run format             # bun fmt
+bun run format:check       # bun fmt --check
 ```
 
 `make check` runs format:check + typecheck + test in one shot; `make help`

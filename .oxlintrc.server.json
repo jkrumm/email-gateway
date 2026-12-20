@@ -1,6 +1,5 @@
 {
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  // The server lane: the basalt-config base, then the basalt-server preset. It runs with `oxlint -c .oxlintrc.server.json` (the `lint` script); the client has its own lane in the root `.oxlintrc.json`, the one `basalt-ui lint` and `doctor` read.
+  // The server lane: the basalt-config base, then the basalt-server preset. The `lint` script runs it with `bun lint --config`; the client has its own lane in the root `.oxlintrc.json`, the one `basalt-ui lint` and `doctor` read.
   "extends": [
     "./node_modules/basalt-config/oxlint.json",
     "./node_modules/basalt-server/oxlint.json"

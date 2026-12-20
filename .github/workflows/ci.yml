@@ -19,6 +19,6 @@ concurrency:
 jobs:
   check:
     name: make check
-    # basalt-server's reusable check workflow, pinned at 2b4967d (a commit on its master). Its defaults:
+    # basalt-server's reusable check workflow, pinned at 9fd672a (a commit on its master). Its defaults:
     # hosted ubuntu runner, 15 minutes, bun from packageManager, `make check`.
-    uses: jkrumm/basalt-server/.github/workflows/check.yml@2b4967d2bc7930d065376ba8b0ec74fa48ddce83
+    uses: jkrumm/basalt-server/.github/workflows/check.yml@9fd672a91d8a88dca58f9d511e4a57d2d9ee67d5
