@@ -1707,8 +1707,9 @@ Shaped with the owner 2026-12-01: group mail into topics across subjects and
 senders, show what matters, hide the rest.
 
 - [x] Part 1, topics: threads for every provider, topics above them, an
-      importance rule, `/api/topics`, Argo's read key, the `/app` Topics view,
-      a 90-day backfill (README §Topics).
+      importance rule, a 90-day backfill. Moved out: migration 12 dropped the
+      topic tables and `/api/topics` (README.md:218); mail reads and topics now
+      live in the argo mail core (docs/agent-api.md:3).
 - [ ] Part 2: Argo's mail page over these routes (repo argo).
 - [ ] Gmail ingest: waits for the app password (production held Proton INBOX
       and Spam only on 2026-12-01).
