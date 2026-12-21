@@ -50,6 +50,25 @@ export interface JobRunner {
 // the claim would otherwise go stale.
 const DEFAULT_RENEW_INTERVAL_MS = Math.floor(JOB_STALE_CLAIM_MS / 3)
 
+// The claim renewal's timer, injectable so a test can fire a renewal on demand
+// instead of waiting on real elapsed time (same seam as idle-watchdog.ts).
+// Production uses the runtime's interval, unref'd so it never holds the process.
+export type RenewTimerHandle = { unref?: () => unknown }
+
+export interface RenewTimers {
+  set: (fire: () => void, ms: number) => RenewTimerHandle
+  clear: (handle: RenewTimerHandle) => void
+}
+
+const runtimeRenewTimers: RenewTimers = {
+  set: (fire, ms) => {
+    const timer = setInterval(fire, ms)
+    if (typeof timer.unref === 'function') timer.unref()
+    return timer
+  },
+  clear: (handle) => clearInterval(handle as ReturnType<typeof setInterval>),
+}
+
 // Keeps a claim alive for as long as its handler runs, by periodically
 // re-writing claimed_at. Every write here (and every other DB write this
 // module makes) is guarded: a throw would otherwise escape as an unhandled
@@ -60,28 +79,29 @@ function startClaimRenewal({
   queue,
   claim,
   intervalMs,
+  timers,
 }: {
   queue: JobQueue
   claim: JobClaim
   intervalMs: number
+  timers: RenewTimers
 }): { currentToken: () => string; stop: () => void } {
   let claimToken = claim.claimToken
-  const timer = setInterval(() => {
+  const timer = timers.set(() => {
     try {
       const renewed = queue.renewClaim({ id: claim.id, claimToken })
       if (renewed) {
         claimToken = renewed
       } else {
         // Claim already lost (stale takeover) — nothing left to renew.
-        clearInterval(timer)
+        timers.clear(timer)
       }
     } catch (error) {
       logger.error(`[jobs] failed to renew claim for ${claim.kind} job ${claim.id}`, { error })
     }
   }, intervalMs)
-  if (typeof timer.unref === 'function') timer.unref()
 
-  return { currentToken: () => claimToken, stop: () => clearInterval(timer) }
+  return { currentToken: () => claimToken, stop: () => timers.clear(timer) }
 }
 
 // Records the handler's outcome. A DB error here must not abort the rest of
@@ -213,12 +233,14 @@ export function createJobRunner({
   claimedBy,
   queue = createJobQueue({ db, claimedBy }),
   renewIntervalMs = DEFAULT_RENEW_INTERVAL_MS,
+  renewTimers = runtimeRenewTimers,
   log = logger.error,
 }: {
   db: Database
   claimedBy: string
   queue?: JobQueue
   renewIntervalMs?: number
+  renewTimers?: RenewTimers
   // Injectable so a test can assert on the exact log line without spyOn
   // (repo convention) — defaults to the telemetry logger's error in production.
   log?: (message: string, meta?: unknown) => void
@@ -278,6 +300,7 @@ export function createJobRunner({
           queue,
           claim,
           intervalMs: renewIntervalMs,
+          timers: renewTimers,
         })
 
         try {

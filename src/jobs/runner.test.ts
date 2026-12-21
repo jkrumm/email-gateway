@@ -10,10 +10,33 @@ import {
 import { SpanStatusCode, withSpan } from 'basalt-server/telemetry'
 import type { RecordedSpan } from 'basalt-server/test'
 import { recordTelemetry } from '../test/telemetry'
-import { createJobRunner } from './runner'
+import { createJobRunner, type RenewTimerHandle } from './runner'
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
+function deferred(): { promise: Promise<void>; resolve: () => void } {
+  let open = () => {}
+  const promise = new Promise<void>((resolve) => {
+    open = () => resolve()
+  })
+  return { promise, resolve: () => open() }
+}
+
+// Timers the test fires by hand; a cleared handle is never fired again.
+function manualTimers() {
+  const pending = new Map<RenewTimerHandle, () => void>()
+  return {
+    set: (fire: () => void): RenewTimerHandle => {
+      const handle: RenewTimerHandle = {}
+      pending.set(handle, fire)
+      return handle
+    },
+    clear: (handle: RenewTimerHandle) => {
+      pending.delete(handle)
+    },
+    fire: () => {
+      for (const fire of pending.values()) fire()
+    },
+    active: () => pending.size,
+  }
 }
 
 const T0 = new Date('2026-06-01T12:00:00.000Z')
@@ -154,11 +177,13 @@ describe('createJobRunner', () => {
     const { db, queue } = setup()
     queue.enqueue({ kind: 'classify', payload: {}, now: T0 })
 
+    const renewed = deferred()
     let renewCalls = 0
     const stubQueue = {
       ...queue,
       renewClaim: (input: Parameters<typeof queue.renewClaim>[0]) => {
         renewCalls++
+        renewed.resolve()
         return queue.renewClaim(input)
       },
     }
@@ -168,9 +193,8 @@ describe('createJobRunner', () => {
       queue: stubQueue,
       renewIntervalMs: 5,
     })
-    runner.register('classify', async () => {
-      await sleep(30)
-    })
+    // The handler stays open until the first renewal lands.
+    runner.register('classify', () => renewed.promise)
 
     expect(await runner.runOnce()).toBe(true)
     expect(renewCalls).toBeGreaterThan(0)
@@ -182,6 +206,9 @@ describe('createJobRunner', () => {
     const claim = queue.claimNext({ kinds: ['classify'], now: T0 })!
     db.run(`UPDATE jobs SET claimed_at = NULL, claimed_by = NULL WHERE id = ?`, [id])
 
+    const timers = manualTimers()
+    const started = deferred()
+    const finish = deferred()
     let renewCalls = 0
     const stubQueue = {
       ...queue,
@@ -196,18 +223,23 @@ describe('createJobRunner', () => {
       db,
       claimedBy: CLAIMED_BY,
       queue: stubQueue,
-      renewIntervalMs: 5,
+      renewTimers: timers,
     })
     runner.register('classify', async () => {
-      await sleep(30)
+      started.resolve()
+      await finish.promise
     })
 
-    await runner.runOnce()
-    const callsDuringRun = renewCalls
-    await sleep(20)
-    // The interval clears itself on the first null — no further calls after
-    // the handler (and thus runOnce) has already returned.
-    expect(renewCalls).toBe(callsDuringRun)
+    const run = runner.runOnce()
+    await started.promise
+    timers.fire()
+    expect(renewCalls).toBe(1)
+    // The interval cleared itself on the first null: no timer is left to fire.
+    expect(timers.active()).toBe(0)
+    timers.fire()
+    finish.resolve()
+    await run
+    expect(renewCalls).toBe(1)
   })
 
   test('a rate-limit error parks the job without spending an attempt', async () => {

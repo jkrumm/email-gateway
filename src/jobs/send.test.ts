@@ -426,6 +426,18 @@ describe('send jobs on the runner', () => {
 
   test('the send lane drains while another lane is stuck in a long job', async () => {
     const fake = createFakeSendProvider({ id: 'fake' })
+    let markSent = () => {}
+    const sentOnce = new Promise<void>((resolve) => {
+      markSent = () => resolve()
+    })
+    const observed = {
+      ...fake,
+      send: async (...args: Parameters<typeof fake.send>) => {
+        const result = await fake.send(...args)
+        markSent()
+        return result
+      },
+    }
     const { db, queue, runnerFor } = queued()
     queue.enqueue({ kind: 'classify', payload: {}, now: new Date(T0.getTime() - 1000) })
     const slow = createJobRunner({ db, claimedBy: 'a:1', log: () => {} })
@@ -433,8 +445,8 @@ describe('send jobs on the runner', () => {
     slow.register('classify', () => new Promise<void>((resolve) => (release = resolve)))
 
     const stopSlow = startDrainLoop(slow, 5)
-    const stopSend = startDrainLoop(runnerFor(fake), 5)
-    await Bun.sleep(50)
+    const stopSend = startDrainLoop(runnerFor(observed), 5)
+    await sentOnce
     stopSlow()
     stopSend()
     release()
