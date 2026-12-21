@@ -1,7 +1,6 @@
 import { render } from '@react-email/render'
 import type { Database } from 'bun:sqlite'
 import { Elysia, t } from 'elysia'
-import { extractBearerToken, timingSafeEqualStrings } from '../auth'
 import { env } from '../env'
 import {
   handleCookieSignatureError,
@@ -9,6 +8,7 @@ import {
   isSessionValue,
   sessionCookieOptions,
   sessionSecret,
+  timingSafeEqualStrings,
 } from '../session'
 import {
   mailDb as defaultMailDb,
@@ -39,6 +39,12 @@ import { log } from '../telemetry/log'
 // src/db/mail-submissions.ts's and src/db/send-log.ts's cursor decoders throw this message on a malformed cursor. The
 // cursor arrives straight from a `?cursor=` query param validated only as an opaque string, so a garbage value
 // would otherwise surface as an unhandled 500 instead of a clean 400.
+// upstream:issue_8988: this guard stays local until basalt-server's bearer() `authenticate` can verify
+// Elysia's signed session cookie; then it becomes `bearer({ guardedPrefixes: ['/api'], authenticate })`.
+function extractBearerToken(authorization: string | null | undefined): string | undefined {
+  return authorization?.startsWith('Bearer ') ? authorization.slice('Bearer '.length) : undefined
+}
+
 function isInvalidCursorError(error: unknown): boolean {
   return error instanceof Error && error.message === 'Invalid cursor'
 }

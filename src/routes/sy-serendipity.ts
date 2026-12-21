@@ -1,5 +1,5 @@
 import { Elysia, t } from 'elysia'
-import { withBearerAuth } from '../auth'
+import { bearer, parseTokens } from 'basalt-server/elysia'
 import { env } from '../env'
 import { TEMPLATE_IDS } from '../emails/registry'
 import { buildRequestSubject } from '../emails/sy-serendipity/request-subject'
@@ -33,10 +33,17 @@ export function createSySerendipityRoutes({
   gate?: typeof gateSubmission
   outbox?: RouteOutbox
 } = {}) {
-  return withBearerAuth(new Elysia()).post(
-    '/sy-serendipity',
-    { body: sySerendipityRequestBody },
-    async ({ body, headers, set }) => {
+  return new Elysia()
+    .use(
+      // SECRET_KEY opens /sy-serendipity only. GET /sy-serendipity/requests sits under the same prefix
+      // with its own read key (src/routes/sy-serendipity-requests.ts), so it is public to this guard.
+      bearer({
+        tokens: parseTokens(`send:${env.SECRET_KEY}`),
+        publicPaths: ['/sy-serendipity/requests'],
+        guardedPrefixes: ['/sy-serendipity'],
+      }),
+    )
+    .post('/sy-serendipity', { body: sySerendipityRequestBody }, async ({ body, headers, set }) => {
       const idempotency = readIdempotencyKey(headers['idempotency-key'])
       if (!idempotency.ok) {
         set.status = 422
@@ -77,8 +84,7 @@ export function createSySerendipityRoutes({
 
       set.status = 202
       return { message: 'Message received' }
-    },
-  )
+    })
 }
 
 export const sySerendipityRoutes = createSySerendipityRoutes()

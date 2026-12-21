@@ -1,5 +1,5 @@
 import { Elysia, t } from 'elysia'
-import { extractBearerToken, timingSafeEqualStrings } from '../auth'
+import { bearer, parseTokens } from 'basalt-server/elysia'
 import { env } from '../env'
 import { SHUTTERFLOW_CODE_KINDS, shutterflowCodeSubject } from '../emails/shutterflow/code-mail'
 import { TEMPLATE_IDS } from '../emails/registry'
@@ -36,18 +36,19 @@ export function createShutterflowRoutes({
   outbox?: RouteOutbox
 }) {
   return new Elysia()
-    .onBeforeHandle(({ headers, set }) => {
-      if (secretKey === undefined) {
-        set.status = 404
-        return { message: 'Not Found' }
-      }
+    .use(
+      // Unset key: the path is public to the guard and the hook below answers 404.
+      bearer({
+        tokens: secretKey === undefined ? [] : parseTokens(`shutterflow:${secretKey}`),
+        publicPaths: secretKey === undefined ? ['/shutterflow'] : [],
+        guardedPrefixes: ['/shutterflow'],
+      }),
+    )
+    .onBeforeHandle(({ set }) => {
+      if (secretKey !== undefined) return undefined
 
-      const token = extractBearerToken(headers['authorization'])
-      if (token && timingSafeEqualStrings(token, secretKey)) return undefined
-
-      set.status = 401
-      set.headers['WWW-Authenticate'] = `Bearer realm='shutterflow', error="invalid_token"`
-      return { message: 'Unauthorized' }
+      set.status = 404
+      return { message: 'Not Found' }
     })
     .post('/shutterflow', { body: shutterflowBody }, ({ body, headers, set }) => {
       const idempotency = readIdempotencyKey(headers['idempotency-key'])

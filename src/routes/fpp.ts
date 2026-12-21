@@ -1,5 +1,5 @@
 import { Elysia, t } from 'elysia'
-import { withBearerAuth } from '../auth'
+import { bearer, parseTokens } from 'basalt-server/elysia'
 import { env } from '../env'
 import { TEMPLATE_IDS } from '../emails/registry'
 import {
@@ -35,7 +35,16 @@ export function createFppRoutes({
   gate?: typeof gateSubmission
   outbox?: RouteOutbox
 } = {}) {
-  return withBearerAuth(new Elysia())
+  return new Elysia()
+    .use(
+      // SECRET_KEY opens the send routes only. The guard runs before routing for the whole app, so it
+      // names the paths it covers; every other route keeps its own door.
+      bearer({
+        tokens: parseTokens(`send:${env.SECRET_KEY}`),
+        publicPaths: [],
+        guardedPrefixes: ['/fpp', '/fpp-daily-analytics'],
+      }),
+    )
     .post('/fpp', { body: fppContactBody }, async ({ body, headers, set }) => {
       const idempotency = readIdempotencyKey(headers['idempotency-key'])
       if (!idempotency.ok) {

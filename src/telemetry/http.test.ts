@@ -210,7 +210,12 @@ describe('requestTelemetry', () => {
     const capture = recordTelemetry()
     const app = createApp()
     await app.handle(new Request('http://localhost/health'))
-    await app.handle(new Request('http://localhost/sy-serendipity/requests'))
+    // A valid key, so the guard admits it and the span is named by the route; a refusal is `GET /*`.
+    await app.handle(
+      new Request('http://localhost/sy-serendipity/requests', {
+        headers: { authorization: `Bearer ${process.env['SY_SERENDIPITY_READ_KEY']}` },
+      }),
+    )
     await settle()
     capture.stop()
 

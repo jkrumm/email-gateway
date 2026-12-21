@@ -1,5 +1,5 @@
 import { Elysia, t } from 'elysia'
-import { extractBearerToken, timingSafeEqualStrings } from '../auth'
+import { bearer, parseTokens } from 'basalt-server/elysia'
 import { mailSubmissionsRepo } from '../db/mail-index'
 import type { MailSubmissionsRepo, SubmissionRecord, Verdict } from '../db/mail-submissions'
 import { env } from '../env'
@@ -61,18 +61,19 @@ export function createSySerendipityRequestsRoutes({
   submissions?: MailSubmissionsRepo
 }) {
   return new Elysia()
-    .onBeforeHandle(({ headers, set }) => {
-      if (readKey === undefined) {
-        set.status = 404
-        return { message: 'Not Found' }
-      }
+    .use(
+      // Unset key: the path is public to the guard and the hook below answers 404.
+      bearer({
+        tokens: readKey === undefined ? [] : parseTokens(`sy-serendipity-read:${readKey}`),
+        publicPaths: readKey === undefined ? ['/sy-serendipity/requests'] : [],
+        guardedPrefixes: ['/sy-serendipity/requests'],
+      }),
+    )
+    .onBeforeHandle(({ set }) => {
+      if (readKey !== undefined) return undefined
 
-      const token = extractBearerToken(headers['authorization'])
-      if (token && timingSafeEqualStrings(token, readKey)) return undefined
-
-      set.status = 401
-      set.headers['WWW-Authenticate'] = `Bearer realm='sy-serendipity', error="invalid_token"`
-      return { message: 'Unauthorized' }
+      set.status = 404
+      return { message: 'Not Found' }
     })
     .get(
       '/sy-serendipity/requests',

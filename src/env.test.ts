@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { envSchema, parseEnv } from './env'
 
 const base = {
-  SECRET_KEY: '0123456789',
+  SECRET_KEY: '0123456789-0123456789-0123456789',
   RECEIVER_EMAIL: 'me@example.com',
   SES_REGION: 'eu-central-1',
   SES_ACCESS_KEY_ID: 'id',

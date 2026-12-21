@@ -109,10 +109,8 @@ describe('app', () => {
     )
 
     expect(response.status).toBe(401)
-    expect(response.headers.get('www-authenticate')).toBe(
-      `Bearer realm='sign', error="invalid_token"`,
-    )
-    expect(await response.json()).toEqual({ message: 'Unauthorized' })
+    expect(response.headers.get('www-authenticate')).toBe('Bearer')
+    expect(await response.json()).toMatchObject({ status: 401, title: 'Unauthorized' })
   })
 
   test('POST /sy-serendipity with valid bearer but invalid body returns 422', async () => {
@@ -193,6 +191,41 @@ describe('MAIL_HOST gate', () => {
     // 400 = the route itself ran (bad JSON), not the gate's 404.
     expect(webhook.status).toBe(400)
     expect(api.status).toBe(404)
+  })
+
+  test('each key opens its own routes only, and the public doors need no token', async () => {
+    const send = process.env['SECRET_KEY']
+    const read = process.env['SY_SERENDIPITY_READ_KEY']
+    const shutterflow = process.env['SHUTTERFLOW_SECRET_KEY']
+    const status = async (method: string, path: string, key?: string) =>
+      (
+        await app.handle(
+          new Request(`http://localhost${path}`, {
+            method,
+            headers: {
+              'content-type': 'application/json',
+              ...(key ? { authorization: `Bearer ${key}` } : {}),
+            },
+            ...(method === 'POST' ? { body: '{}' } : {}),
+          }),
+        )
+      ).status
+
+    // The read key and the shutterflow key open no send route; the send key opens neither of theirs.
+    expect(await status('POST', '/fpp', read)).toBe(401)
+    expect(await status('POST', '/fpp', shutterflow)).toBe(401)
+    expect(await status('POST', '/sy-serendipity', read)).toBe(401)
+    expect(await status('GET', '/sy-serendipity/requests', send)).toBe(401)
+    expect(await status('POST', '/shutterflow', send)).toBe(401)
+    // The right key gets past the guard (an empty body is then a 422, never a 401).
+    expect(await status('POST', '/fpp', send)).toBe(422)
+    expect(await status('POST', '/sy-serendipity', send)).toBe(422)
+    expect(await status('GET', '/sy-serendipity/requests', read)).toBe(200)
+    // Public: no token needed, and never a 401.
+    expect(await status('GET', '/health')).toBe(200)
+    expect(await status('POST', '/jkrumm-contact')).not.toBe(401)
+    expect(await status('POST', '/webhooks/ses')).not.toBe(401)
+    expect(await status('GET', '/app/session')).not.toBe(401)
   })
 
   test('the send routes and /health stay reachable on any Host when gated', async () => {

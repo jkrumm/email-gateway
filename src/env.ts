@@ -2,7 +2,8 @@ import { z } from 'zod'
 
 export const envSchema = z
   .object({
-    SECRET_KEY: z.string().min(10, 'SECRET_KEY is required!'),
+    // 32 characters or more: basalt-server's bearer() refuses a shorter token at boot.
+    SECRET_KEY: z.string().min(32, 'SECRET_KEY must be at least 32 characters'),
     RECEIVER_EMAIL: z.email('RECEIVER_EMAIL is required!'),
     SY_SERENDIPITY_RECEIVER_EMAIL: z.email('SY_SERENDIPITY_RECEIVER_EMAIL is required!'),
     SY_SERENDIPITY_FROM_EMAIL: z.string().optional(),

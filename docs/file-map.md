@@ -13,7 +13,7 @@
 - `src/index.ts` boot and drain as basalt-server lifecycle steps (environment, telemetry, migrations, composition, listener, schedules: `startJobSystem` in `src/jobs/register.ts`); `src/index.test.ts` boots the real process;
   `src/app.ts` mounts routes; `src/env.ts` zod env (parsed at import — modules
   that import it are untestable by design, factor pure logic out)
-- `src/routes/{fpp,sy-serendipity}.ts` + `src/auth.ts` — the public send routes
+- `src/routes/{fpp,sy-serendipity}.ts` — the public send routes, guarded by basalt-server's `bearer()`
 - `src/services/route-send.ts` — what every send route does instead of calling
   SES: `createRouteOutbox` (one transaction for the `Idempotency-Key` row, the
   `send_log` rows and the jobs) and `enqueueThroughGate`; over

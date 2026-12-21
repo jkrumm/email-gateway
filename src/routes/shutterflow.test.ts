@@ -170,7 +170,7 @@ describe('POST /shutterflow', () => {
 
   test('the shared SECRET_KEY does not open it', async () => {
     const { post } = setup()
-    expect((await post(valid, 'test-secret-key')).status).toBe(401)
+    expect((await post(valid, process.env['SECRET_KEY'])).status).toBe(401)
   })
 
   test.each([

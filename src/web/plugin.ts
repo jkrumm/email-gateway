@@ -3,7 +3,6 @@ import { join } from 'node:path'
 import { Elysia, redirect, t } from 'elysia'
 import type { Context } from 'elysia'
 import { staticPlugin } from '@elysia/static'
-import { timingSafeEqualStrings } from '../auth'
 import { env } from '../env'
 import {
   MIN_PASSWORD_LENGTH,
@@ -14,6 +13,7 @@ import {
   isSessionValue,
   sessionCookieOptions,
   sessionSecret,
+  timingSafeEqualStrings,
   sessionValue,
 } from '../session'
 import { log } from '../telemetry/log'

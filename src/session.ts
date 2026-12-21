@@ -1,9 +1,20 @@
 // Shared by the /app session routes (src/web) and the /api guard: the browser
 // gets a signed HttpOnly cookie at /app/login, and /api accepts it for
 // same-origin requests so the SPA can read data while agents keep the bearer.
+import { timingSafeEqual } from 'node:crypto'
 import { InvalidCookie, type Context, type CookieOptions } from 'elysia'
 
 export const SESSION_COOKIE = 'session'
+
+// Constant-time string comparison for the admin password and the /api bearer key.
+export function timingSafeEqualStrings(a: string, b: string): boolean {
+  const bufA = Buffer.from(a)
+  const bufB = Buffer.from(b)
+
+  if (bufA.length !== bufB.length) return false
+
+  return timingSafeEqual(bufA, bufB)
+}
 // The signed payload carries its own absolute expiry (`authenticated:<ms>`),
 // so a captured cookie cannot be replayed past it. The Set-Cookie `Max-Age` is
 // a browser hint only — this is the server-side check.

@@ -1,6 +1,6 @@
 // Preloaded for every `bun test` run (see bunfig.toml). Provides dummy env
 // values so importing src/env.ts doesn't throw before tests get a chance to run.
-process.env['SECRET_KEY'] ??= 'test-secret-key'
+process.env['SECRET_KEY'] ??= 'test-secret-key-0123456789-abcdef'
 process.env['RECEIVER_EMAIL'] ??= 'receiver@example.com'
 process.env['SES_REGION'] ??= 'eu-central-1'
 process.env['SES_ACCESS_KEY_ID'] ??= 'test-ses-access-key-id'

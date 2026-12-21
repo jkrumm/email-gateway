@@ -47,18 +47,18 @@ function setup(readKey: string | null = READ_KEY) {
 }
 
 describe('GET /sy-serendipity/requests auth', () => {
-  test('missing token is 401 { message: Unauthorized }', async () => {
+  test('missing token is 401, a problem document', async () => {
     const response = await setup().get('', null)
 
     expect(response.status).toBe(401)
-    expect(await response.json()).toEqual({ message: 'Unauthorized' })
+    expect(await response.json()).toMatchObject({ status: 401, title: 'Unauthorized' })
   })
 
   test('wrong token is 401', async () => {
     const response = await setup().get('', 'wrong-token')
 
     expect(response.status).toBe(401)
-    expect(await response.json()).toEqual({ message: 'Unauthorized' })
+    expect(await response.json()).toMatchObject({ status: 401, title: 'Unauthorized' })
   })
 
   test('SECRET_KEY and API_KEY values are rejected', async () => {
