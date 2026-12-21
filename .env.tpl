@@ -9,7 +9,7 @@
 # mail or open the live /app. The SES credentials are dummies: local sends fail
 # and land on the job queue's retry ladder instead of reaching anyone.
 
-SECRET_KEY=local-dev-secret-key
+SECRET_KEY=local-dev-secret-key-0123456789-abcdef
 SES_REGION=eu-central-1
 SES_ACCESS_KEY_ID=local-dev-dummy
 SES_SECRET_ACCESS_KEY=local-dev-dummy
