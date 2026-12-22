@@ -1,7 +1,7 @@
 {
   "format": 1,
   "profile": "app",
-  "version": "3.42.0",
+  "version": "3.45.0",
   "roots": {
     "client/src": "app"
   },
@@ -11,7 +11,7 @@
     ".claude/rules/basalt-charts.md": "ee8df1371e9ff3453e27a545ea8cb2501490814d4de7661c3a694972b98390c7",
     ".claude/rules/basalt-page.md": "2ecff8b134456a5d92df7324270b3ce37f46f5613bb5a613925ced59c21822c4",
     ".claude/rules/basalt-state.md": "530ca2b0a6b4a19ca43a4bb31c3c59cbfa799b5326f58e1ad493be08a999c6ab",
-    ".claude/rules/basalt-tokens.md": "9ab2bdfc1c738a21ade1152a09eb72f40eed3cd9cf967ac0c0355f961059d49f",
+    ".claude/rules/basalt-tokens.md": "27514304c91d0ddd8c540d9c633e373388f8233329af52abb3ac59a09f3c113c",
     ".claude/rules/basalt-ui.md": "cf83f8490a4de1d9da8d0e2a1af43995f1a2dcf5789c5605bcdc26da3096734e",
     ".claude/skills/basalt-app/references/gate.md": "fe35d7dae40f6a86d7e558cf838388f98f95d1ffcd450a2dfbc2dfc8b8336269",
     ".claude/skills/basalt-app/references/live.md": "e9e776dff7803b99ceef58e4cf1fbcb004a0a1288c0cf5165c44dc31d9870aa0",
@@ -24,11 +24,11 @@
     ".claude/skills/basalt-charts/references/advanced.md": "fab0a9217c1a5637a3c66ce85b94a5837c1ae75799173aa92276254a7c47b8c7",
     ".claude/skills/basalt-charts/references/custom-marks.md": "1d5edf5025dfe3f61dc33835574766a9de8031e3606b4cd2b718811b254fa9ba",
     ".claude/skills/basalt-charts/references/linked-parts.md": "c221f1d959da0cf9e6991aa8f22e137e1247ed5dbd12940834e9f11b6d7f6aee",
-    ".claude/skills/basalt-charts/SKILL.md": "592ffb09a019de91b7d386c95d0f0a209db63fd572381aabc094fb1e0d70bf36",
+    ".claude/skills/basalt-charts/SKILL.md": "fb45de3e63a957046fee863e4841da82f401b7dab8433c6a2d67b15b7e3f0157",
     ".claude/skills/basalt-design/references/ai.md": "8e6cbfdc62ef951d1bf952c661d4d7194149acdadcb9458e9201c254d8648791",
     ".claude/skills/basalt-design/references/anti-defaults.md": "547db539053365b8c3966c8355548bda200a7b3c148d355a7904b418b21e1426",
     ".claude/skills/basalt-design/references/cards.md": "81a83741f3d7108f24d04da3cd6352103b54381afbe991e4365d0e5023b4de97",
-    ".claude/skills/basalt-design/references/chart-color.md": "257f2b42806d58da4c16137fa6f433844639a9025282b7658ad9b06531abd52a",
+    ".claude/skills/basalt-design/references/chart-color.md": "73e2584d105f44dc8ba73fd20047f5c92d1c0c7de90bfe51c87da9f298c6ed26",
     ".claude/skills/basalt-design/references/chart-form.md": "e98df9fd640b6597525d8204c50af3b6800121798b38e697c0e16426b2924d65",
     ".claude/skills/basalt-design/references/chart-honest.md": "39044d9ead757145ca3e38d5c8b1813ea8bc28042a5b4e972665edf68432fd7b",
     ".claude/skills/basalt-design/references/chart-labels.md": "fd7eead841a56e26789d873924af66d1d385a303b150dbe5ecd0acc7f245291f",
