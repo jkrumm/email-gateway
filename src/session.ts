@@ -6,7 +6,7 @@ import { InvalidCookie, type Context, type CookieOptions } from 'elysia'
 
 export const SESSION_COOKIE = 'session'
 
-// Constant-time string comparison for the admin password and the /api bearer key.
+// Constant-time string comparison for the admin password.
 export function timingSafeEqualStrings(a: string, b: string): boolean {
   const bufA = Buffer.from(a)
   const bufB = Buffer.from(b)

@@ -38,7 +38,7 @@ OPENROUTER_API_KEY=op://common/openrouter/API_KEY
 ADMIN_PASSWORD=local-dev-password
 
 # /api/* bearer key; 404 when unset.
-API_KEY=local-dev-api-key
+API_KEY=local-dev-api-key-0123456789abcdefghijklmnop
 
 # GET /sy-serendipity/requests bearer key (read-only SY Serendipity admin feed);
 # 404 when unset, min 32 chars. Prod: op://vps/email-gateway/SY_SERENDIPITY_READ_KEY.
