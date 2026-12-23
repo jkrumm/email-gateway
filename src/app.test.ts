@@ -9,7 +9,7 @@ import { createJobQueue } from './db/jobs'
 import { createSesWebhookRoutes } from './routes/ses-webhook'
 import { SNS_REGION, SNS_TOPIC_ARN } from './test/sns-fixture'
 
-const TEST_API_KEY = 'test-api-key-1234567890'
+const TEST_API_KEY = 'test-api-key-0123456789abcdefghijklmnop'
 const MAIL_HOST = 'mail.test'
 
 // A real, configured /api app mounted behind the gate via createApp's own

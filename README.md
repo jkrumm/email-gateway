@@ -252,7 +252,7 @@ The client's Templates page (§Client above) is a thin view over this: list, a 3
 
 ## API
 
-`GET`/`POST`/`DELETE` `/api/*` — the bearer-authenticated JSON API of the send console, served by `src/api/plugin.ts`. The `/app` session cookie opens it for the browser client, same origin only. Unset `API_KEY` → `/api/*` 404s unless `ADMIN_PASSWORD` is set (then bearer calls get `401`); a wrong/missing bearer token → `401 { "error": "unauthorized" }`.
+`GET`/`POST`/`DELETE` `/api/*` — the bearer-authenticated JSON API of the send console, served by `src/api/plugin.ts`. The `/app` session cookie opens it for the browser client, same origin only. Unset `API_KEY` → `/api/*` 404s unless `ADMIN_PASSWORD` is set (then bearer calls get `401`); a wrong/missing bearer token → `401`, a problem document (`type: unauthorized`).
 
 | Method & path                         | Query / body                                                 | Notes                                                                                                                                                                                                                                                                       |
 | ------------------------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -279,7 +279,7 @@ curl -H "Authorization: Bearer $API_KEY" "https://<host>/api/send-log?limit=10"
 
 New env var:
 
-- `API_KEY` — bearer key for `/api/*`, min 16 chars. Unset → `/api/*` 404s unless `ADMIN_PASSWORD` is set; then bearer calls get `401`.
+- `API_KEY` — bearer key for `/api/*`, min 32 chars. Unset → `/api/*` 404s unless `ADMIN_PASSWORD` is set; then bearer calls get `401`.
 - `JKRUMM_CONTACT_ORIGINS` — comma-separated browser Origins allowed to call `POST /jkrumm-contact`. Unset → that route 404s.
 - `JKRUMM_CONTACT_FROM_EMAIL` — optional sender for the `/jkrumm-contact` receiver mail; falls back to the default sender.
 - `JKRUMM_CONTACT_RECEIVER_EMAIL` — optional recipient of the `/jkrumm-contact` receiver mail (e.g. `hello@<your-domain>`); falls back to `RECEIVER_EMAIL`.

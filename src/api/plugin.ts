@@ -1,15 +1,9 @@
 import { render } from '@react-email/render'
 import type { Database } from 'bun:sqlite'
 import { Elysia, t } from 'elysia'
+import { bearer, parseTokens, readSignedCookie } from 'basalt-server/elysia'
 import { env } from '../env'
-import {
-  handleCookieSignatureError,
-  isSameOrigin,
-  isSessionValue,
-  sessionCookieOptions,
-  sessionSecret,
-  timingSafeEqualStrings,
-} from '../session'
+import { isSameOrigin, isSessionValue, SESSION_COOKIE, sessionSecret } from '../session'
 import {
   mailDb as defaultMailDb,
   mailSubmissionsRepo as defaultMailSubmissions,
@@ -36,15 +30,21 @@ import {
 import { enqueueTemplateSend } from '../services/template-send'
 import { log } from '../telemetry/log'
 
+// The browser door: the signed /app session cookie, same-origin only. bearer() asks this only when no valid bearer
+// token is presented. readSignedCookie answers undefined for a tampered, unsigned or foreign-secret cookie, so a
+// forged cookie is refused with 401 and never throws.
+function browserSession(
+  request: Request,
+  session: { secret: string; now?: (() => number) | undefined },
+): string | undefined {
+  if (!isSameOrigin(request)) return undefined
+  const value = readSignedCookie(request, { name: SESSION_COOKIE, secrets: session.secret })
+  return isSessionValue(value, (session.now ?? Date.now)()) ? 'app-session' : undefined
+}
+
 // src/db/mail-submissions.ts's and src/db/send-log.ts's cursor decoders throw this message on a malformed cursor. The
 // cursor arrives straight from a `?cursor=` query param validated only as an opaque string, so a garbage value
 // would otherwise surface as an unhandled 500 instead of a clean 400.
-// upstream:issue_8988: this guard stays local until basalt-server's bearer() `authenticate` can verify
-// Elysia's signed session cookie; then it becomes `bearer({ guardedPrefixes: ['/api'], authenticate })`.
-function extractBearerToken(authorization: string | null | undefined): string | undefined {
-  return authorization?.startsWith('Bearer ') ? authorization.slice('Bearer '.length) : undefined
-}
-
 function isInvalidCursorError(error: unknown): boolean {
   return error instanceof Error && error.message === 'Invalid cursor'
 }
@@ -142,39 +142,27 @@ export function createApiRoutes({
 }) {
   const configured = apiKey !== undefined || session !== undefined
 
-  const api = new Elysia(
-    session
-      ? {
-          prefix: '/api',
-          cookie: sessionCookieOptions(session.secret),
-        }
-      : { prefix: '/api' },
-  )
-    .onBeforeHandle(({ headers, request, cookie, set }) => {
-      if (!configured) {
-        set.status = 404
-        return { error: 'not_found' }
-      }
-
-      const token = extractBearerToken(headers['authorization'])
-
-      if (token && apiKey !== undefined && timingSafeEqualStrings(token, apiKey)) return undefined
-
-      // Browser door: the signed /app session cookie, same-origin only. A
-      // tampered cookie is rejected by Elysia before this runs (see onError).
-      if (
-        session &&
-        isSameOrigin(request) &&
-        isSessionValue(cookie?.['session']?.value, (session.now ?? Date.now)())
-      ) {
-        return undefined
-      }
-
-      set.status = 401
-      set.headers['WWW-Authenticate'] = `Bearer realm='api', error="invalid_token"`
-      return { error: 'unauthorized' }
+  const api = new Elysia({ prefix: '/api' })
+    // Neither door is configured: /api does not exist, so it answers 404 before bearer() asks for a token. Registered
+    // first, so it runs ahead of the guard below. A plugin's onRequest runs for every request, so it looks at the path.
+    .onRequest(({ request }) => {
+      const { pathname } = new URL(request.url)
+      if (configured || (pathname !== '/api' && !pathname.startsWith('/api/'))) return undefined
+      return new Response(JSON.stringify({ error: 'not_found' }), {
+        status: 404,
+        headers: { 'content-type': 'application/json' },
+      })
     })
-    .onError(({ error, set }) => handleCookieSignatureError(error, set))
+    .use(
+      bearer({
+        tokens: apiKey === undefined ? [] : parseTokens(`api:${apiKey}`),
+        publicPaths: [],
+        guardedPrefixes: ['/api'],
+        ...(session
+          ? { authenticate: (request: Request) => browserSession(request, session) }
+          : {}),
+      }),
+    )
     .post('/sends', { body: sendBody }, ({ body, set }) => {
       const entry = findTemplateEntry(body.templateId)
       if (!entry) {

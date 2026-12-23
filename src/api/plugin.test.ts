@@ -10,7 +10,7 @@ import { createTemplatesRepo } from '../db/templates'
 import { createJobQueue } from '../db/jobs'
 import { TEMPLATE_IDS } from '../emails/registry'
 
-const API_KEY = 'local-api-key-1234567'
+const API_KEY = 'local-api-key-0123456789abcdefghijklmnop'
 
 // A default parameter would also fire for an *explicit* `undefined`, which
 // is exactly the case the "key unset" test needs to express — so this takes
@@ -69,7 +69,13 @@ describe('API auth', () => {
     )
 
     expect(response.status).toBe(401)
-    expect(await json(response)).toEqual({ error: 'unauthorized' })
+    expect(response.headers.get('content-type')).toBe('application/problem+json')
+    expect(await json(response)).toEqual({
+      type: 'unauthorized',
+      title: 'Unauthorized',
+      status: 401,
+      detail: 'A valid bearer token is required.',
+    })
   })
 
   test('missing bearer -> 401', async () => {

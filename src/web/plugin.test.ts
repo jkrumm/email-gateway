@@ -11,7 +11,7 @@ import { createJobQueue } from '../db/jobs'
 
 const PASSWORD = 'local-admin-pass-123'
 const COOKIE_SECRET = 'test-cookie-secret-1234567890'
-const API_KEY = 'test-api-key-1234567890'
+const API_KEY = 'test-api-key-0123456789abcdefghijklmnop'
 
 const tempDirs: string[] = []
 

@@ -71,9 +71,9 @@ export const envSchema = z
     // Directory for the SQLite database file. Defaults to ./data so local dev
     // doesn't need any setup; ops sets it to a mounted volume path in prod.
     DATA_DIR: z.string().default('./data'),
-    // Bearer key for /api/*. Unset -> bearer calls to /api are refused (404
-    // when ADMIN_PASSWORD is unset too).
-    API_KEY: z.string().min(16).optional(),
+    // Bearer key for /api/*, 32 characters or more: basalt-server's bearer() refuses a shorter token at boot.
+    // Unset -> bearer calls to /api are refused (404 when ADMIN_PASSWORD is unset too).
+    API_KEY: z.string().min(32).optional(),
     // Read-only bearer key for GET /sy-serendipity/requests (the SY Serendipity
     // admin panel). Opens nothing else: not /api, not the send routes. Unset ->
     // the route 404s.

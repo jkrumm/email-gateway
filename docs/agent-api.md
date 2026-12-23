@@ -4,7 +4,7 @@ For mail reads and writes (every account, full-text search, threads, topics, att
 
 The contract agents use to send mail and read send state: a bearer JSON REST API at `/api/*`, served by `src/api/plugin.ts`.
 
-The API is **bearer-only** — `Authorization: Bearer $API_KEY` (min 16 chars, `API_KEY` in the environment). `/api` 404s only when neither `API_KEY` nor an admin session secret (`ADMIN_PASSWORD`) is configured; with `API_KEY` unset but `ADMIN_PASSWORD` set, bearer calls to `/api` get `401` and the `/app` session cookie still works. A wrong or missing token is `401`. The `/app` session cookie never opens `/api` to an agent.
+The API is **bearer-only** — `Authorization: Bearer $API_KEY` (min 32 chars, `API_KEY` in the environment). `/api` 404s only when neither `API_KEY` nor an admin session secret (`ADMIN_PASSWORD`) is configured; with `API_KEY` unset but `ADMIN_PASSWORD` set, bearer calls to `/api` get `401` and the `/app` session cookie still works. A wrong or missing token is `401`. The `/app` session cookie never opens `/api` to an agent.
 
 The API sits behind the `MAIL_HOST` gate (a mismatching `Host` 404s it) and is reached at `https://mail.<domain>`. All examples below use that host.
 
