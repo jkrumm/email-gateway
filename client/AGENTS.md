@@ -1,4 +1,4 @@
-<!-- basalt:begin 3.46.1 -->
+<!-- basalt:begin 3.47.0 -->
 
 ## basalt-ui (managed — do not hand-edit)
 
