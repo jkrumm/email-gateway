@@ -5,6 +5,8 @@ paths:
   - "src/providers/ses/events.ts"
   - "src/routes/ses-webhook.ts"
   - "src/providers/ses/sns-verify.test.ts"
+  - "src/providers/ses/events.test.ts"
+  - "src/routes/ses-webhook.test.ts"
 facts:
   why: |-
     SES sends bounce.bounceSubType (capital T); the schema reads bounceSubtype, so no production bounce ever stored its subtype. And when the SNS certificate fetch throws (the cache is empty after each restart), the webhook answers 403; SNS retries only 5xx and 429, so that event is lost and the send stays at "sent".
@@ -14,7 +16,7 @@ facts:
     src/routes/ses-webhook.ts:187-199 (the catch falls through to 403).
     src/providers/ses/sns-verify.ts:94-108 (fetchCertPem has no test: status, size cap, PEM marker, redirect).
   change: |-
-    Read bounce.bounceSubType. Answer 503 when verifier.verify throws, keep 403 for a false result and for a TopicArn mismatch. Add a route test with a throwing fetchCert, and one table test that drives the default fetcher with a stubbed fetch (non-200, too large, not PEM, redirect).
+    Read bounce.bounceSubType. Answer 503 when verifier.verify throws, keep 403 for a false result and for a TopicArn mismatch. Add a route test with a throwing fetchCert, and one table test that drives the default fetcher with a stubbed fetch (non-200, too large, not PEM) and asserts that the stub received redirect: "error".
   acceptance: |-
     The fixtures carry SES's spelling (bounceSubType) and GET /api/sends/:id shows the subtype. A throwing fetchCert gives 503, a bad signature 403. make check passes.
   decided: |-
