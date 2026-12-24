@@ -1,6 +1,7 @@
-import { queryOptions } from '@tanstack/react-query'
+import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query'
 import { listSendLog, listSubmissions, listTemplates } from '../lib/api'
 import { fetchSession } from '../lib/session'
+import type { Submission } from '../lib/types'
 
 export const sessionQuery = queryOptions({
   queryKey: ['session'],
@@ -10,13 +11,26 @@ export const sessionQuery = queryOptions({
 
 export const templatesQuery = queryOptions({ queryKey: ['templates'], queryFn: listTemplates })
 
-export const submissionsQuery = queryOptions({
-  queryKey: ['submissions'],
-  queryFn: () => listSubmissions(),
-})
+// Both lists page by the server's cursor; the empty string is the first page.
+export const submissionsQuery = (verdict: Submission['verdict'] | 'all') =>
+  infiniteQueryOptions({
+    queryKey: ['submissions', verdict],
+    queryFn: ({ pageParam }) =>
+      listSubmissions({
+        verdict: verdict === 'all' ? undefined : verdict,
+        cursor: pageParam || undefined,
+      }),
+    initialPageParam: '',
+    getNextPageParam: (page) => page.nextCursor,
+  })
 
 export const sendLogQuery = (templateId: string) =>
-  queryOptions({ queryKey: ['send-log', templateId], queryFn: () => listSendLog({ templateId }) })
+  infiniteQueryOptions({
+    queryKey: ['send-log', templateId],
+    queryFn: ({ pageParam }) => listSendLog({ templateId, cursor: pageParam || undefined }),
+    initialPageParam: '',
+    getNextPageParam: (page) => page.nextCursor,
+  })
 
 // Raw HTML text from a same-origin preview route, not an Eden JSON call. Fetched client-side
 // (not a direct iframe src) so the HTML renders through srcDoc with sandbox="": the preview

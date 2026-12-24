@@ -1,5 +1,5 @@
 import { createFileRoute, linkOptions } from '@tanstack/react-router'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { notify, useControl } from 'basalt-ui'
 import { CodeBlock } from 'basalt-ui/content'
 import { EmptyState, Facts, Page, PageBar, QueryState, Section } from 'basalt-ui/page'
@@ -115,7 +115,7 @@ function TemplatePage() {
   const formatDate = useDateTime()
 
   const templates = useQuery(templatesQuery)
-  const sendLog = useQuery(sendLogQuery(id))
+  const sendLog = useInfiniteQuery(sendLogQuery(id))
 
   const testSend = useMutation({
     mutationFn: () => testSendTemplate(id),
@@ -134,16 +134,17 @@ function TemplatePage() {
     label: 'Send log',
     errorTitle: 'Could not load the send log.',
     columns,
-    data: sendLog.data?.data.map(toRow),
+    data: sendLog.data?.pages.flatMap((page) => page.data).map(toRow),
     phase: sendLog,
     getRowId: (row) => row.id,
-    mode: { kind: 'client' },
+    mode: {
+      kind: 'server',
+      cursor: { hasNext: sendLog.hasNextPage, fetchNext: () => void sendLog.fetchNextPage() },
+    },
     empty: { cause: 'No sends recorded for this template.' },
   })
 
   const template = templates.data?.find((entry) => entry.id === id)
-  const hasMore = sendLog.data?.nextCursor != null
-
   return (
     <Page area="templates">
       <PageBar
@@ -169,14 +170,7 @@ function TemplatePage() {
               rows={[{ label: 'Last test send', value: formatDate(template.lastTestSendAt) }]}
             />
             <TemplatePreview id={id} previewProps={template.previewProps} />
-            <Section
-              title="Send log"
-              summary={
-                hasMore
-                  ? `The most recent ${sendLog.data?.data.length} sends; more are not shown.`
-                  : undefined
-              }
-            >
+            <Section title="Send log">
               <DataTable table={table} />
             </Section>
           </div>

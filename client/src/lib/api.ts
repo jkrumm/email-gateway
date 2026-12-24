@@ -1,5 +1,5 @@
 import { api } from './eden'
-import type { SendLogList, SubmissionList, TemplateList } from './types'
+import type { SendLogList, Submission, SubmissionList, TemplateList } from './types'
 
 function toError(error: unknown): Error {
   if (error instanceof Error) return error
@@ -7,9 +7,14 @@ function toError(error: unknown): Error {
   return new Error(JSON.stringify(error))
 }
 
-export async function listSubmissions(cursor?: string): Promise<SubmissionList> {
+export interface SubmissionFilters {
+  verdict?: Submission['verdict'] | undefined
+  cursor?: string | undefined
+}
+
+export async function listSubmissions(filters: SubmissionFilters = {}): Promise<SubmissionList> {
   const { data, error } = await api.api.submissions.get({
-    query: { limit: 50, cursor },
+    query: { limit: 50, ...filters },
   })
   if (error) throw toError(error)
   return data as unknown as SubmissionList

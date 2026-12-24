@@ -1,11 +1,24 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery } from '@tanstack/react-query'
+import { useControl } from 'basalt-ui'
+import { filterSlot, spec } from 'basalt-ui/controls'
 import { Page, PageBar } from 'basalt-ui/page'
+import { defineControls, field } from 'basalt-ui/router'
 import { col, DataTable, useDataTable } from 'basalt-ui/table'
 import { submissionsQuery } from '../../queries/mail'
 import type { Submission } from '../../lib/types'
 
+const filters = defineControls({
+  id: 'submissions',
+  scope: 'page',
+  fields: {
+    verdict: field.enum(['all', 'legit', 'spam', 'marketing'], 'all'),
+  },
+})
+
 export const Route = createFileRoute('/_app/submissions')({
+  validateSearch: filters.validateSearch,
+  search: { middlewares: filters.middlewares },
   component: SubmissionsPage,
 })
 
@@ -31,6 +44,20 @@ function jevOf(submission: Submission): SubmissionRow['jev'] {
   return submission.jev.verdict === submission.verdict ? 'agrees' : 'differs'
 }
 
+function toRow(submission: Submission): SubmissionRow {
+  return {
+    id: submission.id,
+    receivedAt: submission.receivedAt,
+    source: submission.source,
+    verdict: submission.verdict,
+    confidence: Math.round(submission.confidence * 100),
+    delivered: submission.delivered,
+    jev: jevOf(submission),
+    jevVerdict: submission.jev?.verdict ?? null,
+    message: messageOf(submission) || submission.reason,
+  }
+}
+
 const c = col<SubmissionRow>()
 
 const columns = [
@@ -54,19 +81,11 @@ const columns = [
 ]
 
 function SubmissionsPage() {
-  const query = useQuery(submissionsQuery)
+  const [verdict] = useControl(filters.field.verdict)
+  const reset = filters.useReset()
+  const query = useInfiniteQuery(submissionsQuery(verdict))
 
-  const rows: SubmissionRow[] = (query.data?.data ?? []).map((submission) => ({
-    id: submission.id,
-    receivedAt: submission.receivedAt,
-    source: submission.source,
-    verdict: submission.verdict,
-    confidence: Math.round(submission.confidence * 100),
-    delivered: submission.delivered,
-    jev: jevOf(submission),
-    jevVerdict: submission.jev?.verdict ?? null,
-    message: messageOf(submission) || submission.reason,
-  }))
+  const rows = query.data?.pages.flatMap((page) => page.data).map(toRow)
 
   const table = useDataTable({
     id: 'submissions',
@@ -76,13 +95,22 @@ function SubmissionsPage() {
     data: rows,
     phase: query,
     getRowId: (row) => row.id,
-    mode: { kind: 'client' },
-    empty: { cause: 'No submissions recorded.' },
+    mode: {
+      kind: 'server',
+      cursor: { hasNext: query.hasNextPage, fetchNext: () => void query.fetchNextPage() },
+    },
+    empty:
+      verdict === 'all'
+        ? { cause: 'No submissions recorded.' }
+        : { cause: `No submissions with verdict ${verdict}.`, filtered: { reset } },
   })
 
   return (
     <Page area="submissions">
-      <PageBar title="Spam filter" />
+      <PageBar
+        title="Spam filter"
+        controls={filterSlot([spec(filters.field.verdict, 'Verdict')])}
+      />
       <DataTable table={table} />
     </Page>
   )
