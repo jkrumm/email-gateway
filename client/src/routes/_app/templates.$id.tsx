@@ -157,9 +157,8 @@ function TemplatePage() {
             label: 'Send test',
             icon: Send,
             primary: true,
-            onClick: () => {
-              if (!testSend.isPending) testSend.mutate()
-            },
+            loading: testSend.isPending,
+            onClick: () => testSend.mutate(),
           },
         ]}
       />
