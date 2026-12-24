@@ -5,11 +5,6 @@ about:
   - email-gateway
 outcome: email-gateway sends every mail once, answers bad input clearly and carries no finished work
 title: email-gateway sends every mail once, answers bad input clearly and carries no finished work
-# appetite: {usd: <dollars>, days: <days>}
-# decided:
-#   - {date: <yyyy-mm-dd>, words: <what the owner settled, in his words>}
-# chunks:
-#   <chunk name>: [<row-key segment>, <row-key segment>]
 ---
 
-<Why this plan, in the owner's words, and what is out of scope.>
+The fleet sweep of 2026-12-24 read every file of this repo and had a second agent try to refute each finding. These rows hold what stood and was worth a change. Out of scope: the shadow decision lane, templates and send views that nobody uses, which are questions for the owner.
