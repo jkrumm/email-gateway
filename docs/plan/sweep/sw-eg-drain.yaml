@@ -1,0 +1,21 @@
+title: "A deploy waits for the send in flight instead of cutting it"
+kind: bug
+prio: 20
+paths:
+  - "src/jobs/runner.ts"
+  - "src/jobs/register.ts"
+  - "src/index.ts"
+facts:
+  why: |-
+    On every deploy the stop function only clears the interval. A running drain() keeps claiming jobs, and process.exit cuts a send in flight. Its claim then blocks for 35 minutes: a sign-in code expires, or SES had accepted it and the mail goes out twice. The comment at register.ts:71-72 says the opposite. How often it happens is not measured.
+  what: |-
+    Read at 0208124. Every line was judged by a second reader (sweep of 2026-12-24); re-check each one before acting, and leave out what no longer holds.
+    src/jobs/runner.ts:341-345 (drain) and :363-381 (startDrainLoop), src/jobs/register.ts:71-77 (stop), src/index.ts:61-66 (drain order: listener, schedules). src/jobs/send.test.ts:447-455 uses startDrainLoop.
+  change: |-
+    startDrainLoop's stop sets a flag that drain() checks between jobs, and returns the promise of the job in flight. The composition stops claiming on both lanes first, then awaits the send lane only, with a timeoutMs of a few seconds on that onDrain step. Correct the comment.
+  acceptance: |-
+    A test with a held send handler: after stop() no second job is claimed, and the returned promise settles only when the handler does. A test shows that a running jev_submission does not hold the drain. make check passes.
+  decided: |-
+    Await the send lane only: the sweep's (the LLM lane has a 30 minute hang guard, the drain deadline is 20 s, the container's grace 30 s).
+  not: |-
+    Never abort a running job. The SQLite claim stays the only lock between two containers (docs/invariants.md:55-60).

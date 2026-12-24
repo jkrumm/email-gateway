@@ -1,0 +1,22 @@
+title: "Bad query values answer 422, and an old session cookie no longer blocks the login"
+kind: bug
+prio: 20
+paths:
+  - "src/api/plugin.ts"
+  - "src/routes/sy-serendipity-requests.ts"
+  - "src/web/plugin.ts"
+facts:
+  why: |-
+    ?limit=2.5 reaches SQLite as a non-integer LIMIT and answers 500 on three routes. ?since=garbage on /api/stats answers 200 with zeros. After the cookie secret changes, a browser with the old cookie gets 401 on a correct password for up to 30 days, shown as "Wrong password". All three come from reading the code, none was reproduced.
+  what: |-
+    Read at 0208124. Every line was judged by a second reader (sweep of 2026-12-24); re-check each one before acting, and leave out what no longer holds.
+    src/api/plugin.ts:88, :94 (limit), :78-80 and :337 (since); src/routes/sy-serendipity-requests.ts:79-83 (limit; its own since check is the model to follow).
+    src/web/plugin.ts:63-65 and src/session.ts:82-89 (handleCookieSignatureError).
+  change: |-
+    Require an integer limit on the three schemas. Reject a since that does not parse and normalise the rest with toISOString; date-only values keep working. When the handled error is the invalid cookie signature, send Set-Cookie session=; Max-Age=0; Path=/ with the 401. cookie.session.remove() does nothing there, because a forged value reads as undefined.
+  acceptance: |-
+    First a failing test per case: limit=2.5 gives 422 on all three routes, since=garbage 422, since=2026-12-01 200, a forged cookie on GET /app/session and POST /app/login gives 401 with the clearing header. make check passes.
+  decided: |-
+    422 for both, as the sibling route answers: the sweep's.
+  not: |-
+    Bounds and defaults of the lists stay, an invalid cursor stays 400, a forged cookie is never accepted. The login's rate limit is settled in docs/waves/PLAN.md:651.

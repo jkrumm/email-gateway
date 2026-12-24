@@ -1,0 +1,22 @@
+title: "The send port drops the idempotency key SES ignores"
+kind: chore
+prio: 0
+after: [sw-eg-ses-events]
+paths:
+  - "src/providers/send-port.ts"
+  - "src/jobs/send.ts"
+  - "src/test/fake-send-provider.ts"
+facts:
+  why: |-
+    SES ignores the key, but the test fake deduplicates on it, so the fake is kinder than production and two tests pin a promise nobody keeps.
+  what: |-
+    Read at 0208124. Every line was judged by a second reader (sweep of 2026-12-24); re-check each one before acting, and leave out what no longer holds.
+    src/providers/send-port.ts:16-18, src/providers/ses/send.ts:27-30, src/jobs/send.ts:122-125 and :135, src/test/fake-send-provider.ts:3-7 and :26-40, src/providers/ses/send.test.ts:79-89, src/jobs/send.test.ts:315-325, docs/file-map.md:36. Unused insert fields beside it: src/db/send-log.ts:36-39 (providerMessageId and status on insertSendLog; src/api/plugin.test.ts:490 and :553 move to recordProviderResult).
+  change: |-
+    Delete the field, the argument, the fake's idsByKey map, the two tests and the two insert fields. Shorten the comments that explain them.
+  acceptance: |-
+    grep -rn idempotencyKey src/providers src/jobs src/test finds nothing. The tests on claimSend and the message-id guard pass unchanged. make check passes.
+  decided: |-
+    Delete rather than keep it for a later provider: the sweep's.
+  not: |-
+    The HTTP Idempotency-Key of the send routes is another thing and stays. claimSend, releaseSend and the accepted gap in docs/invariants.md:74-82 stay.

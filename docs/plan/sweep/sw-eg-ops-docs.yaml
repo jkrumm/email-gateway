@@ -1,0 +1,22 @@
+title: "The second backup and the finished wave plan leave the repo"
+kind: chore
+prio: 0
+after: [sw-eg-dead-jobs]
+paths:
+  - "scripts"
+  - "docs"
+  - "AGENTS.md"
+facts:
+  why: |-
+    AGENTS.md:82-89 says no backup covers the data directory, but the vps repo ships a daily one (scripts/backup-email-gateway.sh) of the same two files. The scripts here (about 395 lines) were never installed. docs/waves/PLAN.md (1,716 lines) sends agents to mail work that moved to the argo repo.
+  what: |-
+    Read at 0208124. Every line was judged by a second reader (sweep of 2026-12-24); re-check each one before acting, and leave out what no longer holds.
+    scripts/backup.ts, scripts/backup.sh, scripts/backup.test.ts; docs/vps-cutover.md; docs/waves/PLAN.md; docs/spikes/mail-writes.md; docs/agents-md-split.md; the references in AGENTS.md:13 and :82-89, docs/file-map.md:142-144, .env.tpl:48, docs/architecture.md:216 and :270.
+  change: |-
+    Move the bullets of the pending wave 20 (dashboard) and any other open owner step of PLAN.md, word for word, to docs/backlog.md. Then delete the files, point AGENTS.md at the vps script, and add one dated line at architecture.md:216 and :270 that the vps backup replaced the homelab copy.
+  acceptance: |-
+    No tracked file links to a deleted one. docs/backlog.md holds the open steps. The ship names the newest backup object the vps job wrote, or says that it could not be read; in that case the three backup files stay. make check passes.
+  decided: |-
+    Delete the unused backup rather than install it: the sweep's.
+  not: |-
+    The Dockerfile's COPY scripts lines stay (ses-provision.ts). The monitor and restore steps of the vps backup belong to the vps repo. D6 to D8 in architecture.md stay: argo's docs link to D7.

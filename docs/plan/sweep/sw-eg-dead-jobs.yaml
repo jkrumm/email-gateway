@@ -1,0 +1,25 @@
+title: "Finished boot cleanups and the unused idle watchdog go"
+kind: chore
+prio: 0
+after: [sw-eg-drain, sw-eg-decision-lane, sw-eg-send-key]
+paths:
+  - "src/jobs"
+  - "src/db/jobs.ts"
+  - "docs/architecture.md"
+  - "docs/file-map.md"
+facts:
+  why: |-
+    About 270 lines run or read for nothing: a watchdog only its own test calls (docs/architecture.md:113 names it as the liveness rule, the real guard is a 30 minute abort signal), a cleanup of job kinds retired on 2026-12-09, and an ALTER for a table shape from September.
+  what: |-
+    Read at 0208124. Every line was judged by a second reader (sweep of 2026-12-24); re-check each one before acting, and leave out what no longer holds.
+    src/jobs/idle-watchdog.ts and its test; src/jobs/discard-retired.ts, its test, src/jobs/register.ts:10 and :34; src/db/jobs.ts:208-230 (ensureRateLimitsColumn), :302 (lazy failTx); src/db/jobs-schema-isolation.test.ts (its pattern misses ./jobs/register, so half of it cannot fail).
+    False comments: src/db/jobs.ts:9-15 and :396, src/jobs/runner.ts:36-38, :54 and :108, src/jobs/queue.ts:7 and :17, src/db/mail-submissions.ts:3-6, src/db/mail-index.ts:11, src/db/mail-migrations.ts:185 (comment only), src/spam/gate.ts:32-40 and :78-81, src/host-gate.ts:1-4, src/index.test.ts:8.
+    Docs: docs/architecture.md:113-123, docs/file-map.md:88, :96 and :102-106, README.md:238.
+  change: |-
+    Delete the modules, tests and calls. Say in architecture.md what the code does: the 30 minute hang guards. Rewrite or drop the false comments.
+  acceptance: |-
+    grep -rn "idle-watchdog\|discardRetired\|ensureRateLimitsColumn" src docs/architecture.md docs/file-map.md README.md finds nothing. make check passes; the ship states the lines removed.
+  decided: |-
+    Delete the watchdog rather than wire it: the sweep's (no call here streams).
+  not: |-
+    No migration text changes, reapOwnStaleClaims keeps its place in the boot order, no job table row is deleted.

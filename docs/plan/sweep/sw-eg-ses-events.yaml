@@ -1,0 +1,23 @@
+title: "SES events keep their bounce subtype, and a failed certificate fetch is retried"
+kind: bug
+prio: 20
+paths:
+  - "src/providers/ses/events.ts"
+  - "src/routes/ses-webhook.ts"
+  - "src/providers/ses/sns-verify.test.ts"
+facts:
+  why: |-
+    SES sends bounce.bounceSubType (capital T); the schema reads bounceSubtype, so no production bounce ever stored its subtype. And when the SNS certificate fetch throws (the cache is empty after each restart), the webhook answers 403; SNS retries only 5xx and 429, so that event is lost and the send stays at "sent".
+  what: |-
+    Read at 0208124. Every line was judged by a second reader (sweep of 2026-12-24); re-check each one before acting, and leave out what no longer holds.
+    src/providers/ses/events.ts:38 and :143 (schema and assignment); fixtures with the wrong input spelling: src/providers/ses/events.test.ts:72, src/routes/ses-webhook.test.ts:298.
+    src/routes/ses-webhook.ts:187-199 (the catch falls through to 403).
+    src/providers/ses/sns-verify.ts:94-108 (fetchCertPem has no test: status, size cap, PEM marker, redirect).
+  change: |-
+    Read bounce.bounceSubType. Answer 503 when verifier.verify throws, keep 403 for a false result and for a TopicArn mismatch. Add a route test with a throwing fetchCert, and one table test that drives the default fetcher with a stubbed fetch (non-200, too large, not PEM, redirect).
+  acceptance: |-
+    The fixtures carry SES's spelling (bounceSubType) and GET /api/sends/:id shows the subtype. A throwing fetchCert gives 503, a bad signature 403. make check passes.
+  decided: |-
+    503 rather than an in-process retry: the sweep's.
+  not: |-
+    The internal property, the column bounce_subtype and the API field stay as named. No backfill (raw payloads are not stored). The order TopicArn, certificate host, signature (docs/invariants.md:65-70) stays. Never log the payload.

@@ -1,0 +1,22 @@
+title: "Tests that cannot fail or repeat another one go"
+kind: chore
+prio: 0
+after: [sw-eg-request-edges, sw-eg-dead-jobs]
+paths:
+  - "src"
+  - "scripts/ses-provision.test.ts"
+facts:
+  why: |-
+    About 450 lines of tests pin removed routes, replay migrations production finished, repeat a neighbour or compare a constant with itself. Three spam gate tests race real timers, a flake already fixed once next to them (e12fdbc).
+  what: |-
+    Read at 0208124. Every line was judged by a second reader (sweep of 2026-12-24); re-check each one before acting, and leave out what no longer holds.
+    Delete: src/api/plugin.test.ts:119-145, :207-208, :326-337; src/db/jobs.test.ts:46-50, :82-89, :114-124 (fold :419-425 into :149-155); scripts/ses-provision.test.ts:74; src/db/mail-migrations.test.ts:5-187 (replays of versions 5, 6, 10 and 12); src/db/mail-client.test.ts:35-43; src/env.test.ts:14-30; src/emails/registry.test.ts:11-16 and :19; src/telemetry/otel.test.ts:113-161 and :185-201; src/providers/ses/send.test.ts:28-35.
+    Fix: src/spam/gate.test.ts:158-193, :247-272, :369-385 use heldClassify and release() instead of 30 to 80 ms timers.
+  change: |-
+    Delete the blocks, keep every assertion on the current schema, and make the three gate tests order their events by hand.
+  acceptance: |-
+    make check passes. The ship states the lines removed and the test count before and after; grep -n delayedClassify src/spam/gate.test.ts finds nothing.
+  decided: |-
+    Which tests go is the sweep's.
+  not: |-
+    Keep the EVENT_TYPES test (no open or click tracking, docs/invariants.md:97), the 401, cursor and host gate tests, and in mail-migrations.test.ts the checks of the current schema.

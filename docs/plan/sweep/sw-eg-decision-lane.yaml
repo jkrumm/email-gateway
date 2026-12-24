@@ -1,0 +1,22 @@
+title: "The decision lane has one provider and no dead cost code"
+kind: chore
+prio: 0
+paths:
+  - "src/llm"
+  - "src/jobs/rate-limit.ts"
+  - "src/env.ts"
+  - "package.json"
+facts:
+  why: |-
+    Production pins DECISION_PROVIDER=ue. The OpenRouter adapter, its dependency, its key and the cost computation that nothing stores are about 400 lines with tests that nobody runs. @ai-sdk/gateway is a direct dependency for an error no model here can throw.
+  what: |-
+    Read at 0208124. Every line was judged by a second reader (sweep of 2026-12-24); re-check each one before acting, and leave out what no longer holds.
+    src/llm/openrouter-decision-model.ts and its test; src/llm/jev.ts:35-53 (DECISION_RATES, computeDecisionCost), :117-161 (the openrouter branches), costUsd in JevUsage; src/env.ts:30 (DECISION_PROVIDER, OPENROUTER_API_KEY); src/telemetry/llm-call.ts:7 (decision-email, used by tests only); src/jobs/rate-limit.ts:1-10 and :40 (GatewayRateLimitError); package.json: @openrouter/ai-sdk-provider, @ai-sdk/gateway; the README and AGENTS.md lines that name them.
+  change: |-
+    Delete the adapter, the branches, the two env names, the cost code, the unused sub tool, the gateway branch and both dependencies.
+  acceptance: |-
+    grep -ri "openrouter\|DECISION_PROVIDER\|computeDecisionCost\|ai-sdk/gateway" src package.json README.md AGENTS.md finds nothing. The span name llm.jev and its attributes are unchanged (usage-tracker reads them). make check passes; the ship states the lines removed.
+  decided: |-
+    Remove the unused fallback rather than keep it: the sweep's. Revert: git revert. Unknown env names are ignored at boot, so the VPS compose file can follow later.
+  not: |-
+    Whether the Jev shadow lane itself stays is the owner's question. Keep maxRetries 0, the 30 minute hang guard and every other rate-limit pattern. The model input stays byte-identical.
