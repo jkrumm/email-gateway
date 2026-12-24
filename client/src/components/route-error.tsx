@@ -8,28 +8,12 @@
  *
  * Scaffold written by `basalt-ui init` to `src/components/route-error.tsx`. This file is yours — `basalt-ui sync` will not overwrite it.
  */
-import { useRouter } from '@tanstack/react-router'
 import type { ErrorComponentProps } from '@tanstack/react-router'
 import { EmptyState, Page, PageBar } from 'basalt-ui/page'
-
-/** The shell's scrollport, the skip link's target: where focus goes once the retry has replaced this screen. */
-const MAIN_ID = 'shell-main'
+import { useRouteRetry } from 'basalt-ui/router'
 
 export function RouteError({ reset }: ErrorComponentProps) {
-  // `reset` alone re-renders the boundary over the same failed match; invalidating first re-runs the loader.
-  const router = useRouter()
-  const retry = async () => {
-    await router.invalidate()
-    reset()
-    // The button goes with this screen and focus falls to `<body>`; main takes it two frames on. A
-    // retry that failed again keeps the button, and with it the focus.
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        if (document.activeElement !== null && document.activeElement !== document.body) return
-        document.getElementById(MAIN_ID)?.focus({ preventScroll: true })
-      }),
-    )
-  }
+  const retry = useRouteRetry(reset)
   // The bar names the screen once, as every page does: the shell's crumb and title, the `h1`.
   return (
     <Page>

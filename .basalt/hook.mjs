@@ -120,7 +120,7 @@ function editedFiles() {
   return files.map((file) => resolve(typeof input.cwd === 'string' ? input.cwd : process.cwd(), file))
 }
 
-const CHART = /basalt-ui\/(?:charts|astro\/mdx\/Chart)|<(?:CartesianChart|Lines|Bars|Sparkline|MiniBars|Heatmap|BandStrip|IntervalTrack|Treemap|Sankey|Waffle|Gauge|Waterfall|RangeNavigator)\b/
+const CHART = /basalt-ui\/(?:charts|astro\/mdx\/Chart)|<(?:CartesianChart|Lines|Bars|Sparkline|MiniBars|Heatmap|BandStrip|IntervalTrack|Treemap|Sankey|Waffle|Gauge|Scatter|Waterfall|RangeNavigator)\b/
 
 /** What the event writes: whole content, replacement text or a patch body. A new file has nothing else to read. */
 function written() {

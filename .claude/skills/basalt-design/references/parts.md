@@ -110,6 +110,7 @@ Every shipped part, grouped by the question it answers; open `node_modules/basal
 - `MiniBars` (`basalt-ui/charts`): a card, a table row or a strip shows a state or a count per item: runs, hosts, days
 - `RangeNavigator` (`basalt-ui/charts`): a series spans far more time than one plot can show (years of daily data) and the reader picks the window
 - `Sankey` (`basalt-ui/charts`): a total flows through stages into many groups and the sizes of the flows, not their order, are the answer
+- `Scatter` (`basalt-ui/charts`): two measures of the same things are compared, and which thing is which matters
 - `Sparkline` (`basalt-ui/charts`): a card, a table row or a strip shows the trend of one metric in a small box
 - `Treemap` (`basalt-ui/charts`): parts of one whole are many (a few dozen) and their sizes, not their order, are the answer
 - `Waffle` (`basalt-ui/charts`): a few parts of one total should be countable, such as who holds what of a hundred
@@ -169,11 +170,12 @@ Every shipped part, grouped by the question it answers; open `node_modules/basal
 - `basalt-ui/ui/choice-card` (`ChoiceCard`): a choice carries a description, a price or a picture and the options sit side by side
 - `basalt-ui/ui/collapsible` (`Collapsible`): one region hides and shows behind a trigger (advanced options)
 - `basalt-ui/ui/combobox` (`Autocomplete`, `Combobox`): search, async or multi-select, or 50 or more options
+- `basalt-ui/ui/confirm-dialog` (`ConfirmDialog`): a button or a handler of your own deletes or cannot be undone and the reader must say yes first (an `Action` takes `confirm`; typing a word is `FormConfirmRow`)
 - `basalt-ui/ui/context-menu` (`ContextMenu`): a row, card or item already has a "..." menu and a right click should open the same actions
 - `basalt-ui/ui/control-group` (`ButtonGroup`, `ControlGroup`, `InputAddon`, `InputGroup`): controls that together make one request: a field and the select that scopes it, a search and its submit
 - `basalt-ui/ui/copy-button` (`CopyButton`): a value the user copies elsewhere: an API key, an id, a URL, a command
-- `basalt-ui/ui/date-picker` (`DatePicker`, `DateRangePicker`): the user picks one calendar day (a due date, a birthday, a report day)
-- `basalt-ui/ui/dialog` (`AlertDialog`, `Dialog`): a modal decision or a short form interrupts the page; a destructive confirm is `AlertDialog` (modal decision: `Dialog`, edit beside the page: `Sheet`, name an icon: `Tooltip`, anywhere else: `Popover`)
+- `basalt-ui/ui/date-picker` (`DatePicker`, `DateRangePicker`, `DateTimePicker`): the user picks one calendar day (a due date, a birthday, a report day)
+- `basalt-ui/ui/dialog` (`AlertDialog`, `Dialog`): a modal decision or a short form interrupts the page; a destructive confirm is `ConfirmDialog`, or `confirm` on an `Action` (answers of your own: `AlertDialog`; modal decision: `Dialog`, edit beside the page: `Sheet`, name an icon: `Tooltip`, anywhere else: `Popover`)
 - `basalt-ui/ui/document-list` (`RecentList`, `RevisionList`): the reader wants to get back to the documents they opened last (a notes reader, a drawing app, a dashboard of saved views); or the reader browses the saved revisions of one document and restores one
 - `basalt-ui/ui/document-tabs` (`DocumentTabs`): the reader keeps several documents open at once (a notes reader, a drawing app, a dashboard of saved views) and switches, closes, pins and orders them
 - `basalt-ui/ui/entity` (`EntityChip`, `EntityTitle`): a record, a person or a company is named with a face, a type line or tags: a record header, a person cell, a list row
@@ -190,6 +192,7 @@ Every shipped part, grouped by the question it answers; open `node_modules/basal
 - `basalt-ui/ui/number-field` (`NumberField`): a number the user types or steps (a quantity, a price) with a min, a max and locale formatting
 - `basalt-ui/ui/one-time-code` (`OneTimeCode`): a short code the user receives and types: a sign-in or verification code, a PIN
 - `basalt-ui/ui/password-input` (`PasswordInput`): a password to sign in with or to set
+- `basalt-ui/ui/photo` (`Photo`): a picture comes from a URL that may be missing or fail: a cover, a poster, a course card, a journal entry
 - `basalt-ui/ui/popover` (`Popover`): a panel of any content hangs off one trigger and is not a decision (a filter pill, a rich hover card, a small form)
 - `basalt-ui/ui/progress` (`Progress`, `Ring`): a task has a measure (an upload, an import) or is running with an unknown end (`value={null}`)
 - `basalt-ui/ui/quick-picks` (`QuickPicks`): a field has a few common values worth one click: dates, durations, amounts
