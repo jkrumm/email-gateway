@@ -25,8 +25,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: jkrumm/rollhook-action@v1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jkrumm/rollhook-action@118bb365901628d38c3c1b965ffd45e5135caca9 # v1.10.1
         with:
           url: https://rollhook.jkrumm.com
           image_name: email-gateway
