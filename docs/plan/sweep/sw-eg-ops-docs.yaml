@@ -11,11 +11,11 @@ facts:
     AGENTS.md:82-89 says no backup covers the data directory, but the vps repo ships a daily one (scripts/backup-email-gateway.sh) of the same two files. The scripts here (about 395 lines) were never installed. docs/waves/PLAN.md (1,716 lines) sends agents to mail work that moved to the argo repo.
   what: |-
     Read at 0208124. Every line was judged by a second reader (sweep of 2026-12-24); re-check each one before acting, and leave out what no longer holds.
-    scripts/backup.ts, scripts/backup.sh, scripts/backup.test.ts; docs/vps-cutover.md; docs/waves/PLAN.md; docs/spikes/mail-writes.md; docs/agents-md-split.md; the references in AGENTS.md:13 and :82-89, docs/file-map.md:142-144, .env.tpl:48, docs/architecture.md:216 and :270.
+    scripts/backup.ts, scripts/backup.sh, scripts/backup.test.ts; docs/vps-cutover.md; docs/waves/PLAN.md; docs/spikes/mail-writes.md; docs/agents-md-split.md; the references in AGENTS.md:13 and :82-89, docs/file-map.md:142-144, .env.tpl:48, docs/architecture.md:216 and :270, and :426 (D8 names the deleted spike: name argo's apps/mail-core/docs/spikes/mail-writes.md instead).
   change: |-
-    Move the bullets of the pending wave 20 (dashboard) and any other open owner step of PLAN.md, word for word, to docs/backlog.md. Then delete the files, point AGENTS.md at the vps script, and add one dated line at architecture.md:216 and :270 that the vps backup replaced the homelab copy.
+    Move the bullets of the pending wave 20 (dashboard) and any other open owner step of PLAN.md, word for word, to docs/backlog.md, and item 4 of section 5 of docs/vps-cutover.md (delete email-gateway.sqlite) with one line that the vps backup script fails while that file is missing. Then delete the files, point AGENTS.md at the vps script, and add one dated line at architecture.md:216 and :270 that the vps backup replaced the homelab copy.
   acceptance: |-
-    No tracked file links to a deleted one. docs/backlog.md holds the open steps. The ship names the newest backup object the vps job wrote, or says that it could not be read; in that case the three backup files stay. make check passes.
+    No tracked file links to a deleted one. docs/backlog.md holds the open steps. The ship names a backup object the vps job wrote in the last two days, or says that none could be read; in that case the three backup files and docs/vps-cutover.md stay (only its PLAN.md mention goes), AGENTS.md says the vps job's objects were not checked, and architecture.md:216 and :270 get no dated line. make check passes.
   decided: |-
     Delete the unused backup rather than install it: the sweep's.
   not: |-
