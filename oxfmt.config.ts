@@ -9,6 +9,8 @@ export default {
     'client/src/basalt.tokens.css',
     '.basalt/**',
     '.claude/**',
+    // Plan rows are written by `factory plan`, which quotes its own way and commits with [skip ci].
+    'docs/plan/**/*.yaml',
     '.oxlintrc.basalt.json',
     '.stylelintrc.basalt.json',
     'bun.lock',
