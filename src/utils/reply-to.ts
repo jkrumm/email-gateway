@@ -23,8 +23,18 @@ function encodedWords(text: string): string {
   return chunks.map((part) => `=?UTF-8?B?${Buffer.from(part).toString('base64')}?=`).join(' ')
 }
 
+// SES refuses a longer address, counted with the encoded name.
+const MAX_ENTRY_LENGTH = 320
+
 export function replyToFor(name: string | null, email: string): string {
   const display = name?.replace(/[\r\n<>",;]/g, ' ').trim()
   if (!display) return email
-  return `${PLAIN_NAME.test(display) ? display : encodedWords(display)} <${email}>`
+  // /fpp sets no limit on a name, and no entry holds more code points than characters.
+  const chars = Array.from(display.slice(0, MAX_ENTRY_LENGTH * 2)).slice(0, MAX_ENTRY_LENGTH)
+  for (; chars.length > 0; chars.pop()) {
+    const cut = chars.join('').trimEnd()
+    const entry = `${PLAIN_NAME.test(cut) ? cut : encodedWords(cut)} <${email}>`
+    if (entry.length <= MAX_ENTRY_LENGTH) return entry
+  }
+  return email
 }
