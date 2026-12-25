@@ -77,7 +77,10 @@ export function sessionCookieOptions(secret: string): CookieOptions & { sign: st
   return { secrets: secret, sign: [SESSION_COOKIE] }
 }
 
-// A tampered/expired signed cookie must read as "no session", never a 500.
+// A tampered/expired signed cookie must read as "no session", never a 500. The
+// browser is told to drop it, or a cookie signed with an old secret would 401
+// every request, the login included, until it expires. `cookie.session.remove()`
+// cannot: a forged value reads as undefined.
 // Returns the 401 body when it handled the error, undefined for anything else.
 export function handleCookieSignatureError(
   error: unknown,
@@ -85,5 +88,6 @@ export function handleCookieSignatureError(
 ): { error: string } | undefined {
   if (!(error instanceof InvalidCookie) || error.status !== 400) return undefined
   set.status = 401
+  set.headers['set-cookie'] = `${SESSION_COOKIE}=; Max-Age=0; Path=/`
   return { error: 'unauthorized' }
 }

@@ -140,6 +140,22 @@ describe('web session auth', () => {
     expect(response.status).toBe(401)
   })
 
+  test('a cookie signed with another secret is 401 and cleared, on session and on login', async () => {
+    const app = await testWebApp()
+    const cookie = 'session=forged-value.not-a-signature'
+    const login = loginRequest(PASSWORD)
+    login.headers.set('cookie', cookie)
+
+    for (const request of [
+      new Request('http://mail.test/app/session', { headers: { cookie } }),
+      login,
+    ]) {
+      const response = await app.handle(request)
+      expect(response.status).toBe(401)
+      expect(response.headers.getSetCookie()).toEqual(['session=; Max-Age=0; Path=/'])
+    }
+  })
+
   test('a validly-signed but expired cookie is no session', async () => {
     const loginAt = 1_700_000_000_000
     const app = await testWebApp({ now: () => loginAt })

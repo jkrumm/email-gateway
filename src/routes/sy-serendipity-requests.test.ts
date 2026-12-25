@@ -204,6 +204,7 @@ describe('GET /sy-serendipity/requests data', () => {
 
     expect((await get('?limit=0')).status).toBe(422)
     expect((await get('?limit=201')).status).toBe(422)
+    expect((await get('?limit=2.5')).status).toBe(422)
     expect((await get('?since=yesterday')).status).toBe(422)
   })
 })

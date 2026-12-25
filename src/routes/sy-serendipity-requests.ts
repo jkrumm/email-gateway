@@ -83,6 +83,7 @@ export function createSySerendipityRequestsRoutes({
           limit: t.Numeric({
             minimum: 1,
             maximum: MAX_LIMIT,
+            multipleOf: 1,
             default: DEFAULT_LIMIT,
           }),
         }),

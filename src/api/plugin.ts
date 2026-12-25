@@ -55,6 +55,11 @@ function defaultSince(): string {
   return new Date(Date.now() - THIRTY_DAYS_MS).toISOString()
 }
 
+function toIsoString(value: string): string | undefined {
+  const time = Date.parse(value)
+  return Number.isNaN(time) ? undefined : new Date(time).toISOString()
+}
+
 // Accepts "1" or "true" as true, "0" or "false" as false — a plain t.BooleanString() only accepts "true"/"false".
 // Anything else (a typo like "tru", an empty string) is treated as "no filter" rather than coerced to false, which
 // would silently turn `?delivered=tru` into a real `delivered: false` filter.
@@ -85,13 +90,13 @@ const submissionsListQuery = t.Object({
     t.Union([t.Literal('fpp'), t.Literal('sy-serendipity'), t.Literal('jkrumm-contact')]),
   ),
   delivered: t.Optional(t.String()),
-  limit: t.Optional(t.Numeric({ minimum: 1, maximum: 100 })),
+  limit: t.Optional(t.Numeric({ minimum: 1, maximum: 100, multipleOf: 1 })),
   cursor: t.Optional(t.String()),
 })
 
 const sendLogListQuery = t.Object({
   templateId: t.Optional(t.String()),
-  limit: t.Optional(t.Numeric({ minimum: 1, maximum: 100 })),
+  limit: t.Optional(t.Numeric({ minimum: 1, maximum: 100, multipleOf: 1 })),
   cursor: t.Optional(t.String()),
 })
 
@@ -333,11 +338,19 @@ export function createApiRoutes({
         return { ok: true }
       },
     )
-    .get('/stats', { query: statsQuery }, ({ query }) => ({
-      jevComparison: mailSubmissions.getJevComparison({ since: query.since ?? defaultSince() }),
-      // Every job kind combined — src/db/jobs.ts's counts() has no per-kind breakdown.
-      jobs: jobs.counts(),
-    }))
+    .get('/stats', { query: statsQuery }, ({ query, set }) => {
+      // Stored timestamps are ISO strings compared as text, so `since` is normalised to that shape.
+      const since = query.since === undefined ? defaultSince() : toIsoString(query.since)
+      if (since === undefined) {
+        set.status = 422
+        return { error: 'invalid_since' }
+      }
+      return {
+        jevComparison: mailSubmissions.getJevComparison({ since }),
+        // Every job kind combined — src/db/jobs.ts's counts() has no per-kind breakdown.
+        jobs: jobs.counts(),
+      }
+    })
     .get('/jobs/:id', { params: t.Object({ id: t.String() }) }, ({ params, set }) => {
       const job = jobs.getJob(params.id)
       if (!job) {

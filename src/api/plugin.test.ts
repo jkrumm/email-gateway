@@ -209,6 +209,25 @@ describe('GET /api/stats', () => {
   })
 })
 
+describe('GET /api query values', () => {
+  function status(path: string) {
+    const { app } = testApp(API_KEY)
+    return app
+      .handle(new Request(`http://localhost${path}`, { headers: authHeaders() }))
+      .then((response) => response.status)
+  }
+
+  test('a fractional limit is 422', async () => {
+    expect(await status('/api/submissions?limit=2.5')).toBe(422)
+    expect(await status('/api/send-log?limit=2.5')).toBe(422)
+  })
+
+  test('a since that does not parse is 422; a date alone is accepted', async () => {
+    expect(await status('/api/stats?since=garbage')).toBe(422)
+    expect(await status('/api/stats?since=2026-12-01')).toBe(200)
+  })
+})
+
 describe('GET /api/jobs/:id', () => {
   test("404 for an unknown id, 200 with the job's state otherwise", async () => {
     const { app, jobs } = testApp(API_KEY)
