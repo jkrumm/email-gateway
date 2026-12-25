@@ -18,7 +18,7 @@
   SES: `createRouteOutbox` (one transaction for the `Idempotency-Key` row, the
   `send_log` rows and the jobs) and `enqueueThroughGate`; over
   `src/services/template-send.ts` and `src/db/idempotency.ts`. Route tests use
-  `src/test/route-harness.ts`. `src/utils/reply-to.ts` sanitizes a visitor's name
+  `src/test/route-harness.ts`. `src/utils/reply-to.ts` sanitizes and RFC 2047-encodes a visitor's name
   for `Reply-To`
 - `src/routes/jkrumm-contact.ts` — `createJkrummContactRoutes`, the public
   personal-site contact route (gate source `jkrumm-contact`, migration 6 widened
