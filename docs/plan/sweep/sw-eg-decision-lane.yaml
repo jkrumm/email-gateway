@@ -5,17 +5,21 @@ paths:
   - "src/llm"
   - "src/jobs/rate-limit.ts"
   - "src/env.ts"
+  - "src/test/fake-jev.ts"
+  - ".env.tpl"
+  - "docs/file-map.md"
+  - "docs/architecture.md"
   - "package.json"
 facts:
   why: |-
     Production pins DECISION_PROVIDER=ue. The OpenRouter adapter, its dependency, its key and the cost computation that nothing stores are about 400 lines with tests that nobody runs. @ai-sdk/gateway is a direct dependency for an error no model here can throw.
   what: |-
     Read at 0208124. Every line was judged by a second reader (sweep of 2026-12-24); re-check each one before acting, and leave out what no longer holds.
-    src/llm/openrouter-decision-model.ts and its test; src/llm/jev.ts:35-53 (DECISION_RATES, computeDecisionCost), :117-161 (the openrouter branches), costUsd in JevUsage; src/env.ts:30 (DECISION_PROVIDER, OPENROUTER_API_KEY); src/telemetry/llm-call.ts:7 (decision-email, used by tests only); src/jobs/rate-limit.ts:1-10 and :40 (GatewayRateLimitError); package.json: @openrouter/ai-sdk-provider, @ai-sdk/gateway; the README and AGENTS.md lines that name them.
+    src/llm/openrouter-decision-model.ts and its test (src/test/fake-jev.ts imports unwrapDecisionState from it for stateOf: move that unwrap into fake-jev.ts and delete openrouterMetadata; tests configured with provider openrouter move to a ue config, whose metadata key is typesafe); src/llm/jev.ts:35-53 (DECISION_RATES, computeDecisionCost), :117-161 (the openrouter branches), costUsd in JevUsage; src/env.ts:30 (DECISION_PROVIDER, OPENROUTER_API_KEY); src/telemetry/llm-call.ts:7 (decision-email, used by tests only); src/jobs/rate-limit.ts:1-10 and :40 (GatewayRateLimitError); package.json: @openrouter/ai-sdk-provider, @ai-sdk/gateway; the README, AGENTS.md, docs/file-map.md and docs/architecture.md lines that name them; .env.tpl: the OpenRouter and DECISION_PROVIDER comment lines and the OPENROUTER_API_KEY line.
   change: |-
     Delete the adapter, the branches, the two env names, the cost code, the unused sub tool, the gateway branch and both dependencies.
   acceptance: |-
-    grep -ri "openrouter\|DECISION_PROVIDER\|computeDecisionCost\|ai-sdk/gateway" src package.json README.md AGENTS.md finds nothing. The span name llm.jev and its attributes are unchanged (usage-tracker reads them). make check passes; the ship states the lines removed.
+    grep -ri "openrouter\|DECISION_PROVIDER\|computeDecisionCost\|ai-sdk/gateway" src package.json README.md AGENTS.md .env.tpl docs/file-map.md docs/architecture.md finds nothing. The span name llm.jev and its attributes are unchanged (usage-tracker reads them). make check passes; the ship states the lines removed.
   decided: |-
     Remove the unused fallback rather than keep it: the sweep's. Revert: git revert. Unknown env names are ignored at boot, so the VPS compose file can follow later.
   not: |-
