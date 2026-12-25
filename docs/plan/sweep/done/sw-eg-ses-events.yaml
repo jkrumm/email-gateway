@@ -7,6 +7,8 @@ paths:
   - "src/providers/ses/sns-verify.test.ts"
   - "src/providers/ses/events.test.ts"
   - "src/routes/ses-webhook.test.ts"
+issue: 10595
+outcome: done
 facts:
   why: |-
     SES sends bounce.bounceSubType (capital T); the schema reads bounceSubtype, so no production bounce ever stored its subtype. And when the SNS certificate fetch throws (the cache is empty after each restart), the webhook answers 403; SNS retries only 5xx and 429, so that event is lost and the send stays at "sent".
