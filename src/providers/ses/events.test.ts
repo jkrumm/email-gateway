@@ -69,7 +69,7 @@ describe('mapSesEvent', () => {
           mail,
           bounce: {
             bounceType,
-            bounceSubtype: 'General',
+            bounceSubType: 'General',
             timestamp: '2026-10-14T08:00:03.000Z',
             bouncedRecipients: [
               {

@@ -35,7 +35,8 @@ const sesEventSchema = z.object({
   bounce: z
     .object({
       bounceType: z.string().optional(),
-      bounceSubtype: z.string().optional(),
+      // SES's spelling: capital T.
+      bounceSubType: z.string().optional(),
       timestamp: z.string().optional(),
       bouncedRecipients: z.array(z.object({ diagnosticCode: z.string().optional() })).optional(),
     })
@@ -140,7 +141,7 @@ export function mapSesEvent(payload: unknown, receivedAt: Date = new Date()): Se
   if (eventType !== 'Bounce') return event
 
   if (bounce?.bounceType) event.bounceType = bounce.bounceType
-  if (bounce?.bounceSubtype) event.bounceSubtype = bounce.bounceSubtype
+  if (bounce?.bounceSubType) event.bounceSubtype = bounce.bounceSubType
   const diagnosticCode = scrubDiagnosticCode(bounce?.bouncedRecipients?.[0]?.diagnosticCode)
   if (diagnosticCode) event.diagnosticCode = diagnosticCode
   return event

@@ -15,7 +15,8 @@ import { createSesWebhookRoutes } from './ses-webhook'
 function setup({
   configured = true,
   failWrites = false,
-}: { configured?: boolean; failWrites?: boolean } = {}) {
+  failCertFetch = false,
+}: { configured?: boolean; failWrites?: boolean; failCertFetch?: boolean } = {}) {
   const sendLog = createSendLogRepo(openMailDatabase(':memory:'))
   const certFetches: string[] = []
   const confirmFetches: string[] = []
@@ -26,6 +27,7 @@ function setup({
       region: SNS_REGION,
       fetchCert: async (url) => {
         certFetches.push(url)
+        if (failCertFetch) throw new Error('timeout')
         return snsPublicKeyPem
       },
     }),
@@ -178,6 +180,15 @@ describe('POST /webhooks/ses', () => {
     expect(certFetches).toEqual([])
   })
 
+  test('a failed certificate fetch is 503 so SNS retries, and changes nothing', async () => {
+    const { postEvent, row } = setup({ failCertFetch: true })
+
+    const response = await postEvent('Delivery')
+
+    expect(response.status).toBe(503)
+    expect(row().status).toBe('sent')
+  })
+
   test('a bad signature is 403 and changes nothing', async () => {
     const { post, row } = setup()
     const message = notification({
@@ -295,7 +306,7 @@ describe('POST /webhooks/ses', () => {
     await postEvent('Bounce', {
       bounce: {
         bounceType: 'Permanent',
-        bounceSubtype: 'General',
+        bounceSubType: 'General',
         timestamp: '2026-10-14T08:00:03.000Z',
         bouncedRecipients: [
           {

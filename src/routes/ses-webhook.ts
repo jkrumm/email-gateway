@@ -184,7 +184,7 @@ export function createSesWebhookRoutes({
         return { message: 'Forbidden' }
       }
 
-      let verified = false
+      let verified: boolean
       try {
         verified = await verifier.verify(message)
       } catch (error) {
@@ -192,6 +192,10 @@ export function createSesWebhookRoutes({
           message_id: message.MessageId,
           error,
         })
+        // The certificate could not be fetched: nothing is judged yet, and SNS
+        // retries a 5xx but drops the event on a 403.
+        set.status = 503
+        return { message: 'Service Unavailable' }
       }
       if (!verified) {
         set.status = 403

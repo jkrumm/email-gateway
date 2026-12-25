@@ -113,6 +113,37 @@ describe('createSnsVerifier', () => {
   })
 })
 
+describe('the default certificate fetcher', () => {
+  test.each([
+    ['non-200 answer', new Response(snsPublicKeyPem, { status: 500 }), 'fetch failed: 500'],
+    [
+      'too large body',
+      new Response(`-----BEGIN CERTIFICATE-----${'x'.repeat(16 * 1024)}`),
+      'not a PEM certificate',
+    ],
+    ['body without the PEM marker', new Response('<html></html>'), 'not a PEM certificate'],
+  ])('rejects a %s and never follows a redirect', async (_name, response, error) => {
+    const inits: (RequestInit | undefined)[] = []
+    const realFetch = globalThis.fetch
+    globalThis.fetch = Object.assign(
+      async (_url: string | URL | Request, init?: RequestInit) => {
+        inits.push(init)
+        return response
+      },
+      { preconnect: realFetch.preconnect },
+    )
+    try {
+      const verifier = createSnsVerifier({ region: SNS_REGION })
+
+      await expect(verifier.verify(notification(event))).rejects.toThrow(error)
+    } finally {
+      globalThis.fetch = realFetch
+    }
+
+    expect(inits).toMatchObject([{ redirect: 'error' }])
+  })
+})
+
 describe('trustedSnsUrl', () => {
   test('accepts the exact regional host over https', () => {
     const url = `https://sns.${SNS_REGION}.amazonaws.com/?Action=ConfirmSubscription&Token=t`
