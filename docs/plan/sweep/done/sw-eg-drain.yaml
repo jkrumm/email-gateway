@@ -5,6 +5,8 @@ paths:
   - "src/jobs/runner.ts"
   - "src/jobs/register.ts"
   - "src/index.ts"
+issue: 10593
+outcome: done
 facts:
   why: |-
     On every deploy the stop function only clears the interval. A running drain() keeps claiming jobs, and process.exit cuts a send in flight. Its claim then blocks for 35 minutes: a sign-in code expires, or SES had accepted it and the mail goes out twice. The comment at register.ts:71-72 says the opposite. How often it happens is not measured.
