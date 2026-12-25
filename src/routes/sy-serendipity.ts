@@ -11,7 +11,33 @@ import {
   type RouteOutbox,
 } from '../services/route-send'
 import { gateSubmission } from '../spam/gate'
+import { log } from '../telemetry/log'
 import { replyToFor } from '../utils/reply-to'
+
+// The confirmation goes to an address anyone can type into the public form, from
+// a domain that also sends sign-in codes.
+const CONFIRMATION_WINDOW_MS = 24 * 60 * 60_000
+const CONFIRMATIONS_PER_WINDOW = 30
+
+function admitConfirmation(outbox: RouteOutbox, email: string): boolean {
+  try {
+    const recipients = outbox.queuedRecipients({
+      templateId: TEMPLATE_IDS.sySerendipityConfirmation,
+      since: new Date(Date.now() - CONFIRMATION_WINDOW_MS),
+    })
+    const address = email.toLowerCase()
+    const reason = recipients.some((recipient) => recipient.toLowerCase() === address)
+      ? 'recipient_limit'
+      : recipients.length >= CONFIRMATIONS_PER_WINDOW
+        ? 'daily_limit'
+        : null
+    if (reason === null) return true
+    log.warn('SY Serendipity confirmation skipped', { reason })
+  } catch (error) {
+    log.error('SY Serendipity confirmation skipped: the count failed', { error })
+  }
+  return false
+}
 
 const sySerendipityRequestBody = t.Object({
   firstName: t.Nullable(t.String({ maxLength: 200 })),
@@ -62,7 +88,8 @@ export function createSySerendipityRoutes({
         source: 'sy-serendipity',
         submission: body,
         // The requester's receipt is its own job, never queued for a held
-        // submission, and its failure never blocks the receiver mail.
+        // submission or past its limits, and its failure never blocks the
+        // receiver mail.
         mails: (subjectPrefix) => [
           {
             to: env.SY_SERENDIPITY_RECEIVER_EMAIL,
@@ -78,6 +105,7 @@ export function createSySerendipityRoutes({
             subject: 'Your charter request – Serendipity I',
             templateId: TEMPLATE_IDS.sySerendipityConfirmation,
             templateProps: { firstName: body.firstName },
+            admit: () => admitConfirmation(outbox, body.email),
           },
         ],
       })

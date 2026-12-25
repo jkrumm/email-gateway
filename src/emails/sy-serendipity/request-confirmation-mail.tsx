@@ -6,6 +6,16 @@ export interface SySerendipityConfirmationProps {
   firstName: string | null
 }
 
+const MAX_NAME_LENGTH = 40
+// Letters of any script, space, hyphen, apostrophe, and a dot only before a space
+// or at the end: the sender types this, so no link or domain may pass.
+const NAME = /^(?:[\p{L}\p{M} '’-]|\.(?= |$))+$/u
+
+function greetingName(firstName: string | null): string | null {
+  const name = firstName?.trim() ?? ''
+  return Array.from(name).length <= MAX_NAME_LENGTH && NAME.test(name) ? name : null
+}
+
 const bodyStyle = {
   fontFamily: fonts.body,
   fontSize: '16px',
@@ -19,7 +29,7 @@ const bodyStyle = {
 export default function SySerendipityConfirmationMail({
   firstName,
 }: SySerendipityConfirmationProps) {
-  const name = firstName?.trim()
+  const name = greetingName(firstName)
   return (
     <SySerendipityLayout preview="Your charter request has been received">
       <Section style={{ padding: '8px 0 24px' }}>

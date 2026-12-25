@@ -18,7 +18,12 @@ export type SendRoute =
   | '/sy-serendipity'
   | '/jkrumm-contact'
 
-export type RouteMail = Omit<EnqueueTemplateSendInput, 'requestedBy'>
+export type RouteMail = Omit<EnqueueTemplateSendInput, 'requestedBy'> & {
+  // Asked inside the enqueue transaction, so a limit counted here cannot be
+  // passed by a concurrent request. False drops this mail alone; it must not
+  // throw, or no mail of the request is queued.
+  admit?: () => boolean
+}
 
 interface RouteRequest {
   route: SendRoute
@@ -58,7 +63,8 @@ export function createRouteOutbox({
   function enqueue({ route, key, mails }: RouteRequest & { mails: RouteMail[] }): void {
     db.transaction(() => {
       if (key !== null && !idempotency.claim(route, key)) return
-      const sendIds = mails.map(
+      const admitted = mails.filter((mail) => mail.admit?.() ?? true)
+      const sendIds = admitted.map(
         (mail) =>
           enqueueTemplateSend({ db, jobs, sendLog }, { ...mail, requestedBy: 'route' }).sendLogId,
       )
@@ -81,7 +87,21 @@ export function createRouteOutbox({
     }
   }
 
-  return { isRepeat, enqueue, rememberSuppressed }
+  // The recipients of the `send` jobs of one template queued since `since`,
+  // whatever became of them.
+  function queuedRecipients({ templateId, since }: { templateId: string; since: Date }): string[] {
+    return db
+      .query<{ recipient: string }, [string, string]>(
+        `SELECT json_extract(payload_json, '$.to') AS recipient FROM jobs
+         WHERE kind = 'send' AND created_at >= ?
+           AND CASE WHEN json_valid(payload_json)
+                 THEN json_extract(payload_json, '$.templateName') END = ?`,
+      )
+      .all(since.toISOString(), templateId)
+      .map((row) => row.recipient)
+  }
+
+  return { isRepeat, enqueue, rememberSuppressed, queuedRecipients }
 }
 
 export type RouteOutbox = ReturnType<typeof createRouteOutbox>

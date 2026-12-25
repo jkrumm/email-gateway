@@ -24,7 +24,8 @@
   personal-site contact route (gate source `jkrumm-contact`, migration 6 widened
   `submissions.source`); template `src/emails/jkrumm/contact-receiver-mail.tsx`.
   `/sy-serendipity` also queues the requester's confirmation
-  (`src/emails/sy-serendipity/request-confirmation-mail.tsx`, its own job)
+  (`src/emails/sy-serendipity/request-confirmation-mail.tsx`, its own job,
+  one per address and 30 in all per 24 hours)
 - `src/routes/shutterflow.ts` — `createShutterflowRoutes`, `POST /shutterflow`
   (own bearer, 404 when unset); template `src/emails/shutterflow/code-mail.tsx`
   on `src/layouts/shutterflow.layout.tsx` (Shutterflow's brand shell ported
