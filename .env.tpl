@@ -22,16 +22,11 @@ LLM_BASE_URL=op://common/anthropic/OPENAI_BASE_URL
 LLM_API_KEY=op://common/anthropic/API_KEY
 LLM_MODEL=gpt-6-luna
 
-# Shadow decision lane ("Jev"). DECISION_PROVIDER=ue (default) sends
-# `pplx-decider-v1-27b` to IU's decision API (systemone, via @ai-sdk/typesafe-ai)
-# on the origin of LLM_BASE_URL with LLM_API_KEY; `openrouter` uses the key below with an OpenRouter model id.
-# Missing creds -> disabled.
-# DECISION_PROVIDER=ue
+# Shadow decision lane ("Jev"). Sends `pplx-decider-v1-27b` to IU's decision API
+# (systemone, via @ai-sdk/typesafe-ai) on the origin of LLM_BASE_URL with
+# LLM_API_KEY. Missing creds -> disabled.
 # DECISION_MODEL=pplx-decider-v1-27b
 # DECISION_BASE_URL=<ue-origin>/decisions/v1
-# DECISION_PROVIDER=openrouter
-# DECISION_MODEL=cloudflare/clef
-OPENROUTER_API_KEY=op://common/openrouter/API_KEY
 
 # /app session login (basic password auth, signed HttpOnly cookie); /app 404s
 # when unset.

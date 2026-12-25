@@ -1,13 +1,8 @@
 import { describe, expect, test } from 'bun:test'
-import { GatewayRateLimitError } from '@ai-sdk/gateway'
 import { APICallError } from '@ai-sdk/provider'
 import { isRateLimitError } from './rate-limit'
 
 describe('isRateLimitError', () => {
-  test('recognises a real GatewayRateLimitError', () => {
-    expect(isRateLimitError(new GatewayRateLimitError({ message: 'slow down' }))).toBe(true)
-  })
-
   test.each([
     'rate_limit_exceeded',
     'rate limit',
@@ -22,7 +17,7 @@ describe('isRateLimitError', () => {
   test("recognises any provider's HTTP 429 APICallError", () => {
     const error = new APICallError({
       message: 'HTTP 429: Capacity temporarily exceeded',
-      url: 'https://openrouter.ai/api/alpha/decisions',
+      url: 'https://ue.example.com/decisions/v1/systemone',
       requestBodyValues: {},
       statusCode: 429,
     })
@@ -32,7 +27,7 @@ describe('isRateLimitError', () => {
   test('does not treat a non-429 APICallError as a rate limit', () => {
     const error = new APICallError({
       message: 'Forbidden',
-      url: 'https://openrouter.ai/api/alpha/decisions',
+      url: 'https://ue.example.com/decisions/v1/systemone',
       requestBodyValues: {},
       statusCode: 403,
     })

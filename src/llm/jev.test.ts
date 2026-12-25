@@ -1,21 +1,13 @@
 import { describe, expect, test } from 'bun:test'
 import { createTypeSafeAi } from '@ai-sdk/typesafe-ai'
 import { isRateLimitError } from '../jobs/rate-limit'
-import { fakeJevModel, openrouterMetadata, stateOf } from '../test/fake-jev'
-import { env } from '../env'
-import {
-  DECISION_RATES,
-  computeDecisionCost,
-  decide,
-  decideShadow,
-  jevConfigFromEnv,
-  type JevConfig,
-} from './jev'
+import { fakeJevModel, stateOf } from '../test/fake-jev'
+import { decide, decideShadow, jevConfigFromEnv, type JevConfig } from './jev'
 
 const config: JevConfig = {
-  provider: 'openrouter',
   apiKey: 'test-key',
-  model: 'cloudflare/clef',
+  baseUrl: 'https://ue.example.com/decisions/v1',
+  model: 'pplx-decider-v1-27b',
 }
 
 const questions = {
@@ -51,14 +43,14 @@ describe('decide', () => {
     const { model, calls } = fakeJevModel(() => ({
       answers: rawAnswers,
       warnings: [],
-      providerMetadata: openrouterMetadata({ confidence: { verdict: 0.97 } }),
+      providerMetadata: { typesafe: { confidence: { verdict: 0.97 } } },
     }))
 
     const { answers } = await decide({
       config,
       model,
       state: { subject: 'SEO audit' },
-      subTool: 'decision-email',
+      subTool: 'decision-submission',
       questions,
     })
 
@@ -86,7 +78,7 @@ describe('decide', () => {
         model,
         state: { subject: 'x' },
         questions,
-        subTool: 'decision-email',
+        subTool: 'decision-submission',
       }),
     ).rejects.toThrow('high demand')
 
@@ -98,8 +90,8 @@ describe('decide', () => {
   test("falls back to the choice's probability when no confidence is reported", async () => {
     for (const providerMetadata of [
       undefined,
-      openrouterMetadata({ confidence: { other: 0.5 } }),
-      openrouterMetadata({ confidence: { verdict: 1.5 } }),
+      { typesafe: { confidence: { other: 0.5 } } },
+      { typesafe: { confidence: { verdict: 1.5 } } },
     ]) {
       const { model } = fakeJevModel(() => ({
         answers: { verdict: rawAnswers.verdict },
@@ -111,7 +103,7 @@ describe('decide', () => {
         config,
         model,
         state: 'x',
-        subTool: 'decision-email',
+        subTool: 'decision-submission',
         questions: { verdict: questions.verdict },
       })
 
@@ -130,7 +122,7 @@ describe('decide', () => {
         config,
         model,
         state: 'x',
-        subTool: 'decision-email',
+        subTool: 'decision-submission',
         questions: { verdict: questions.verdict },
       }),
     ).rejects.toThrow('no confidence for "verdict"')
@@ -148,7 +140,7 @@ describe('decide', () => {
         model,
         state: 'x',
         questions,
-        subTool: 'decision-email',
+        subTool: 'decision-submission',
       }),
     ).rejects.toThrow('Jev not configured')
     expect(calls).toHaveLength(0)
@@ -164,7 +156,7 @@ describe('decide', () => {
         config,
         model,
         state: 'x',
-        subTool: 'decision-email',
+        subTool: 'decision-submission',
         questions: { is_spam: questions.is_spam },
         // SDK retries transient failures; a plain Error is not retried.
       }),
@@ -173,15 +165,12 @@ describe('decide', () => {
 })
 
 describe('decide usage', () => {
-  test('reads confidence and cost from providerMetadata.openrouter', async () => {
+  test('reads confidence from providerMetadata.typesafe and reports token usage', async () => {
     const { model } = fakeJevModel(() => ({
       answers: { verdict: rawAnswers.verdict },
       warnings: [],
       usage: { inputTokens: 147, outputTokens: 3 },
-      providerMetadata: openrouterMetadata({
-        confidence: { verdict: 0.91 },
-        cost: 0.00003528,
-      }),
+      providerMetadata: { typesafe: { confidence: { verdict: 0.91 } } },
     }))
 
     const { answers, usage } = await decide({
@@ -193,66 +182,7 @@ describe('decide usage', () => {
     })
 
     expect(answers.verdict.confidence).toBe(0.91)
-    expect(usage).toEqual({
-      inputTokens: 147,
-      outputTokens: 3,
-      costUsd: 0.00003528,
-    })
-  })
-
-  test('a malformed cost or missing metadata leaves the cost null', async () => {
-    for (const providerMetadata of [
-      undefined,
-      { openrouter: { usage: { cost: 'free' } } },
-      { openrouter: { usage: { cost: -1 } } },
-    ]) {
-      const { model } = fakeJevModel(() => ({
-        answers: { is_spam: rawAnswers.is_spam },
-        warnings: [],
-        ...(providerMetadata === undefined ? {} : { providerMetadata }),
-      }))
-
-      const { usage } = await decide({
-        config,
-        model,
-        state: 'x',
-        questions: { is_spam: questions.is_spam },
-        subTool: 'decision-email',
-      })
-
-      expect(usage.costUsd).toBeNull()
-    }
-  })
-
-  test('a failed call rethrows', async () => {
-    const { model } = fakeJevModel(() => {
-      throw new Error('openrouter 402')
-    })
-
-    await expect(
-      decide({
-        config,
-        model,
-        state: 'x',
-        questions: { is_spam: questions.is_spam },
-        subTool: 'decision-email',
-      }),
-    ).rejects.toThrow('402')
-  })
-})
-
-describe('computeDecisionCost', () => {
-  test('prices decision-1 and decision-1-eu per input token, others are null', () => {
-    for (const model of ['decision-1', 'decision-1-eu']) {
-      expect(computeDecisionCost(model, 1_000_000)).toBeCloseTo(0.042, 10)
-    }
-    expect(computeDecisionCost('decision-1-eu', 0)).toBe(0)
-    expect(computeDecisionCost('decision-1-eu', 0, 1_000_000)).toBe(0)
-    expect(computeDecisionCost('clef-eu', 1_000_000)).toBeNull()
-  })
-
-  test('prices pplx-decider-v1-27b at 0.04 USD per 1M input and output tokens', () => {
-    expect(computeDecisionCost('pplx-decider-v1-27b', 391, 9)).toBeCloseTo(0.000016, 10)
+    expect(usage).toEqual({ inputTokens: 147, outputTokens: 3 })
   })
 })
 
@@ -266,7 +196,7 @@ describe('decideShadow', () => {
     expect(
       decideShadow({
         state: 'x',
-        subTool: 'decision-email' as const,
+        subTool: 'decision-submission' as const,
         questions: shadowQuestions,
         pick,
         config: null,
@@ -281,13 +211,13 @@ describe('decideShadow', () => {
     }))
     const success = await decideShadow({
       state: 'x',
-      subTool: 'decision-email' as const,
+      subTool: 'decision-submission' as const,
       questions: shadowQuestions,
       pick,
       config,
       model: ok.model,
     })!
-    expect(success).toMatchObject({ spam: 0.96, model: 'cloudflare/clef' })
+    expect(success).toMatchObject({ spam: 0.96, model: 'pplx-decider-v1-27b' })
     expect(success.latencyMs).toBeGreaterThanOrEqual(0)
 
     const bad = fakeJevModel(() => {
@@ -296,7 +226,7 @@ describe('decideShadow', () => {
     await expect(
       decideShadow({
         state: 'x',
-        subTool: 'decision-email' as const,
+        subTool: 'decision-submission' as const,
         questions: shadowQuestions,
         pick,
         config,
@@ -308,31 +238,20 @@ describe('decideShadow', () => {
 
 describe('jevConfigFromEnv', () => {
   const base = {
-    DECISION_PROVIDER: 'ue' as const,
     DECISION_MODEL: 'decision-1-eu',
     DECISION_BASE_URL: undefined,
-    OPENROUTER_API_KEY: undefined,
     LLM_BASE_URL: 'https://ue.example.com/openai/v1',
     LLM_API_KEY: 'ue-key',
   }
 
   test('ue needs LLM_BASE_URL and LLM_API_KEY', () => {
     expect(jevConfigFromEnv(base)).toEqual({
-      provider: 'ue',
       apiKey: 'ue-key',
       baseUrl: 'https://ue.example.com/decisions/v1',
       model: 'decision-1-eu',
     })
     expect(jevConfigFromEnv({ ...base, LLM_API_KEY: undefined })).toBeNull()
     expect(jevConfigFromEnv({ ...base, LLM_BASE_URL: undefined })).toBeNull()
-    // An OpenRouter key alone never enables the ue lane.
-    expect(
-      jevConfigFromEnv({
-        ...base,
-        LLM_API_KEY: undefined,
-        OPENROUTER_API_KEY: 'or-key',
-      }),
-    ).toBeNull()
   })
 
   test('DECISION_BASE_URL overrides the derived decisions base', () => {
@@ -355,26 +274,10 @@ describe('jevConfigFromEnv', () => {
   test('an unparseable LLM_BASE_URL disables the ue lane', () => {
     expect(jevConfigFromEnv({ ...base, LLM_BASE_URL: 'not a url' })).toBeNull()
   })
-
-  test('openrouter needs OPENROUTER_API_KEY only', () => {
-    const openrouter = {
-      ...base,
-      DECISION_PROVIDER: 'openrouter' as const,
-      DECISION_MODEL: 'cloudflare/clef',
-      OPENROUTER_API_KEY: 'or-key',
-    }
-    expect(jevConfigFromEnv(openrouter)).toEqual({
-      provider: 'openrouter',
-      apiKey: 'or-key',
-      model: 'cloudflare/clef',
-    })
-    expect(jevConfigFromEnv({ ...openrouter, OPENROUTER_API_KEY: undefined })).toBeNull()
-  })
 })
 
-describe('decide with the ue provider', () => {
+describe('decide with the TypeSafe provider', () => {
   const ueConfig = (model: string): JevConfig => ({
-    provider: 'ue',
     apiKey: 'k',
     baseUrl: 'https://ue.example.com/decisions/v1',
     model,
@@ -392,7 +295,7 @@ describe('decide with the ue provider', () => {
       fetch: fetchImpl as typeof fetch,
     }).decisionModel(model)
 
-  test('posts systemone with a Bearer key, reads typesafe confidence and computes the pplx cost', async () => {
+  test('posts systemone with a Bearer key, reads typesafe confidence', async () => {
     const requests: { url: string; init: RequestInit }[] = []
     const model = typesafeModel('pplx-decider-v1-27b', async (url, init) => {
       requests.push({ url, init })
@@ -410,12 +313,12 @@ describe('decide with the ue provider', () => {
       })
     })
 
-    const { answers, usage } = await decide({
+    const { answers } = await decide({
       config: ueConfig('pplx-decider-v1-27b'),
       model,
       state: { subject: 'SEO audit' },
       questions: { verdict: questions.verdict },
-      subTool: 'decision-email',
+      subTool: 'decision-submission',
     })
 
     expect(requests).toHaveLength(1)
@@ -430,7 +333,6 @@ describe('decide with the ue provider', () => {
 
     expect(answers.verdict.choice).toBe('spam')
     expect(answers.verdict.confidence).toBe(0.9)
-    expect(usage.costUsd).toBeCloseTo((391 * 0.04) / 1_000_000, 12)
   })
 
   test('a 429 surfaces as a rate-limit error after exactly one request', async () => {
@@ -448,7 +350,7 @@ describe('decide with the ue provider', () => {
       model,
       state: 'x',
       questions: { verdict: questions.verdict },
-      subTool: 'decision-email',
+      subTool: 'decision-submission',
     }).catch((caught: unknown) => caught)
 
     expect(requests).toBe(1)
@@ -474,7 +376,7 @@ describe('decide with the ue provider', () => {
         model,
         state: 'x',
         questions: { verdict: questions.verdict },
-        subTool: 'decision-email',
+        subTool: 'decision-submission',
       }),
     ).rejects.toThrow('unknown option')
   })
@@ -494,7 +396,7 @@ describe('decide with the ue provider', () => {
       model,
       state: 'x',
       questions: { is_spam: questions.is_spam },
-      subTool: 'decision-email',
+      subTool: 'decision-submission',
     })
 
     expect(wire[0]!.questions['is_spam']!.type).toBe('noul')
@@ -521,7 +423,7 @@ describe('decide with the ue provider', () => {
         model,
         state: 'x',
         questions: { verdict: questions.verdict },
-        subTool: 'decision-email',
+        subTool: 'decision-submission',
       })
 
       expect(answers.verdict.confidence).toBe(0.98)
@@ -539,77 +441,8 @@ describe('decide with the ue provider', () => {
         model,
         state: 'x',
         questions: { verdict: questions.verdict },
-        subTool: 'decision-email',
+        subTool: 'decision-submission',
       }),
     ).rejects.toThrow()
-  })
-
-  test('warns once, naming the model, when a ue model has no rate', async () => {
-    const warnings: unknown[][] = []
-    const original = console.warn
-    console.warn = (...args: unknown[]) => void warnings.push(args)
-    try {
-      const { model } = fakeJevModel(() => ({
-        answers: { verdict: rawAnswers.verdict },
-        warnings: [],
-        usage: { inputTokens: 5, outputTokens: 1 },
-      }))
-      await decide({
-        config: ueConfig('clef-eu'),
-        model,
-        state: 'x',
-        questions: { verdict: questions.verdict },
-        subTool: 'decision-email',
-      })
-    } finally {
-      console.warn = original
-    }
-
-    expect(warnings).toHaveLength(1)
-    expect(String(warnings[0]![0])).toContain('clef-eu')
-  })
-
-  test('the default DECISION_MODEL has a cost rate', () => {
-    expect(DECISION_RATES[env.DECISION_MODEL]).toBeDefined()
-  })
-
-  test('decision-1 reports no cost: computed at 0.042 USD per 1M input tokens', async () => {
-    const { model } = fakeJevModel(() => ({
-      answers: { verdict: rawAnswers.verdict },
-      warnings: [],
-      usage: { inputTokens: 1_000_000, outputTokens: 3 },
-      providerMetadata: { typesafe: { confidence: { verdict: 0.9 } } },
-    }))
-
-    const { usage } = await decide({
-      config: {
-        provider: 'ue',
-        apiKey: 'k',
-        baseUrl: 'u',
-        model: 'decision-1-eu',
-      },
-      model,
-      state: 'x',
-      questions: { verdict: questions.verdict },
-      subTool: 'decision-email',
-    })
-
-    expect(usage.costUsd).toBeCloseTo(0.042, 10)
-  })
-
-  test('a failed ue call rethrows', async () => {
-    const { model } = fakeJevModel(() => {
-      throw new Error('boom')
-    })
-
-    await expect(
-      decide({
-        config: { provider: 'ue', apiKey: 'k', baseUrl: 'u', model: 'clef-eu' },
-        model,
-        state: 'x',
-        questions: { is_spam: questions.is_spam },
-        subTool: 'decision-email',
-      }),
-    ).rejects.toThrow('boom')
   })
 })

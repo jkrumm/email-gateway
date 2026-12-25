@@ -69,7 +69,7 @@ describe('traceLlmCall', () => {
     const capture = recordTelemetry()
     await expect(
       traceLlmCall({
-        subTool: 'decision-email',
+        subTool: 'decision-submission',
         model: 'm',
         run: async () => {
           throw new TypeError('prompt echoed: hello@example.com')

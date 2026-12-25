@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test'
-import { fakeJevModel, openrouterMetadata, stateOf } from '../test/fake-jev'
+import { fakeJevModel, stateOf } from '../test/fake-jev'
 import { judgeSubmissionWithJev } from './jev-judge'
 
 const config = {
-  provider: 'openrouter' as const,
   apiKey: 'k',
-  model: 'cloudflare/clef',
+  baseUrl: 'https://ue.example.com/decisions/v1',
+  model: 'pplx-decider-v1-27b',
 }
 
 describe('judgeSubmissionWithJev', () => {
@@ -23,7 +23,7 @@ describe('judgeSubmissionWithJev', () => {
         },
       },
       warnings: [],
-      providerMetadata: openrouterMetadata({ confidence: { verdict: 0.93 } }),
+      providerMetadata: { typesafe: { confidence: { verdict: 0.93 } } },
     }))
 
     const outcome = await judgeSubmissionWithJev({
@@ -37,7 +37,7 @@ describe('judgeSubmissionWithJev', () => {
       verdict: 'marketing',
       confidence: 0.93,
       probabilities: { legit: 0, spam: 0, marketing: 1 },
-      model: 'cloudflare/clef',
+      model: 'pplx-decider-v1-27b',
     })
     expect(outcome.latencyMs).toBeGreaterThanOrEqual(0)
     const state = stateOf(calls[0]!) as Record<string, unknown>

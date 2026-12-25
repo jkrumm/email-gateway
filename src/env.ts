@@ -19,16 +19,11 @@ export const envSchema = z
     LLM_BASE_URL: z.string().optional(),
     LLM_API_KEY: z.string().optional(),
     LLM_MODEL: z.string().optional(),
-    // Shadow decision lane ("Jev", historical name). `ue` (default) is IU's
-    // native decision API (`pplx-decider-v1-27b`, through `@ai-sdk/typesafe-ai`:
-    // POST <origin>/decisions/v1/systemone) via LLM_API_KEY, its origin taken
-    // from LLM_BASE_URL unless
-    // DECISION_BASE_URL overrides the whole decisions base; `openrouter` is the
-    // OpenRouter Decisions API via OPENROUTER_API_KEY (use an OpenRouter model
-    // id such as `cloudflare/clef` with it). Missing creds -> the lane is
-    // disabled everywhere.
-    DECISION_PROVIDER: z.enum(['ue', 'openrouter']).default('ue'),
-    OPENROUTER_API_KEY: z.string().optional(),
+    // Shadow decision lane ("Jev", historical name): IU's native decision API
+    // (`pplx-decider-v1-27b`, through `@ai-sdk/typesafe-ai`: POST
+    // <origin>/decisions/v1/systemone) via LLM_API_KEY. The origin comes from
+    // LLM_BASE_URL unless DECISION_BASE_URL overrides the whole decisions base.
+    // Missing creds -> the lane is disabled everywhere.
     DECISION_BASE_URL: z.string().url().optional(),
     DECISION_MODEL: z.string().default('pplx-decider-v1-27b'),
     ADMIN_PASSWORD: z.string().optional(),

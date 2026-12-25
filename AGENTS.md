@@ -19,9 +19,7 @@ Bun 1.5 · Elysia 2 · `bun:sqlite` (WAL, migrations by
 react-email 6 · `@aws-sdk/client-sesv2` 3.1176.0 (SES, the only send provider) · AI SDK 7 (`ai` 7.0.181; `@ai-sdk/openai-compatible` for the LLM; the shadow
 lane "Jev" runs `pplx-decider-v1-27b` on IU's native decision API
 (`POST <ue-origin>/decisions/v1/systemone`) through the official
-`@ai-sdk/typesafe-ai` provider and `experimental_decide`, OpenRouter's
-Decisions API via `@openrouter/ai-sdk-provider` as the
-`DECISION_PROVIDER=openrouter` alternative) · OpenTelemetry through `basalt-server/telemetry` (no
+`@ai-sdk/typesafe-ai` provider and `experimental_decide`) · OpenTelemetry through `basalt-server/telemetry` (no
 `@opentelemetry/*` import; `src/telemetry/` adds the redaction) · a Vite 8 + React 19 + basalt-ui SPA in `client/`
 (TanStack Router + Query, Eden Treaty typed against `src/app.ts`'s `App`) served
 by Elysia at `/app` from `client/dist` · zod 4 · TypeScript strict,
@@ -79,7 +77,7 @@ VPS container, `vps/apps/email-gateway/compose.yml` (image
 `rollhook.jkrumm.com/email-gateway`, port 3010, `/var/lib/email-gateway:/data`,
 Traefik host `email-gateway.<domain>` behind Cloudflare Tunnel, rate-limit +
 security-headers middlewares). Secrets:
-`vps/apps/email-gateway/.env.tpl` → `make email-gateway-env` (1Password). The process reads `SECRET_KEY`, the receiver and sender addresses, `SES_*`, `ADMIN_PASSWORD`, `COOKIE_SECRET`, `MAIL_HOST`, `API_KEY`, `SY_SERENDIPITY_READ_KEY`, `SHUTTERFLOW_*`, `LLM_*`, `DECISION_*`, `OPENROUTER_API_KEY`, `OTEL_*`, `DATA_DIR` and `GIT_SHA`. `IMAP_*`, `GMAIL_*`, `ARGO_READ_KEY`, `MAIL_CORE_URL` and `MAIL_CORE_SESSION_TOKEN` are no longer read. **No backup covers
+`vps/apps/email-gateway/.env.tpl` → `make email-gateway-env` (1Password). The process reads `SECRET_KEY`, the receiver and sender addresses, `SES_*`, `ADMIN_PASSWORD`, `COOKIE_SECRET`, `MAIL_HOST`, `API_KEY`, `SY_SERENDIPITY_READ_KEY`, `SHUTTERFLOW_*`, `LLM_*`, `DECISION_*`, `OTEL_*`, `DATA_DIR` and `GIT_SHA`. `IMAP_*`, `GMAIL_*`, `ARGO_READ_KEY`, `MAIL_CORE_URL` and `MAIL_CORE_SESSION_TOKEN` are no longer read. **No backup covers
 `/var/lib/email-gateway` yet** — `scripts/backup.ts` (VACUUM INTO snapshot +
 prune, warden's pattern) is unit-tested; `scripts/backup.sh` (container
 discovery + the off-box rsync) has no test harness in this repo and needs a
@@ -111,7 +109,7 @@ grant (`tag:vps → tag:homelab tcp:22`) this repo cannot add on its own. See
 ## Local dev
 
 `.env.tpl` + `secrets-run` feeds `bun run dev` / `make dev`, matching the
-siblings. Only the model keys (`op://common/anthropic`, `op://common/openrouter`)
+siblings. Only the model keys (`op://common/anthropic`)
 come from 1Password; the prod-only values (send secret, receiver
 addresses, `/app` password, API key) are local placeholders, so the mini's
 secrets cache never holds a key that sends real mail or opens the live `/app`.

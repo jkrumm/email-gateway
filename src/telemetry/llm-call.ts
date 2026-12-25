@@ -4,7 +4,7 @@ import { log } from './log'
 import { SCOPE } from './otel'
 import { errorName } from './otel-format'
 
-export type LlmSubTool = 'spam-classify' | 'decision-email' | 'decision-submission'
+export type LlmSubTool = 'spam-classify' | 'decision-submission'
 
 export interface LlmTokens {
   // Uncached input only; cached reads are counted separately.

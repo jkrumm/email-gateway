@@ -4,9 +4,9 @@ import { createMailSubmissionsRepo } from '../db/mail-submissions'
 import { createJevSubmissionHandler } from './jev'
 
 const JEV_CONFIG = {
-  provider: 'openrouter' as const,
   apiKey: 'k',
-  model: 'cloudflare/clef',
+  baseUrl: 'https://ue.example.com/decisions/v1',
+  model: 'pplx-decider-v1-27b',
 }
 
 describe('createJevSubmissionHandler', () => {
@@ -92,7 +92,7 @@ describe('createJevSubmissionHandler', () => {
           confidence: 0.8,
           probabilities: { legit: 0.2, spam: 0.8, marketing: 0 },
           latencyMs: 12,
-          model: 'cloudflare/clef',
+          model: 'pplx-decider-v1-27b',
         }) as never,
     })
 

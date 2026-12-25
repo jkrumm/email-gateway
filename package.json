@@ -24,13 +24,11 @@
     "check": "make check"
   },
   "dependencies": {
-    "@ai-sdk/gateway": "4.0.176",
     "@ai-sdk/openai-compatible": "3.0.109",
     "@ai-sdk/typesafe-ai": "3.0.56",
     "@aws-sdk/client-sesv2": "3.1176.0",
     "@elysia/openapi": "2.0.0-rc.1",
     "@elysia/static": "2.0.0-rc.0",
-    "@openrouter/ai-sdk-provider": "3.1.0",
     "@opentelemetry/context-async-hooks": "3.1.2",
     "@opentelemetry/core": "3.1.2",
     "@opentelemetry/exporter-logs-otlp-proto": "0.302.0",

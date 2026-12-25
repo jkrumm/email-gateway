@@ -85,7 +85,7 @@
 - `src/spam/` contact-form gate (`gate.ts` deadline race, enqueues a
   `jev_submission` job on the new `mail.sqlite` `submissions` table instead of
   the old in-memory kick; `classify.ts`, `jev-judge.ts`)
-- `src/llm/` model factories (`model.ts`, `jev.ts` — picks the decision provider per `DECISION_PROVIDER`, default `ue` = `createTypeSafeAi({ baseURL, apiKey }).decisionModel(model)` over `…/decisions/v1/systemone`; base from `DECISION_BASE_URL` or the `LLM_BASE_URL` origin; the SDK validates the answers, the provider drops UE's `usage.cost` so `decide` computes it from `DECISION_RATES` in `src/llm/jev.ts`; `@ai-sdk/provider` stays a types-only devDependency, runtime error classes come from `ai`; the OpenRouter model is wrapped in `openrouter-decision-model.ts` (`unwrapDecisionState` undoes `decide`'s normalized state))
+- `src/llm/` model factories (`model.ts`, `jev.ts` — `createTypeSafeAi({ baseURL, apiKey }).decisionModel(model)` over `…/decisions/v1/systemone`; base from `DECISION_BASE_URL` or the `LLM_BASE_URL` origin; the SDK validates the answers; `@ai-sdk/provider` stays a types-only devDependency, runtime error classes come from `ai`)
 - `src/db/jobs.ts` + `src/jobs/runner.ts` + `src/jobs/idle-watchdog.ts` (tested, no production caller) +
   `src/jobs/rate-limit.ts`'s `isRateLimitError` (job-queue-owned, not an LLM
   concept, despite classifying LLM-gateway 429s and, by error shape only, SES

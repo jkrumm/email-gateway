@@ -450,7 +450,7 @@ VPS is the send door only; mail sync, mail tables, mail API and Cleanup left it 
 - **Env names** are wired in `vps/apps/email-gateway/compose.yml` and
   `.env.tpl`. The VPS reads `SECRET_KEY`, the receiver and sender addresses, `SES_*`,
   `ADMIN_PASSWORD`, `COOKIE_SECRET`, `MAIL_HOST`, `API_KEY`, `SY_SERENDIPITY_READ_KEY`,
-  `SHUTTERFLOW_*`, `LLM_*`, `DECISION_*`, `OPENROUTER_API_KEY`, `OTEL_*`, `DATA_DIR`
+  `SHUTTERFLOW_*`, `LLM_*`, `DECISION_*`, `OTEL_*`, `DATA_DIR`
   and `GIT_SHA`. `IMAP_*`, `GMAIL_*`, `ARGO_READ_KEY`, `MAIL_CORE_URL` and
   `MAIL_CORE_SESSION_TOKEN` are no longer read; unknown env values are ignored, so a
   container that still carries them boots. The deploy env drops them through a

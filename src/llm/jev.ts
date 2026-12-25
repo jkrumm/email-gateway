@@ -7,54 +7,23 @@ import {
 import { createTypeSafeAi } from '@ai-sdk/typesafe-ai'
 import { z } from 'zod'
 import { env } from '../env'
-import { createOpenRouterDecisionModel } from './openrouter-decision-model'
 import { startLlmCall, type LlmSubTool } from '../telemetry/llm-call'
-import { log } from '../telemetry/log'
 
 // The shadow decision lane ("Jev" is its historical name — job kinds, `jev_*`
 // columns and function names keep it). It is a decision model: typed answers
 // with calibrated probabilities, no text generation: `pplx-decider-v1-27b` on
-// IU's native decision API (systemone) by default, through the official
-// `@ai-sdk/typesafe-ai` provider; OpenRouter's Decisions API is the selectable
-// alternative (`DECISION_PROVIDER`). Both are reached through the AI SDK's
-// experimental `decide`, so the question and answer types are the SDK's own
-// (`choice` / `score` / `boolean`) and the SDK validates the answers.
-
-export type JevProvider = 'ue' | 'openrouter'
+// IU's native decision API (systemone), through the official
+// `@ai-sdk/typesafe-ai` provider and the AI SDK's experimental `decide`, so
+// the question and answer types are the SDK's own (`choice` / `score` /
+// `boolean`) and the SDK validates the answers.
 
 export interface JevConfig {
-  provider: JevProvider
-  // API key for the provider (UE: LLM_API_KEY, OpenRouter: OPENROUTER_API_KEY).
   apiKey: string
-  // UE only: decisions base URL (`<ue-origin>/decisions/v1`).
-  baseUrl?: string
-  // Decision model id: `pplx-decider-v1-27b` on UE, `cloudflare/clef` on OpenRouter.
+  // Decisions base URL (`<ue-origin>/decisions/v1`).
+  baseUrl: string
+  // Decision model id, e.g. `pplx-decider-v1-27b`.
   model: string
 }
-
-// Decision models on UE, whose reported `usage.cost` the TypeSafe provider
-// drops: USD per million tokens. decision-1 output is free (Microsoft,
-// 2026-10-09); pplx-decider-v1-27b is flat across input and output (derived
-// from a live call, 2026-10-13).
-export const DECISION_RATES: Record<string, { input: number; output: number }> = {
-  'decision-1': { input: 0.042, output: 0 },
-  'decision-1-eu': { input: 0.042, output: 0 },
-  'pplx-decider-v1-27b': { input: 0.04, output: 0.04 },
-}
-
-export function computeDecisionCost(
-  model: string,
-  inputTokens: number,
-  outputTokens = 0,
-): number | null {
-  const rate = DECISION_RATES[model]
-  if (rate === undefined) return null
-  return (inputTokens * rate.input + outputTokens * rate.output) / 1_000_000
-}
-
-// The key each provider files its `providerMetadata` under: the TypeSafe
-// provider (which serves UE) uses `typesafe`.
-const METADATA_KEY = { ue: 'typesafe', openrouter: 'openrouter' } as const
 
 type JevState = Parameters<typeof decideWithModel>[0]['state']
 
@@ -73,34 +42,18 @@ interface JevDecision<Questions extends Record<string, DecisionQuestion>> {
 // see src/spam/classify.ts).
 const JEV_HANG_GUARD_MS = 30 * 60_000
 
-// `providerMetadata[METADATA_KEY[provider]]`. TypeSafe (UE) reports
-// `confidence` per question id and no cost; OpenRouter reports `answers` (per
-// question confidence) and the request's cost in USD. Each field degrades to
-// undefined on a bad shape instead of failing the decision.
-const confidenceSchema = z.number().min(0).max(1).optional().catch(undefined)
+// `providerMetadata.typesafe`: `confidence` per question id. A bad shape
+// degrades to undefined instead of failing the decision.
 const providerMetadataSchema = z.object({
-  confidence: z.record(z.string(), confidenceSchema).optional().catch(undefined),
-  answers: z
-    .record(z.string(), z.object({ confidence: confidenceSchema }))
-    .optional()
-    .catch(undefined),
-  usage: z
-    .object({ cost: z.number().min(0).optional().catch(undefined) })
+  confidence: z
+    .record(z.string(), z.number().min(0).max(1).optional().catch(undefined))
     .optional()
     .catch(undefined),
 })
 
-const APP_NAME = 'email-gateway'
-const APP_URL = 'https://github.com/jkrumm/email-gateway'
-
 type JevEnv = Pick<
   typeof env,
-  | 'DECISION_PROVIDER'
-  | 'DECISION_MODEL'
-  | 'DECISION_BASE_URL'
-  | 'OPENROUTER_API_KEY'
-  | 'LLM_BASE_URL'
-  | 'LLM_API_KEY'
+  'DECISION_MODEL' | 'DECISION_BASE_URL' | 'LLM_BASE_URL' | 'LLM_API_KEY'
 >
 
 // The decision API lives beside the chat API on the same origin
@@ -114,29 +67,18 @@ function decisionsBaseFrom(llmBaseUrl: string | undefined): string | null {
   }
 }
 
-// Pure over its env argument so provider selection is testable (`env` itself
+// Pure over its env argument so it is testable (`env` itself
 // is parsed at import).
 export function jevConfigFromEnv({
-  DECISION_PROVIDER,
   DECISION_MODEL,
   DECISION_BASE_URL,
-  OPENROUTER_API_KEY,
   LLM_BASE_URL,
   LLM_API_KEY,
 }: JevEnv): JevConfig | null {
-  if (DECISION_PROVIDER === 'openrouter') {
-    if (!OPENROUTER_API_KEY) return null
-    return {
-      provider: 'openrouter',
-      apiKey: OPENROUTER_API_KEY,
-      model: DECISION_MODEL,
-    }
-  }
   if (!LLM_API_KEY) return null
   const baseUrl = DECISION_BASE_URL ?? decisionsBaseFrom(LLM_BASE_URL)
   if (!baseUrl) return null
   return {
-    provider: 'ue',
     apiKey: LLM_API_KEY,
     baseUrl,
     model: DECISION_MODEL,
@@ -148,15 +90,6 @@ export function getJevConfig(): JevConfig | null {
 }
 
 function createDecisionModel(config: JevConfig): DecisionModel {
-  if (config.provider === 'openrouter') {
-    return createOpenRouterDecisionModel({
-      apiKey: config.apiKey,
-      model: config.model,
-      appName: APP_NAME,
-      appUrl: APP_URL,
-    })
-  }
-  if (!config.baseUrl) throw new Error('Jev UE config has no baseUrl')
   return createTypeSafeAi({
     baseURL: config.baseUrl,
     apiKey: config.apiKey,
@@ -166,10 +99,6 @@ function createDecisionModel(config: JevConfig): DecisionModel {
 export interface JevUsage {
   inputTokens: number
   outputTokens: number
-  // Request cost in USD, reported by the provider (OpenRouter) or computed from
-  // `DECISION_RATES` (UE: the TypeSafe provider drops UE's cost); null when
-  // unknown.
-  costUsd: number | null
 }
 
 export async function decide<const Questions extends Record<string, DecisionQuestion>>({
@@ -184,7 +113,7 @@ export async function decide<const Questions extends Record<string, DecisionQues
   // The lane the call's span and event are filed under.
   subTool: Extract<LlmSubTool, `decision-${string}`>
   config?: JevConfig | null
-  // Injectable decision model (tests); defaults to the configured provider's.
+  // Injectable decision model (tests); defaults to the configured one.
   model?: DecisionModel | undefined
 }): Promise<JevDecision<Questions> & { usage: JevUsage }> {
   if (!config) throw new Error('Jev not configured')
@@ -209,28 +138,11 @@ export async function decide<const Questions extends Record<string, DecisionQues
     throw error
   }
 
-  const parsedMeta = providerMetadataSchema.safeParse(
-    result.providerMetadata?.[METADATA_KEY[config.provider]],
-  )
-  const providerMeta = parsedMeta.success ? parsedMeta.data : undefined
-  // Both providers' shapes, as one per-question confidence record.
-  const confidences: Record<string, number | undefined> = {
-    ...Object.fromEntries(
-      Object.entries(providerMeta?.answers ?? {}).map(([key, answer]) => [key, answer.confidence]),
-    ),
-    ...providerMeta?.confidence,
-  }
-  const reportedCostUsd = providerMeta?.usage?.cost ?? null
-  const inputTokens = result.usage.inputTokens ?? 0
-  const outputTokens = result.usage.outputTokens ?? 0
-  const costUsd = reportedCostUsd ?? computeDecisionCost(config.model, inputTokens, outputTokens)
-  if (costUsd === null && config.provider === 'ue') {
-    log.warn(`Jev: no reported cost and no DECISION_RATES entry for "${config.model}"`)
-  }
+  const parsedMeta = providerMetadataSchema.safeParse(result.providerMetadata?.['typesafe'])
+  const confidences = parsedMeta.success ? parsedMeta.data.confidence : undefined
   const usage: JevUsage = {
-    inputTokens,
-    outputTokens,
-    costUsd,
+    inputTokens: result.usage.inputTokens ?? 0,
+    outputTokens: result.usage.outputTokens ?? 0,
   }
   // The call was billed either way; a missing confidence below still makes
   // the decision a failure, so the outcome is settled only after the loop.
@@ -251,7 +163,7 @@ export async function decide<const Questions extends Record<string, DecisionQues
       continue
     }
 
-    const confidence = confidences[key] ?? answer.probabilities?.[answer.choice]
+    const confidence = confidences?.[key] ?? answer.probabilities?.[answer.choice]
     if (confidence === undefined) {
       finishCall('error')
       throw new Error(`Jev returned no confidence for "${key}"`)
