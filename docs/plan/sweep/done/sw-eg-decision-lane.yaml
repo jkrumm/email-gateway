@@ -10,6 +10,8 @@ paths:
   - "docs/file-map.md"
   - "docs/architecture.md"
   - "package.json"
+issue: 10592
+outcome: done
 facts:
   why: |-
     Production pins DECISION_PROVIDER=ue. The OpenRouter adapter, its dependency, its key and the cost computation that nothing stores are about 400 lines with tests that nobody runs. @ai-sdk/gateway is a direct dependency for an error no model here can throw.
