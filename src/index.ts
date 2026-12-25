@@ -63,6 +63,7 @@ lifecycle.onDrain('listener', async () => {
   await app.stop(true)
 })
 const stopSchedules = await lifecycle.boot('schedules', startSchedules)
-lifecycle.onDrain('schedules', stopSchedules)
+// Waits for the send in flight. Bounded so a hung one leaves the telemetry flush its share of the 20 s deadline.
+lifecycle.onDrain('schedules', stopSchedules, { timeoutMs: 7_000 })
 
 log.info(`listening on ${server.hostname}:${server.port} (${env.APP_ENV ?? env.NODE_ENV ?? 'dev'})`)

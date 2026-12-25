@@ -93,7 +93,7 @@
   one job queue every async source now runs on (`docs/architecture.md`
   §Jobs), live against `mail.sqlite` via `src/jobs/queue.ts`'s `jobQueue`
   singleton. `src/jobs/register.ts` is the boot composition root
-  (`startJobSystem`): registers `jev_submission`/`send`/`prune_send_bodies`/`ses_account` (the last two on daily/hourly timers), discards the retired kinds at boot (`src/jobs/discard-retired.ts`), reaps this host's stale claims once, runs two drain loops (`startDrainLoop`: `send` every second, the rest every 10s).
+  (`startJobSystem`): registers `jev_submission`/`send`/`prune_send_bodies`/`ses_account` (the last two on daily/hourly timers), discards the retired kinds at boot (`src/jobs/discard-retired.ts`), reaps this host's stale claims once, runs two drain loops (`startDrainLanes`: `send` every second, the rest every 10s; its stop ends claiming on both and awaits the send lane, which `src/index.ts` bounds at 7 s).
   `src/jobs/jev.ts`, `src/jobs/send.ts`, `src/jobs/prune-send-bodies.ts`, `src/jobs/ses-account.ts`
   are the handler factories; `runner.ts`'s `runOnce` now classifies a caught
   error via `isRateLimitError` and calls `fail({ rateLimited: true })` so a

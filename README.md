@@ -225,7 +225,7 @@ New env var:
 
 ## Jobs
 
-Everything asynchronous — sends, Jev submissions and the two housekeeping jobs — is a row in `mail.sqlite`'s `jobs` table (`src/db/jobs.ts`, `docs/architecture.md` §Jobs): atomic single-row claim with a token, `complete`/`fail` guarded by that token, backoff 1m → 5m → 15m → 1h → 3h → 6h → 12h → 24h, terminal `failed` after nine attempts, stale claims (35 min) taken over so RollHook's two-container deploy overlap never double-runs a row. `src/jobs/register.ts` drains two lanes, one job at a time each: `send` every second, everything else every 10s, so a mail never waits behind an LLM job. A payload carrying `wipePayloadOnFinish` (a one-time code) is overwritten when its job ends. `src/jobs/runner.ts` dispatches by `kind`:
+Everything asynchronous — sends, Jev submissions and the two housekeeping jobs — is a row in `mail.sqlite`'s `jobs` table (`src/db/jobs.ts`, `docs/architecture.md` §Jobs): atomic single-row claim with a token, `complete`/`fail` guarded by that token, backoff 1m → 5m → 15m → 1h → 3h → 6h → 12h → 24h, terminal `failed` after nine attempts, stale claims (35 min) taken over so RollHook's two-container deploy overlap never double-runs a row. `src/jobs/register.ts` drains two lanes, one job at a time each: `send` every second, everything else every 10s, so a mail never waits behind an LLM job. On a stop neither lane claims another job and the drain waits up to 7 s for the send in flight; a job on the other lane is cut and taken over once its claim is stale. A payload carrying `wipePayloadOnFinish` (a one-time code) is overwritten when its job ends. `src/jobs/runner.ts` dispatches by `kind`:
 
 <!-- prettier-ignore -->
 | Kind | Handler | Enqueued by |

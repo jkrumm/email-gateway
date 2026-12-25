@@ -4,7 +4,7 @@ import { openMailDatabase } from '../db/mail-client'
 import { createSendBodiesRepo } from '../db/send-bodies'
 import { createSendLogRepo, SEND_CLAIM_STALE_MS } from '../db/send-log'
 import { createFakeSendProvider } from '../test/fake-send-provider'
-import { createJobRunner, startDrainLoop } from './runner'
+import { createJobRunner, startDrainLanes, startDrainLoop } from './runner'
 import type { SendProvider } from '../providers/send-port'
 import { createSendHandler, registerSendJob, type SendJobPayload } from './send'
 
@@ -447,11 +447,62 @@ describe('send jobs on the runner', () => {
     const stopSlow = startDrainLoop(slow, 5)
     const stopSend = startDrainLoop(runnerFor(observed), 5)
     await sentOnce
-    stopSlow()
-    stopSend()
+    void stopSlow()
+    void stopSend()
     release()
 
     expect(fake.sent).toHaveLength(1)
+  })
+})
+
+describe('stopping the drain loops', () => {
+  // A runner whose one kind of handler stays open until released.
+  function held(kind: string, jobs: number, db = openMailDatabase(':memory:')) {
+    const queue = createJobQueue({ db, claimedBy: 'a:1' })
+    const ids = Array.from({ length: jobs }, () => queue.enqueue({ kind, payload: {} }))
+    const runner = createJobRunner({ db, claimedBy: 'a:1', queue, log: () => {} })
+    const started: (() => void)[] = []
+    runner.register(kind, () => new Promise<void>((resolve) => started.push(resolve)))
+    const statuses = () => ids.map((id) => queue.getJob(id)?.status)
+    return { db, runner, started, statuses }
+  }
+
+  test('claims no second job and settles only when the job in flight does', async () => {
+    const { runner, started, statuses } = held('send', 2)
+    const stop = startDrainLoop(runner, 5)
+
+    let settled = false
+    const stopping = stop().then(() => (settled = true))
+    await Bun.sleep(20)
+    expect(settled).toBe(false)
+
+    started[0]?.()
+    await stopping
+
+    expect(started).toHaveLength(1)
+    expect(statuses()).toEqual(['done', 'pending'])
+  })
+
+  test('a running jev_submission does not hold the drain', async () => {
+    const jev = held('jev_submission', 2)
+    const send = held('send', 1, jev.db)
+    const stop = startDrainLanes({
+      send: { runner: send.runner, intervalMs: 5 },
+      background: { runner: jev.runner, intervalMs: 5 },
+    })
+
+    const stopping = stop()
+    send.started[0]?.()
+    await stopping
+
+    expect(send.statuses()).toEqual(['done'])
+    expect(jev.statuses()).toEqual(['pending', 'pending'])
+
+    // The job left running finishes without another claim.
+    jev.started[0]?.()
+    await Bun.sleep(20)
+    expect(jev.started).toHaveLength(1)
+    expect(jev.statuses()).toEqual(['done', 'pending'])
   })
 })
 

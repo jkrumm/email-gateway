@@ -2,7 +2,7 @@ import { hostname } from 'node:os'
 import { defaultClaimedBy } from '../db/jobs'
 import { mailDb } from '../db/mail-index'
 import { jobQueue as queue } from './queue'
-import { createJobRunner, startDrainLoop } from './runner'
+import { createJobRunner, startDrainLanes } from './runner'
 import { createJevSubmissionHandler } from './jev'
 import { registerSendJob } from './send'
 import { createPruneSendBodiesHandler, enqueuePruneSendBodies } from './prune-send-bodies'
@@ -22,8 +22,8 @@ const SEND_POLL_INTERVAL_MS = 1_000
 const SES_ACCOUNT_INTERVAL_MS = 60 * 60_000
 const PRUNE_SEND_BODIES_INTERVAL_MS = 24 * 60 * 60_000
 
-export function startJobSystem(): () => void {
-  if (process.env.NODE_ENV === 'test') return () => {}
+export function startJobSystem(): () => Promise<unknown> {
+  if (process.env.NODE_ENV === 'test') return () => Promise.resolve()
 
   const claimedBy = defaultClaimedBy(hostname(), process.pid)
   const runner = createJobRunner({ db: mailDb, claimedBy, queue })
@@ -42,10 +42,10 @@ export function startJobSystem(): () => void {
   const sendRunner = createJobRunner({ db: mailDb, claimedBy, queue })
   registerSendJob(sendRunner)
 
-  const stopLoops = [
-    startDrainLoop(runner, POLL_INTERVAL_MS),
-    startDrainLoop(sendRunner, SEND_POLL_INTERVAL_MS),
-  ]
+  const stopLanes = startDrainLanes({
+    send: { runner: sendRunner, intervalMs: SEND_POLL_INTERVAL_MS },
+    background: { runner, intervalMs: POLL_INTERVAL_MS },
+  })
 
   const firstRun = setTimeout(() => {
     // Guarded like the runner's own DB writes: an unguarded SQLITE_BUSY
@@ -68,10 +68,10 @@ export function startJobSystem(): () => void {
   }, FIRST_RUN_DELAY_MS)
   firstRun.unref()
 
-  // A job that runs when the drain starts finishes or is cut at the exit (its lease goes stale and another run takes
-  // it over); no new one is claimed.
+  // No new job is claimed. The send in flight is awaited; a job on the other lane is cut at the exit (its lease
+  // goes stale and another run takes it over).
   return () => {
     clearTimeout(firstRun)
-    for (const stop of stopLoops) stop()
+    return stopLanes()
   }
 }

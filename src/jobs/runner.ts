@@ -42,8 +42,9 @@ export interface JobRunner {
   // Runs registered jobs until none are due. Returns how many ran. Re-reads
   // the clock for every iteration (unless `now` is fixed by the caller, as
   // tests do) so a job failing late in a long drain still gets its backoff
-  // computed against the current time, not a stale start time.
-  drain(now?: Date): Promise<number>
+  // computed against the current time, not a stale start time. `stopping` is
+  // asked before every claim; once true, no further job is claimed.
+  drain(now?: Date, stopping?: () => boolean): Promise<number>
 }
 
 // Comfortably inside JOB_STALE_CLAIM_MS so a renewal always lands well before
@@ -338,9 +339,9 @@ export function createJobRunner({
     )
   }
 
-  async function drain(now?: Date): Promise<number> {
+  async function drain(now?: Date, stopping: () => boolean = () => false): Promise<number> {
     let count = 0
-    while (await runOnce(now)) count++
+    while (!stopping() && (await runOnce(now))) count++
     return count
   }
 
@@ -352,7 +353,8 @@ export function createJobRunner({
   }
 }
 
-// Drains a runner now and on every interval; returns a stop function.
+// Drains a runner now and on every interval. The returned stop ends claiming at
+// once and resolves when the job in flight has finished; it never rejects.
 //
 // The guard keeps a new tick from starting a second drain() while the previous
 // one is still running a long handler (an LLM call, not bounded by a
@@ -360,22 +362,49 @@ export function createJobRunner({
 // jev_submission claims lose the queue's only implicit
 // throttle on LLM call concurrency (the 2026-09-28 Jev 429 incident
 // src/db/jobs.ts's own comment cites).
-export function startDrainLoop(runner: Pick<JobRunner, 'drain'>, intervalMs: number): () => void {
-  let draining = false
+export function startDrainLoop(
+  runner: Pick<JobRunner, 'drain'>,
+  intervalMs: number,
+): () => Promise<unknown> {
+  let inFlight: Promise<unknown> | undefined
+  let stopped = false
   const poll = (): void => {
-    if (draining) return
-    draining = true
-    void runner
-      .drain()
-      .catch((error) => {
+    if (inFlight) return
+    inFlight = runner
+      .drain(undefined, () => stopped)
+      .catch((error: unknown) => {
         logger.error('[jobs] drain failed', { error })
       })
       .finally(() => {
-        draining = false
+        inFlight = undefined
       })
   }
   poll()
   const timer = setInterval(poll, intervalMs)
   timer.unref()
-  return () => clearInterval(timer)
+  return () => {
+    stopped = true
+    clearInterval(timer)
+    return inFlight ?? Promise.resolve()
+  }
+}
+
+type DrainLane = { runner: Pick<JobRunner, 'drain'>; intervalMs: number }
+
+// The send lane and everything else. Stop ends claiming on both, then waits for
+// the send lane only: a cut send blocks its claim for JOB_STALE_CLAIM_MS or
+// goes out twice, while an LLM job can outlast any drain deadline.
+export function startDrainLanes({
+  send,
+  background,
+}: {
+  send: DrainLane
+  background: DrainLane
+}): () => Promise<unknown> {
+  const stopBackground = startDrainLoop(background.runner, background.intervalMs)
+  const stopSend = startDrainLoop(send.runner, send.intervalMs)
+  return () => {
+    void stopBackground()
+    return stopSend()
+  }
 }
