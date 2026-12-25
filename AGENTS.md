@@ -35,7 +35,7 @@ bun run dev            # watch mode (secrets-run + .env.tpl — dev secrets, see
 bun run typecheck      # bun check for the server, then the client workspace
 bun test               # bun test, preload src/test/setup.ts (in-memory DB, dummy env)
 bun run build          # build the SPA into client/dist
-bun run format:check   # bun fmt — the gate runs this, run `bun run format` before committing
+bun run format:check   # bun fmt — the gate runs this, run `bun run format` before committing; factory plan rows (docs/plan/**/*.yaml) are not checked
 bun run lint           # bun lint --config .oxlintrc.server.json --type-aware --deny-warnings (server lane) + basalt-ui lint (client lane: .oxlintrc.json)
 bun run pins           # basalt-config pin compare (Bun and @types/bun, typescript)
 make check             # the whole chain below; `make help` lists every target
