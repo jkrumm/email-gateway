@@ -52,21 +52,29 @@ export function parseCalendarDate(value: string | null): CalendarDate | null {
   return { day, month, year }
 }
 
-function formatDateRange(arrivalDate: string | null, departureDate: string | null): string | null {
+function formatSingleDate({ day, month, year }: CalendarDate): string {
+  return `${day} ${MONTHS[month]} ${year}`
+}
+
+export function formatDateRange(
+  arrivalDate: string | null,
+  departureDate: string | null,
+): string | null {
   const arrival = parseCalendarDate(arrivalDate)
   const departure = parseCalendarDate(departureDate)
-  if (!arrival || !departure) return null
+  if (!arrival) return departure ? `until ${formatSingleDate(departure)}` : null
+  if (!departure) return `from ${formatSingleDate(arrival)}`
 
   const arrivalMonth = MONTHS[arrival.month]
   const departureMonth = MONTHS[departure.month]
   if (arrival.year !== departure.year) {
-    return `${arrival.day} ${arrivalMonth} ${arrival.year} – ${departure.day} ${departureMonth} ${departure.year}`
+    return `${formatSingleDate(arrival)} – ${formatSingleDate(departure)}`
   }
   if (arrival.month !== departure.month) {
     return `${arrival.day} ${arrivalMonth} – ${departure.day} ${departureMonth} ${departure.year}`
   }
   if (arrival.day === departure.day) {
-    return `${arrival.day} ${arrivalMonth} ${arrival.year}`
+    return formatSingleDate(arrival)
   }
   return `${arrival.day}–${departure.day} ${arrivalMonth} ${arrival.year}`
 }

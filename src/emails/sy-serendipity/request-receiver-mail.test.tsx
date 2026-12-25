@@ -1,10 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 import { render } from '@react-email/render'
-import SySerendipityRequestMail from './request-receiver-mail'
+import SySerendipityRequestMail, { type SySerendipityRequestProps } from './request-receiver-mail'
+import { buildRequestSubject } from './request-subject'
 
 const props = SySerendipityRequestMail.PreviewProps
 
-async function html(overrides: Partial<typeof props>) {
+async function html(overrides: Partial<SySerendipityRequestProps>) {
   return render(<SySerendipityRequestMail {...props} {...overrides} />)
 }
 
@@ -35,5 +36,18 @@ describe('SySerendipityRequestMail dates', () => {
     })
     expect(out).toContain('next summer')
     expect(out).toContain('Sat Foo 12 2027')
+  })
+})
+
+describe('SySerendipityRequestMail preview dates', () => {
+  test.each([
+    ['arrival only', 'Sat Jun 12 2027', null, 'from 12 Jun 2027'],
+    ['departure only', null, 'Sat Jun 19 2027', 'until 19 Jun 2027'],
+    ['one unreadable date', 'next summer', 'Sat Jun 19 2027', 'until 19 Jun 2027'],
+    ['one day', 'Sat Jun 12 2027', 'Sat Jun 12 2027', '12 Jun 2027'],
+  ])('%s: the preview names the range of the subject', async (_, arrival, departure, range) => {
+    const dates = { arrivalDate: arrival, departureDate: departure }
+    expect(buildRequestSubject({ ...props, ...dates })).toEndWith(`· ${range}`)
+    expect(await html(dates)).toContain(`${props.destination} · ${range}<`)
   })
 })

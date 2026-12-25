@@ -2,7 +2,7 @@ import { Fragment } from 'react'
 import { Column, Heading, Hr, Img, Link, Row, Section, Text } from 'react-email'
 import SySerendipityLayout from '../../layouts/sy-serendipity.layout'
 import { validDate } from '../../utils/date'
-import { parseCalendarDate } from './request-subject'
+import { formatDateRange, parseCalendarDate } from './request-subject'
 import { colors, eyebrowStyle, fonts } from './theme'
 
 export interface SySerendipityRequestProps {
@@ -40,43 +40,6 @@ function formatDate(value: string | null): string {
   }).format(date)
 }
 
-function formatShortDate(value: string): { day: string; month: string; year: string } | null {
-  const date = toUtcDate(value)
-  if (!date) return null
-  const day = new Intl.DateTimeFormat('en-GB', {
-    day: 'numeric',
-    timeZone: 'UTC',
-  }).format(date)
-  const month = new Intl.DateTimeFormat('en-GB', {
-    month: 'short',
-    timeZone: 'UTC',
-  }).format(date)
-  const year = new Intl.DateTimeFormat('en-GB', {
-    year: 'numeric',
-    timeZone: 'UTC',
-  }).format(date)
-  return { day, month, year }
-}
-
-function buildPreviewDateRange(
-  arrivalDate: string | null,
-  departureDate: string | null,
-): string | null {
-  const arrival = arrivalDate ? formatShortDate(arrivalDate) : null
-  const departure = departureDate ? formatShortDate(departureDate) : null
-
-  if (arrival && departure) {
-    if (arrival.month === departure.month && arrival.year === departure.year) {
-      return `${arrival.day}–${departure.day} ${arrival.month} ${arrival.year}`
-    }
-    return `${arrival.day} ${arrival.month} ${arrival.year} – ${departure.day} ${departure.month} ${departure.year}`
-  }
-
-  if (arrival) return `${arrival.day} ${arrival.month} ${arrival.year}`
-  if (departure) return `${departure.day} ${departure.month} ${departure.year}`
-  return null
-}
-
 function formatReceivedAt(value: Date | string | undefined): string | null {
   const date = validDate(value)
   if (!date) return null
@@ -107,7 +70,7 @@ function buildPreview(props: SySerendipityRequestProps): string {
     parts.push(props.destination.trim())
   }
 
-  const dateRange = buildPreviewDateRange(props.arrivalDate, props.departureDate)
+  const dateRange = formatDateRange(props.arrivalDate, props.departureDate)
   if (dateRange) parts.push(dateRange)
 
   return parts.join(' · ')

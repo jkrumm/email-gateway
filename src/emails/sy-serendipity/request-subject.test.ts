@@ -78,13 +78,23 @@ describe('buildRequestSubject', () => {
     )
   })
 
-  test('missing or invalid dates are omitted', () => {
-    const expected = 'Charter request: Jane Doe · 6 guests'
-    expect(buildRequestSubject({ ...base, departureDate: null })).toBe(expected)
-    expect(buildRequestSubject({ ...base, arrivalDate: null })).toBe(expected)
-    expect(buildRequestSubject({ ...base, arrivalDate: 'next summer' })).toBe(expected)
-    expect(buildRequestSubject({ ...base, departureDate: '2027-02-31' })).toBe(expected)
-    expect(buildRequestSubject({ ...base, arrivalDate: 'Sat Foo 12 2027' })).toBe(expected)
+  test('one date is named as from or until', () => {
+    const from = 'Charter request: Jane Doe · 6 guests · from 12 Jun 2027'
+    const until = 'Charter request: Jane Doe · 6 guests · until 19 Jun 2027'
+    expect(buildRequestSubject({ ...base, departureDate: null })).toBe(from)
+    expect(buildRequestSubject({ ...base, departureDate: '' })).toBe(from)
+    expect(buildRequestSubject({ ...base, arrivalDate: null })).toBe(until)
+  })
+
+  test('an unreadable date is left out', () => {
+    const from = 'Charter request: Jane Doe · 6 guests · from 12 Jun 2027'
+    const until = 'Charter request: Jane Doe · 6 guests · until 19 Jun 2027'
+    expect(buildRequestSubject({ ...base, arrivalDate: 'next summer' })).toBe(until)
+    expect(buildRequestSubject({ ...base, arrivalDate: 'Sat Foo 12 2027' })).toBe(until)
+    expect(buildRequestSubject({ ...base, departureDate: '2027-02-31' })).toBe(from)
+    expect(buildRequestSubject({ ...base, arrivalDate: 'next summer', departureDate: null })).toBe(
+      'Charter request: Jane Doe · 6 guests',
+    )
   })
 
   test('nothing but the email', () => {
