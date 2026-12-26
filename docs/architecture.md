@@ -111,16 +111,15 @@ status ∈ pending | done | failed        claimed_by = "<hostname>:<pid>"
   first, so a send never waits behind a backlog of LLM jobs.
 - Housekeeping runs as jobs too: the SES account snapshot hourly, the send-body
   pruning daily (`src/jobs/register.ts`).
-- No wall-clock ceilings on job handlers or LLM calls; their only liveness rule
-  is the idle watchdog (`rules/agent-limits.md`, `src/jobs/idle-watchdog.ts`).
-  Research-gateway's `idle-watchdog.ts` is the pattern. A plain HTTP request is
-  bounded: the SES client has request limits (`src/providers/send-registry.ts`).
+- No wall-clock ceiling on job handlers. The two LLM calls each carry a 30-minute
+  hang guard (`AbortSignal.timeout`, `src/spam/classify.ts` and `src/llm/jev.ts`,
+  `rules/agent-limits.md`), shorter than the 35-minute stale claim. A plain HTTP
+  request is bounded: the SES client has request limits (`src/providers/send-registry.ts`).
 - A kind registers `onTerminalFailure` to write a spent job into its own state;
   `send` marks its `send_log` row `failed` (`src/jobs/send.ts`). The alert is the runner's
   `job.failed` event with `outcome=error` (vps observability, email-gateway).
 - Boot reaps jobs claimed by this host's previous pid (audio-gateway's
-  `hostname:pid` pattern); another host's claims expire by staleness. Boot also
-  deletes the jobs of retired kinds (`src/jobs/discard-retired.ts`).
+  `hostname:pid` pattern); another host's claims expire by staleness.
 
 ## Known gaps
 

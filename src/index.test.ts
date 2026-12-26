@@ -6,7 +6,7 @@ import { freePort, until } from 'basalt-server/test'
 
 // The process smoke: the real entry file boots, answers /health with the build it was given, and ends 0 on SIGTERM.
 // src/test/setup.ts has put the required environment into process.env, which the child inherits; NODE_ENV=test keeps
-// the job system and every IMAP connection off.
+// the job system off.
 const GIT_SHA = '0123456789abcdef0123456789abcdef01234567'
 const dataDir = mkdtempSync(join(tmpdir(), 'email-gateway-smoke-'))
 

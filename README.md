@@ -231,8 +231,6 @@ Everything asynchronous — sends, Jev submissions and the two housekeeping jobs
 | `prune_send_bodies` | `src/jobs/prune-send-bodies.ts` | A daily schedule (first run shortly after boot); deletes `send_bodies`, `send_events` and `idempotency_keys` rows older than 30 days and wipes the payloads of `send` jobs finished before that; deletes `submissions` and `send_log` rows (and the old store’s submissions and mails) older than 180 days |
 | `ses_account` | `src/jobs/ses-account.ts` | An hourly schedule (first run shortly after boot); snapshots SES `GetAccount` into `ses_account` |
 
-At boot, `src/jobs/discard-retired.ts` deletes every job of a retired kind (the mail sync, enrichment and topic kinds, and `reconcile_send_log`), and the pending `send` jobs of the retired Resend provider.
-
 ## Templates
 
 `src/emails/registry.ts`'s `emailRegistry` (id, name, component, preview props) is the single source of truth for every template — `TEMPLATE_IDS` is what the send routes and the API reference, never a hand-typed string, so a rename can't silently drift out of sync (`src/emails/registry.test.ts` fails the suite if it ever does). `syncTemplateRegistry()` pushes the registry into the `templates` table on every boot (`src/index.ts`) and drops rows the registry no longer names, so the DB list always matches what actually renders.

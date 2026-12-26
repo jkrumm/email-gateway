@@ -29,15 +29,12 @@ const UNCLASSIFIED: ClassificationResult = {
 
 type Submissions = Pick<MailSubmissionsRepo, 'insertSubmission' | 'updateVerdict'>
 
-// The new `submissions` table (src/db/mail-submissions.ts) has no
-// jevPending/queue concept on the row itself — that state lives in `jobs`
-// (kind `jev_submission`, subject_key = the row id) instead.
+// Records one submission. Jev's queue state is not on the row: it lives in
+// `jobs` (kind `jev_submission`, subject_key = the row id).
 // Returns the new row's id, or null when the write failed.
 type Persist = (input: Omit<InsertSubmissionInput, 'llmLatencyMs'>) => string | null
 
-// Replaces the old kickJevWorker() nudge: enqueues a durable `jev_submission`
-// job for the row insertSubmission() just created, instead of an in-memory
-// drain-queue kick.
+// Enqueues a durable `jev_submission` job for the row just recorded.
 function defaultEnqueueJevSubmission(id: string): void {
   jobQueue.enqueue({
     kind: 'jev_submission',

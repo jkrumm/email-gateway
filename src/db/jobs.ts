@@ -6,13 +6,9 @@ import { log } from '../telemetry/log'
 // kind (send, jev_submission, prune_send_bodies,
 // ses_account — see docs/architecture.md §Jobs).
 //
-// This module owns its DDL and issues it against whatever `Database` it is
-// given via `ensureJobsSchema` (also run automatically by `createJobQueue`).
-// It is deliberately **not** registered in `src/db/migrations.ts` and must
-// never run against `${DATA_DIR}/email-gateway.sqlite`: the `jobs` table only
-// exists for real in the fresh schema Wave 4 creates (`mail.sqlite`). Today
-// it is proven against an in-memory database only (see jobs.test.ts);
-// nothing calls it in production yet.
+// This module owns the jobs table's DDL, not src/db/mail-migrations.ts:
+// `createJobQueue` creates it (`ensureJobsSchema`) on the `Database` it is
+// given, which in production is mail.sqlite (src/jobs/queue.ts).
 
 export type JobStatus = 'pending' | 'done' | 'failed'
 
@@ -207,26 +203,8 @@ const JOBS_SCHEMA = `
   CREATE INDEX IF NOT EXISTS idx_jobs_kind ON jobs (kind, status);
 `
 
-// This module owns 100% of the jobs table's DDL (see the header comment) —
-// there is no versioned migration path for it, so a column added after the
-// table already exists in prod (rate_limits, 2026-09-28) needs its own
-// idempotent ALTER here rather than a src/db/mail-migrations.ts entry.
-// CREATE TABLE IF NOT EXISTS is a no-op against an existing table, so the
-// live jobs table only gets the new column through this check, run on every
-// boot before anything claims a job.
-function ensureRateLimitsColumn(db: Database): void {
-  const hasColumn = db
-    .query<{ name: string }, []>(`PRAGMA table_info(jobs)`)
-    .all()
-    .some((column) => column.name === 'rate_limits')
-  if (!hasColumn) {
-    db.run(`ALTER TABLE jobs ADD COLUMN rate_limits INTEGER NOT NULL DEFAULT 0`)
-  }
-}
-
 export function ensureJobsSchema(db: Database): void {
   db.run(JOBS_SCHEMA)
-  ensureRateLimitsColumn(db)
 }
 
 // audio-gateway's "<hostname>:<pid>" pattern: identifies which process holds
@@ -393,9 +371,8 @@ export function createJobQueue({ db, claimedBy }: { db: Database; claimedBy: str
         }
       } catch (error) {
         // A row that can never be parsed would otherwise throw out of every
-        // drain pass that reaches it (src/jev/worker.ts avoids exactly this
-        // by parsing inside its own per-row guard). Fail just this row —
-        // using the claim already taken above — and keep looking.
+        // drain pass that reaches it. Fail just this row — using the claim
+        // already taken above — and keep looking.
         try {
           fail({
             id: claimed.id,
@@ -463,12 +440,6 @@ export function createJobQueue({ db, claimedBy }: { db: Database; claimedBy: str
 
   // Immediate transaction: the attempt count is read and advanced under one
   // write lock.
-  //
-  // Built lazily on first use, not at createJobQueue() construction time:
-  // `db` can be mail.sqlite's lazy Proxy (src/db/mail-client.ts) once
-  // src/jobs/queue.ts binds this to it, and touching `db.transaction` eagerly
-  // here would open the real file (and run migrations) the moment anything
-  // merely imports that singleton, defeating the Proxy's whole point.
   interface FailTxArgs {
     id: string
     claimToken: string
@@ -477,74 +448,68 @@ export function createJobQueue({ db, claimedBy }: { db: Database; claimedBy: str
     rateLimited: boolean
     random: () => number
   }
-  function buildFailTx() {
-    return db.transaction(
-      ({ id, claimToken, error, now, rateLimited, random }: FailTxArgs): JobFailOutcome => {
-        const row = db
-          .query<{ attempts: number; rate_limits: number }, [string, string]>(
-            `SELECT attempts, rate_limits FROM jobs WHERE id = ? AND claimed_at = ?`,
-          )
-          .get(id, claimToken)
-        if (!row) {
-          return { ok: false, rateLimited, rateLimits: 0, nextAttemptAt: null }
-        }
+  const failTx = db.transaction(
+    ({ id, claimToken, error, now, rateLimited, random }: FailTxArgs): JobFailOutcome => {
+      const row = db
+        .query<{ attempts: number; rate_limits: number }, [string, string]>(
+          `SELECT attempts, rate_limits FROM jobs WHERE id = ? AND claimed_at = ?`,
+        )
+        .get(id, claimToken)
+      if (!row) {
+        return { ok: false, rateLimited, rateLimits: 0, nextAttemptAt: null }
+      }
 
-        // Rate-limited: attempts stays exactly as it was (never spent), and
-        // rate_limits escalates per planJobRateLimited's own ladder. Any
-        // other failure resets rate_limits to 0 — a real, non-rate-limit
-        // error means the run is no longer degraded by an upstream 429, so
-        // the next rate limit (if any) should start escalating from rung 0
-        // again, not continue from wherever a prior, unrelated streak left
-        // off.
-        let status: JobStatus
-        let attempts: number
-        let rateLimits: number
-        let nextAttemptAt: string | null
-        if (rateLimited) {
-          const plan = planJobRateLimited({
-            rateLimits: row.rate_limits,
-            now,
-            random,
-          })
-          status = plan.status
-          attempts = row.attempts
-          rateLimits = plan.rateLimits
-          nextAttemptAt = plan.nextAttemptAt
-        } else {
-          const plan = planJobFailure({ attempts: row.attempts, now, random })
-          status = plan.status
-          attempts = plan.attempts
-          rateLimits = 0
-          nextAttemptAt = plan.nextAttemptAt
-        }
+      // Rate-limited: attempts stays exactly as it was (never spent), and
+      // rate_limits escalates per planJobRateLimited's own ladder. Any
+      // other failure resets rate_limits to 0 — a real, non-rate-limit
+      // error means the run is no longer degraded by an upstream 429, so
+      // the next rate limit (if any) should start escalating from rung 0
+      // again, not continue from wherever a prior, unrelated streak left
+      // off.
+      let status: JobStatus
+      let attempts: number
+      let rateLimits: number
+      let nextAttemptAt: string | null
+      if (rateLimited) {
+        const plan = planJobRateLimited({
+          rateLimits: row.rate_limits,
+          now,
+          random,
+        })
+        status = plan.status
+        attempts = row.attempts
+        rateLimits = plan.rateLimits
+        nextAttemptAt = plan.nextAttemptAt
+      } else {
+        const plan = planJobFailure({ attempts: row.attempts, now, random })
+        status = plan.status
+        attempts = plan.attempts
+        rateLimits = 0
+        nextAttemptAt = plan.nextAttemptAt
+      }
 
-        db.run(
-          `UPDATE jobs SET
+      db.run(
+        `UPDATE jobs SET
              status = ?, attempts = ?, rate_limits = ?,
              next_attempt_at = ?, claimed_at = NULL, claimed_by = NULL,
              last_error = ?, finished_at = ?,
              payload_json = CASE WHEN ? = 'failed' THEN ${FINISHED_PAYLOAD_SQL} ELSE payload_json END
            WHERE id = ? AND claimed_at = ?`,
-          [
-            status,
-            attempts,
-            rateLimits,
-            nextAttemptAt,
-            error,
-            status === 'failed' ? now.toISOString() : null,
-            status,
-            id,
-            claimToken,
-          ],
-        )
-        return { ok: true, rateLimited, rateLimits, nextAttemptAt }
-      },
-    )
-  }
-  let failTxCache: ReturnType<typeof buildFailTx> | null = null
-  function getFailTx(): ReturnType<typeof buildFailTx> {
-    return (failTxCache ??= buildFailTx())
-  }
+        [
+          status,
+          attempts,
+          rateLimits,
+          nextAttemptAt,
+          error,
+          status === 'failed' ? now.toISOString() : null,
+          status,
+          id,
+          claimToken,
+        ],
+      )
+      return { ok: true, rateLimited, rateLimits, nextAttemptAt }
+    },
+  )
 
   function fail({
     id,
@@ -561,7 +526,7 @@ export function createJobQueue({ db, claimedBy }: { db: Database; claimedBy: str
     rateLimited?: boolean
     random?: () => number
   }): JobFailOutcome {
-    return getFailTx().immediate({
+    return failTx.immediate({
       id,
       claimToken,
       error,

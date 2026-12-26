@@ -10,8 +10,7 @@ export interface JevSubmissionJobPayload {
   id: string
 }
 
-// The `jev_submission` job: replaces src/jev/worker.ts's submission drain
-// loop. Only success writes a result — a thrown error (a Jev 429 included)
+// The `jev_submission` job. Only success writes a result — a thrown error (a Jev 429 included)
 // is the job runner's retry signal (src/jobs/runner.ts now classifies it via
 // isRateLimitError and parks it without spending an attempt).
 export function createJevSubmissionHandler({

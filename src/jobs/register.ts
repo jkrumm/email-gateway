@@ -7,7 +7,6 @@ import { createJevSubmissionHandler } from './jev'
 import { registerSendJob } from './send'
 import { createPruneSendBodiesHandler, enqueuePruneSendBodies } from './prune-send-bodies'
 import { createSesAccountHandler, enqueueSesAccount } from './ses-account'
-import { discardRetiredJobs } from './discard-retired'
 import { log } from '../telemetry/log'
 
 // Boot composition for every async source (docs/architecture.md §Jobs). A leased job is the "two containers, one
@@ -31,7 +30,6 @@ export function startJobSystem(): () => Promise<unknown> {
   // Once, before anything else claims (src/db/jobs.ts's reapOwnStaleClaims
   // doc comment — it has no claim-age check, so it must never run twice).
   runner.reapOwnStaleClaims()
-  discardRetiredJobs(mailDb)
 
   runner.register('jev_submission', createJevSubmissionHandler())
   runner.register('prune_send_bodies', createPruneSendBodiesHandler())

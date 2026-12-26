@@ -86,7 +86,7 @@
   `jev_submission` job on the new `mail.sqlite` `submissions` table instead of
   the old in-memory kick; `classify.ts`, `jev-judge.ts`)
 - `src/llm/` model factories (`model.ts`, `jev.ts` — `createTypeSafeAi({ baseURL, apiKey }).decisionModel(model)` over `…/decisions/v1/systemone`; base from `DECISION_BASE_URL` or the `LLM_BASE_URL` origin; the SDK validates the answers; `@ai-sdk/provider` stays a types-only devDependency, runtime error classes come from `ai`)
-- `src/db/jobs.ts` + `src/jobs/runner.ts` + `src/jobs/idle-watchdog.ts` (tested, no production caller) +
+- `src/db/jobs.ts` + `src/jobs/runner.ts` +
   `src/jobs/rate-limit.ts`'s `isRateLimitError` (job-queue-owned, not an LLM
   concept, despite classifying LLM-gateway 429s and, by error shape only, SES
   throttles — `TooManyRequestsException`/`SendingPausedException`/
@@ -94,16 +94,14 @@
   one job queue every async source now runs on (`docs/architecture.md`
   §Jobs), live against `mail.sqlite` via `src/jobs/queue.ts`'s `jobQueue`
   singleton. `src/jobs/register.ts` is the boot composition root
-  (`startJobSystem`): registers `jev_submission`/`send`/`prune_send_bodies`/`ses_account` (the last two on daily/hourly timers), discards the retired kinds at boot (`src/jobs/discard-retired.ts`), reaps this host's stale claims once, runs two drain loops (`startDrainLanes`: `send` every second, the rest every 10s; its stop ends claiming on both and awaits the send lane, which `src/index.ts` bounds at 7 s).
+  (`startJobSystem`): registers `jev_submission`/`send`/`prune_send_bodies`/`ses_account` (the last two on daily/hourly timers), reaps this host's stale claims once, runs two drain loops (`startDrainLanes`: `send` every second, the rest every 10s; its stop ends claiming on both and awaits the send lane, which `src/index.ts` bounds at 7 s).
   `src/jobs/jev.ts`, `src/jobs/send.ts`, `src/jobs/prune-send-bodies.ts`, `src/jobs/ses-account.ts`
   are the handler factories; `runner.ts`'s `runOnce` now classifies a caught
   error via `isRateLimitError` and calls `fail({ rateLimited: true })` so a
   429 parks on `jobs.rate_limits`'s own escalating ladder (1m → 5m → 15m →
   capped 1h, never terminal, resets on success/other failure) instead of
-  burning an `attempts`. `ensureJobsSchema` ALTERs `rate_limits` onto an
-  existing table idempotently — this module owns 100% of the jobs DDL, so a
-  post-launch column has no versioned migration path, only this on-boot
-  check (2026-09-28 fix, see README §Jev shadow mode).
+  burning an `attempts`. `src/db/jobs.ts` owns the jobs table's DDL; no versioned
+  migration creates it.
 - `src/db/mail-index.ts`: the `mail.sqlite` repo singletons (`mailSubmissionsRepo`, `templatesRepo`, `sendLogRepo`, `sendBodiesRepo`, `sesAccountRepo`, `idempotencyRepo`), each bound to `mailDb`.
   `src/db/mail-migrations.ts`
   - `src/db/mail-client.ts` own the schema (`docs/architecture.md` §Lean

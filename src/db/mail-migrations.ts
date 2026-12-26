@@ -181,8 +181,8 @@ const MAIL_MIGRATIONS: Migration[] = [
     // send_log history rows stay, except in-flight Resend sends (no provider
     // message id, never delivered to Resend): those become 'failed' so they
     // are visible. Their pending send/reconcile_send_log jobs are discarded at
-    // boot (src/jobs/discard-resend.ts) — the jobs table is not guaranteed to
-    // exist yet when migrations run. The reconcile index has no reader left.
+    // boot — the jobs table is not guaranteed to exist yet when migrations run
+    // (that boot step is gone: it has long run in production). The reconcile index has no reader left.
     version: 5,
     up: `
       DELETE FROM thread_summaries

@@ -14,7 +14,7 @@ import type { JobQueue } from '../db/jobs'
 // `ensureJobsSchema(db)` — a synchronous `db.run(...)` — at construction
 // time, which would otherwise open the real mail.sqlite file (and run its
 // migrations) the moment this module is merely imported by
-// src/api/plugin.ts, src/admin/plugin.tsx or src/spam/gate.ts, defeating
+// its importers (the API, the send routes, the gate), defeating
 // `mailDb`'s whole "importing never touches the filesystem" contract.
 let jobQueueInstance: JobQueue | null = null
 function getJobQueue(): JobQueue {

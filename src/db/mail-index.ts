@@ -8,8 +8,7 @@ import { createIdempotencyRepo } from './idempotency'
 
 // Singletons bound to the lazily-opened mail.sqlite database, for production
 // call sites (jobs, gate, send routes). Tests build their own repos via
-// create*Repo(openMailDatabase(":memory:")) from ./mail-client. Mirrors src/db/index.ts's
-// pattern for the old email-gateway.sqlite store.
+// create*Repo(openMailDatabase(":memory:")) from ./mail-client.
 export const mailSubmissionsRepo = createMailSubmissionsRepo(mailDb)
 export const templatesRepo = createTemplatesRepo(mailDb)
 export const sendLogRepo = createSendLogRepo(mailDb)

@@ -34,10 +34,10 @@ export interface JobRunner {
   reapOwnStaleClaims(): number
   // Claims and runs one due job among the registered kinds. Returns whether
   // a job ran. No timeout on the handler call itself — a slow handler is not
-  // a stuck one (rules/agent-limits.md); handlers that call an LLM use
-  // src/jobs/idle-watchdog.ts for their own liveness check. The claim is
-  // renewed periodically while the handler runs, so a call outliving
-  // JOB_STALE_CLAIM_MS keeps its claim instead of being taken over mid-run.
+  // a stuck one (rules/agent-limits.md); an LLM call carries its own
+  // 30-min hang guard. The claim is renewed periodically while the handler
+  // runs, so a call outliving JOB_STALE_CLAIM_MS keeps its claim instead of
+  // being taken over mid-run.
   runOnce(now?: Date): Promise<boolean>
   // Runs registered jobs until none are due. Returns how many ran. Re-reads
   // the clock for every iteration (unless `now` is fixed by the caller, as
@@ -52,8 +52,7 @@ export interface JobRunner {
 const DEFAULT_RENEW_INTERVAL_MS = Math.floor(JOB_STALE_CLAIM_MS / 3)
 
 // The claim renewal's timer, injectable so a test can fire a renewal on demand
-// instead of waiting on real elapsed time (same seam as idle-watchdog.ts).
-// Production uses the runtime's interval, unref'd so it never holds the process.
+// instead of waiting on real elapsed time. Production uses the runtime's interval, unref'd so it never holds the process.
 export type RenewTimerHandle = { unref?: () => unknown }
 
 export interface RenewTimers {
@@ -106,10 +105,9 @@ function startClaimRenewal({
 }
 
 // Records the handler's outcome. A DB error here must not abort the rest of
-// drain()'s loop (mirrors src/jev/worker.ts's drainQueue keeping outcome
-// writes outside the judged work's own try/catch) — log and move on. A
-// `false` return from the queue means the claim was already lost (most
-// likely a renewal that stopped succeeding for the whole stale window): some
+// drain()'s loop, so outcome writes stay outside the handler's own try/catch:
+// log and move on. A `false`
+// return from the queue means the claim was already lost (most likely a renewal that stopped succeeding for the whole stale window): some
 // other process may be running or may re-run this job, a silent
 // double-execution risk worth surfacing even though there's nothing left for
 // this call to do about it.

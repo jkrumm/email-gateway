@@ -1,7 +1,7 @@
 // Host gate for the console and API (/app and /api): when MAIL_HOST
 // is set those routes answer only on that hostname, so the public tunnel
 // hostname can keep serving the send routes while a tailnet-only hostname
-// serves mail. Unset MAIL_HOST -> a no-op (dev, and prod until Wave 9 sets it).
+// serves them. Unset MAIL_HOST -> a no-op.
 export function hostAllowed(
   hostHeader: string | null | undefined,
   mailHost: string | undefined,
