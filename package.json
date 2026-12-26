@@ -61,6 +61,9 @@
     "fallow": "3.38.1",
     "typescript": "7.0.2"
   },
+  "overrides": {
+    "htmlparser2": "12.0.0"
+  },
   "packageManager": "bun@1.5.0",
   "basaltServer": {
     "strict": true,

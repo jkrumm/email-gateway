@@ -25,6 +25,8 @@ lane "Jev" runs `pplx-decider-v1-27b` on IU's native decision API
 by Elysia at `/app` from `client/dist` · zod 4 · TypeScript strict,
 `verbatimModuleSyntax`. The Dockerfile builds `client/dist`; the server runs `src/index.ts` directly.
 
+`package.json` `overrides` holds `htmlparser2` 12 for the domutils advisories (needs domutils 4): `@react-email/render` > `html-to-text` and the client's `postcss-html` still ask for an older major. Drop it once both ask for 11 or newer.
+
 ## Validate
 
 ```bash
