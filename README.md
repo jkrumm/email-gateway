@@ -41,8 +41,6 @@ bun run format:check       # bun fmt --check
 `make check` runs format:check + typecheck + test in one shot; `make help`
 lists every target.
 
-This project was created using `bun init` in bun v1.0.7. [Bun](https://bun.sh) is a fast all-in-one JavaScript runtime.
-
 ## Endpoints
 
 - `POST /fpp` — bearer `SECRET_KEY` (missing or wrong → `401`, a problem document with `WWW-Authenticate: Bearer`, the same on `/fpp-daily-analytics`, `/sy-serendipity`, `/shutterflow` and `/sy-serendipity/requests`; `SECRET_KEY` is ≥32 chars). Body: `{ name, email, subject, message }` → `202 { "message" }`. Queues one `send` job: the mail to `RECEIVER_EMAIL`. Nothing goes to the sender and no model reads the form (§Spam filter).
@@ -82,7 +80,7 @@ The shadow decision lane — "Jev" is its historical name (job kinds, `jev_*` co
 
 `src/jobs/runner.ts` claims and runs `jev_submission` (`src/jobs/jev.ts`) alongside every other job kind — there's no separate Jev worker or poll interval anymore. A job runs, writes its result (`src/db/mail-submissions.ts#saveJevResult`), and completes; a thrown error fails the job onto the shared backoff ladder (1m → 5m → 15m → 1h → 3h → 6h → 12h → 24h, terminal after 9 attempts) — a rate-limited failure (429 / `rate_limit_exceeded` / "high demand") parks on its own, separate ladder instead (`jobs.rate_limits`, 1m → 5m → 15m → capped at 1h, never terminal), without ever spending an attempt. `src/llm/jev.ts` sets `maxRetries: 0` on the `evaluate()` call since the job queue owns retries. A submission with no Jev result yet (job still pending, or Jev was disabled when it was recorded) simply has no `jev_*` values set — there is no separate queue-state column to inspect.
 
-`rate_limits` resets to 0 on success or on any non-rate-limit failure — fixed 2026-09-28 (root-caused 40 minutes after the Wave 4 deploy): the original version always rescheduled a rate-limited job on the ladder's first, 1-minute rung regardless of how many times it had already been rate-limited, so a sustained upstream 429 kept every parked job retrying every ~1 minute — replaying roughly its own request volume straight back at the gateway that was returning 429 in the first place (17 `jev_submission` + 2 `jev_message` jobs stuck re-firing at ~14 req/min). The runner also logs a rate-limited outcome as one line (`[jobs] <kind> <id> rate-limited, retry in <n>s (rate_limits=<k>)`) instead of the full error object — a genuine, non-rate-limit failure still gets the full object.
+`rate_limits` resets to 0 on success or on any non-rate-limit failure. The runner also logs a rate-limited outcome as one line (`[jobs] <kind> <id> rate-limited, retry in <n>s (rate_limits=<k>)`) instead of the full error object — a genuine, non-rate-limit failure still gets the full object.
 
 Stored on each `submissions` row: `llm_latency_ms` (classifier latency, for comparison) and `jev_verdict`, `jev_confidence`, `jev_probabilities` (JSON), `jev_latency_ms` (the successful call), `jev_model`, `jev_error`. `/api/submissions` returns them as `jev: { verdict, confidence, probabilities, latencyMs, model, error }` (`null` when nothing has been recorded yet; the verdict fields are `null` until Jev succeeds). The `/app` Submissions page shows Jev's verdict next to the LLM's with an agrees/differs marker, or "not yet judged". `getJevComparison` (agreement rate, median latencies) counts only rows with both a Jev verdict and an LLM model (a row without one holds the fail-open placeholder).
 
