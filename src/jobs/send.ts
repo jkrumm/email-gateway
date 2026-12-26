@@ -119,10 +119,6 @@ export function createSendHandler({
       throw new Error(`send job ${input.id}: another worker holds the send claim, retrying later`)
     }
 
-    // The claim above and the provider-message-id guard at the top of run()
-    // are the only protection against a second send for this row. SES ignores
-    // the idempotencyKey passed here (src/providers/ses/send.ts), so it does
-    // not stop a duplicate; the accepted gap above applies.
     let providerMessageId: string
     try {
       ;({ providerMessageId } = await provider.send({
@@ -132,7 +128,6 @@ export function createSendHandler({
         subject: input.subject,
         html,
         text,
-        idempotencyKey: input.id,
         tags: { template: input.templateName, source: existing.requestedBy },
       }))
     } catch (error) {

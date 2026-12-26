@@ -311,18 +311,6 @@ describe('createSendHandler', () => {
       status: 'sent',
     })
   })
-
-  test("passes the send_log row id as the provider's idempotency key", async () => {
-    const fake = createFakeSendProvider()
-    const handler = createSendHandler({
-      providerByName: () => fake,
-      sendLog: setup(),
-    })
-
-    await handler({ ...payload, id: 'send-1' })
-
-    expect(fake.sent[0]?.idempotencyKey).toBe('send-1')
-  })
 })
 
 describe('send jobs on the runner', () => {

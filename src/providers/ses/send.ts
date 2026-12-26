@@ -24,9 +24,8 @@ export function createSesSendProvider({
 }): SendProvider {
   return {
     id: 'ses',
-    // SES has no idempotency key, so message.idempotencyKey is deliberately
-    // ignored: the send job's send_log guard (skip once a provider message id
-    // is recorded) is the only protection against a duplicate send.
+    // SES has no idempotency key: the send job's send_log guard and claim are
+    // the only protection against a duplicate send.
     // A failed send throws from the SDK.
     async send({ from, to, replyTo, subject, html, text, tags }) {
       // Loaded on first send: the SDK costs ~19 MB RSS at boot, which

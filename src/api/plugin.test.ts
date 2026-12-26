@@ -506,10 +506,9 @@ describe('GET /api/sends/stats', () => {
       templateId: 'fpp-sender',
       recipients: ['jane@example.com'],
       provider: 'ses',
-      providerMessageId: 'm1',
-      status: 'delivered',
       requestedBy: 'route',
     })
+    sendLog.recordProviderResult('s1', { providerMessageId: 'm1', status: 'delivered' })
 
     const response = await app.handle(
       new Request('http://localhost/api/sends/stats', {
@@ -569,10 +568,9 @@ describe('GET /api/sends/:id', () => {
       templateId: 'fpp-sender',
       recipients: ['jane@example.com'],
       provider: 'ses',
-      providerMessageId: 'm1',
-      status: 'sent',
       requestedBy: 'route',
     })
+    sendLog.recordProviderResult('s1', { providerMessageId: 'm1', status: 'sent' })
     sendLog.recordProviderEvent('ses', 'm1', {
       eventType: 'Bounce',
       status: 'bounced',

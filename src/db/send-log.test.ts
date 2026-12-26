@@ -516,10 +516,9 @@ describe('getSendStats', () => {
       templateId,
       recipients: ['jane@example.com'],
       provider: 'ses',
-      providerMessageId,
-      status,
       requestedBy: 'route',
     })
+    sendLog.recordProviderResult(id, { providerMessageId, status })
     db.run('UPDATE send_log SET created_at = ? WHERE id = ?', [createdAt, id])
   }
 

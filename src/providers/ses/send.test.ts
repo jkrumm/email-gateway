@@ -76,18 +76,6 @@ describe('createSesSendProvider', () => {
     expect(fake.commands[0]!.input).not.toHaveProperty('ReplyToAddresses')
   })
 
-  test('send() ignores the idempotency key — SES has none', async () => {
-    const fake = fakeClient({ MessageId: 'ses-msg-1' })
-    const provider = createSesSendProvider({
-      client: fake.client,
-      configurationSetName: 'events',
-    })
-
-    await provider.send({ ...message, idempotencyKey: 'send-42' })
-
-    expect(JSON.stringify(fake.commands[0]!.input)).not.toContain('send-42')
-  })
-
   test('send() passes tags as EmailTags', async () => {
     const fake = fakeClient({ MessageId: 'ses-msg-1' })
     const provider = createSesSendProvider({

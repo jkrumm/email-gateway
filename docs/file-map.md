@@ -34,7 +34,7 @@
   read-only admin feed over `mail-submissions.ts`'s `listBySource`; own key
   `SY_SERENDIPITY_READ_KEY` (unset → 404), never `SECRET_KEY`/`API_KEY`, not host-gated
 - `src/providers/send-port.ts` the `SendProvider` interface (`send` of a
-  pre-rendered `{from,to,replyTo?,subject,html,text,idempotencyKey?}` returning
+  pre-rendered `{from,to,replyTo?,subject,html,text,tags?}` returning
   `{providerMessageId}`; failures throw) plus
   `renderTemplate` (`@react-email/render` html + plain text, rendered once per
   send). SES is the only provider: `src/providers/send-registry.ts` is a lazy

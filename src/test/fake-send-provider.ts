@@ -1,10 +1,7 @@
 import type { SendMessage, SendProvider } from '../providers/send-port'
 
 // An in-memory SendProvider for tests of the send path (the send
-// job). Like a real provider it dedupes on the
-// idempotency key: a repeat send with the same key returns the original
-// message id without recording a second send, which is what lets a test
-// prove the key actually closes the duplicate-send gap.
+// job). Like SES it never dedupes: every successful call records a send.
 export interface FakeSendProviderOptions {
   id?: string
   // Message id for each send; a fresh sequential one when omitted.
@@ -23,7 +20,6 @@ export function createFakeSendProvider({
   sendError,
 }: FakeSendProviderOptions = {}): FakeSendProvider {
   const sent: SendMessage[] = []
-  const idsByKey = new Map<string, string>()
 
   return {
     id,
@@ -31,13 +27,8 @@ export function createFakeSendProvider({
     async send(message) {
       if (sendError) throw new Error(sendError)
 
-      const key = message.idempotencyKey
-      const existing = key ? idsByKey.get(key) : undefined
-      if (existing) return { providerMessageId: existing }
-
       const messageId = providerMessageId ?? `${id}_msg_${sent.length + 1}`
       sent.push(message)
-      if (key) idsByKey.set(key, messageId)
       return { providerMessageId: messageId }
     },
   }
