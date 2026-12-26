@@ -1,11 +1,13 @@
 title: "The second backup and the finished wave plan leave the repo"
 kind: chore
 prio: 0
-after: [sw-eg-dead-jobs]
+after: [ sw-eg-dead-jobs ]
 paths:
   - "scripts"
   - "docs"
   - "AGENTS.md"
+issue: 11740
+outcome: done
 facts:
   why: |-
     AGENTS.md:82-89 says no backup covers the data directory, but the vps repo ships a daily one (scripts/backup-email-gateway.sh) of the same two files. The scripts here (about 395 lines) were never installed. docs/waves/PLAN.md (1,716 lines) sends agents to mail work that moved to the argo repo.
