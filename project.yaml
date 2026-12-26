@@ -5,7 +5,7 @@ deploy:
   mode: make # CI deploys the VPS on push; `make deploy` only says so, `make version` reads the container's sha
   targets:
     # The VPS: CI deploys it on every push to master (RollHook); `make deploy` only prints that, and verify-vps probes it.
-    - { name: vps, host: vps, verify: make verify-vps }
+    - { name: vps, host: vps, verify: make verify }
   hold: 10m # the rolling update runs after the push; give it time before verify and version
 ship:
   - { via: push }
