@@ -39,6 +39,6 @@ API_KEY=local-dev-api-key-0123456789abcdefghijklmnop
 # 404 when unset, min 32 chars. Prod: op://vps/email-gateway/SY_SERENDIPITY_READ_KEY.
 SY_SERENDIPITY_READ_KEY=local-dev-sy-serendipity-read-key-0123
 
-# Host gate for /app and /api (src/host-gate.ts). Left unset in dev, same
-# as prod until Wave 9's cutover sets it.
+# Host gate for /app and /api (src/host-gate.ts). Left unset in dev; prod sets it in the vps
+# repo's apps/email-gateway/compose.yml.
 # MAIL_HOST=
