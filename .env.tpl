@@ -40,5 +40,5 @@ API_KEY=local-dev-api-key-0123456789abcdefghijklmnop
 SY_SERENDIPITY_READ_KEY=local-dev-sy-serendipity-read-key-0123
 
 # Host gate for /app and /api (src/host-gate.ts). Left unset in dev, same
-# as prod until Wave 9's cutover sets it — see docs/vps-cutover.md.
+# as prod until Wave 9's cutover sets it.
 # MAIL_HOST=

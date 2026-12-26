@@ -215,6 +215,8 @@ only on that host (`src/host-gate.ts`). Secrets stay in `vps/apps/email-gateway/
 moves from Doppler to `secrets-run` + `.env.tpl` like the siblings. A nightly `VACUUM INTO` +
 rsync of the SQLite file to the homelab closes the backup gap for the send store.
 
+**Amended 2026-12-26:** the vps repo's daily backup to object storage (`scripts/backup-email-gateway.sh`) replaced the homelab copy.
+
 ## Open decisions → Decisions
 
 Put to the owner in Wave 1; answers recorded verbatim below.
@@ -269,6 +271,8 @@ record (audio-gateway pattern) serves `/app`, `/api`, `/mcp`. The app refuses
 mail-surface requests on the public `Host`. A nightly SQLite backup to the
 homelab is part of the topology wave. Option B (homelab reading side) is
 closed unless the mail store must leave the VPS.
+
+**Amended 2026-12-26:** the vps repo's daily backup to object storage (`scripts/backup-email-gateway.sh`) replaced the homelab copy.
 
 ### D2 — Write access
 
@@ -422,7 +426,7 @@ shield us against such and the accumulation of that"). What it settles:
 ### D8 — Writes: drafts, labels, flags and events, behind write keys (2026-12-02)
 
 Row mail-writes, from the owner's decision that agents may create and update drafts and labels but never send or delete.
-Spike: `docs/spikes/mail-writes.md`.
+Spike: `apps/mail-core/docs/spikes/mail-writes.md` in the argo repo.
 
 - **A write key is a separate token.** `MAIL_CORE_WRITE_KEYS` names which entries of `MAIL_CORE_TOKENS` may write (and the
   owner's `session` always may); the default agent key stays read-only and gets 403 on every write route.

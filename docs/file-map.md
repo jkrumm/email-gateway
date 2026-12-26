@@ -138,7 +138,5 @@
   `createApp`'s scoped `.guard`) — a mismatching Host 404s `/app`, `/api` while the send routes and `/health` stay on any Host.
 - `src/api/plugin.ts` bearer JSON API over the send views (`POST /api/sends`, `GET /api/submissions`, `GET /api/templates`, `GET /api/templates/:id/preview`, `POST /api/templates/:id/test-send`, `GET /api/send-log`, `GET /api/sends/stats`, `GET /api/sends/:id`, `GET /api/ses/account`, `GET /api/ses/suppressions`, `DELETE /api/ses/suppressions/:email`, `GET /api/stats`, `GET /api/jobs/:id`); a same-origin request carrying the valid `/app` session cookie is accepted as an alternative to the bearer (the browser client's door) — bearer semantics for agents are unchanged. Injectable deps default to the production singletons (`createApiRoutes`'s own DI style). `src/test/` fakes and setup;
   `scripts/seed-demo.ts` (fake submissions for `mail.sqlite`),
-  `scripts/ses-provision.ts` (Wave 13: idempotent AWS-CLI provisioning of the SES identities, configuration set, SNS topic and send-only IAM user; prints DNS records, never applies them), `scripts/backup.ts` + `scripts/backup.sh` (Wave 9: VACUUM
-  INTO snapshot + off-box rsync — runs on the VPS via cron, not from a dev
-  checkout; see `docs/vps-cutover.md`)
+  `scripts/ses-provision.ts` (Wave 13: idempotent AWS-CLI provisioning of the SES identities, configuration set, SNS topic and send-only IAM user; prints DNS records, never applies them)
 - The mail core is not in this repo: it lives in the argo repo's `apps/mail-core`. The prompts and helpers it took from `src/` are copies in its own `src/shared/`; an edit under `src/` here does not reach it.

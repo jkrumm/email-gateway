@@ -10,7 +10,7 @@ file is what a dispatched agent needs before touching code.
 | `docs/vision.md`       | Where this is going, in the owner's words                             |
 | `docs/architecture.md` | The settled target: lean store, jobs, client, topology, **Decisions** |
 | `docs/agent-api.md`    | The VPS app's `/api/*` send views, curl for every route               |
-| `docs/waves/PLAN.md`   | The wave chain building it; exactly one wave is `active`              |
+| `docs/backlog.md`      | Open dashboard work and owner steps                                   |
 
 ## Stack
 
@@ -79,14 +79,7 @@ VPS container, `vps/apps/email-gateway/compose.yml` (image
 `rollhook.jkrumm.com/email-gateway`, port 3010, `/var/lib/email-gateway:/data`,
 Traefik host `email-gateway.<domain>` behind Cloudflare Tunnel, rate-limit +
 security-headers middlewares). Secrets:
-`vps/apps/email-gateway/.env.tpl` → `make email-gateway-env` (1Password). The process reads `SECRET_KEY`, the receiver and sender addresses, `SES_*`, `ADMIN_PASSWORD`, `COOKIE_SECRET`, `MAIL_HOST`, `API_KEY`, `SY_SERENDIPITY_READ_KEY`, `SHUTTERFLOW_*`, `LLM_*`, `DECISION_*`, `OTEL_*`, `DATA_DIR` and `GIT_SHA`. `IMAP_*`, `GMAIL_*`, `ARGO_READ_KEY`, `MAIL_CORE_URL` and `MAIL_CORE_SESSION_TOKEN` are no longer read. **No backup covers
-`/var/lib/email-gateway` yet** — `scripts/backup.ts` (VACUUM INTO snapshot +
-prune, warden's pattern) is unit-tested; `scripts/backup.sh` (container
-discovery + the off-box rsync) has no test harness in this repo and needs a
-manual dry-run before trusting it unattended. Neither is installed on the
-VPS: the cron entry needs a tailnet ACL
-grant (`tag:vps → tag:homelab tcp:22`) this repo cannot add on its own. See
-`docs/vps-cutover.md` for the exact grant and cron entry.
+`vps/apps/email-gateway/.env.tpl` → `make email-gateway-env` (1Password). The process reads `SECRET_KEY`, the receiver and sender addresses, `SES_*`, `ADMIN_PASSWORD`, `COOKIE_SECRET`, `MAIL_HOST`, `API_KEY`, `SY_SERENDIPITY_READ_KEY`, `SHUTTERFLOW_*`, `LLM_*`, `DECISION_*`, `OTEL_*`, `DATA_DIR` and `GIT_SHA`. `IMAP_*`, `GMAIL_*`, `ARGO_READ_KEY`, `MAIL_CORE_URL` and `MAIL_CORE_SESSION_TOKEN` are no longer read. The vps repo backs up `/var/lib/email-gateway` daily to object storage (`scripts/backup-email-gateway.sh`, cron `cron/email-gateway-backup`, prefix `backups/vps/email-gateway/`); this repo ships no backup of its own.
 
 ## Verify & Monitor
 
