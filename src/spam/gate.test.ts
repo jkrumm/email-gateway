@@ -18,13 +18,6 @@ function instantClassify(result: ClassificationResult) {
   return async () => result
 }
 
-function delayedClassify(result: ClassificationResult, delayMs: number) {
-  return () =>
-    new Promise<ClassificationResult>((resolve) => {
-      setTimeout(() => resolve(result), delayMs)
-    })
-}
-
 // A classifier that answers only when the test releases it, so a test can
 // fix the order of deadline and verdict instead of racing two real timers.
 function heldClassify(result: ClassificationResult) {
@@ -157,9 +150,8 @@ describe('gateSubmission', () => {
 
   test('fails open on a slow classifier and records the late verdict after the deadline', async () => {
     const { deliver, calls } = deliverSpy()
-    const classify = delayedClassify(
+    const held = heldClassify(
       classifyResult({ verdict: 'spam', confidence: 0.9, reason: 'late spam' }),
-      50,
     )
     const submissions = testSubmissionsRepo()
 
@@ -167,9 +159,9 @@ describe('gateSubmission', () => {
       source: 'sy-serendipity',
       submission: { email: 'a@b.com' },
       deliver,
-      classify,
+      classify: held.classify,
       submissions,
-      deadlineMs: 10,
+      deadlineMs: 5,
     })
 
     expect(result).toEqual({ delivered: true })
@@ -177,7 +169,8 @@ describe('gateSubmission', () => {
     const [pending] = submissions.listSubmissions().data
     expect(pending?.delivered).toBe(true)
 
-    await new Promise((resolve) => setTimeout(resolve, 80))
+    held.release()
+    await flushMicrotasks()
 
     const { data } = submissions.listSubmissions()
     expect(data).toHaveLength(1)
@@ -247,12 +240,13 @@ describe('gateSubmission', () => {
   test('a failed first write after the deadline is retried when the verdict lands', async () => {
     const repo = testSubmissionsRepo()
     let attempts = 0
+    const held = heldClassify(classifyResult({ reason: 'genuine' }))
 
     const result = await gateSubmission({
       source: 'sy-serendipity',
       submission: { email: 'a@b.com' },
       deliver: async () => {},
-      classify: delayedClassify(classifyResult({ reason: 'genuine' }), 30),
+      classify: held.classify,
       submissions: {
         updateVerdict: repo.updateVerdict,
         insertSubmission: (input) => {
@@ -264,7 +258,8 @@ describe('gateSubmission', () => {
     })
     expect(result).toEqual({ delivered: true })
 
-    await Bun.sleep(60)
+    held.release()
+    await flushMicrotasks()
 
     expect(repo.listSubmissions().data).toMatchObject([
       { delivered: true, reason: 'Decided after deadline: genuine' },
@@ -369,9 +364,10 @@ describe('gateSubmission', () => {
     test('a deadline-hit delivery is enqueued once, when its row is recorded', async () => {
       const submissions = testSubmissionsRepo()
       const enqueued: string[] = []
+      const held = heldClassify(classifyResult({ verdict: 'legit', confidence: 0.95 }))
 
       await gate(submissions, {
-        classify: delayedClassify(classifyResult({ verdict: 'legit', confidence: 0.95 }), 50),
+        classify: held.classify,
         deadlineMs: 5,
         jevEnabled: () => true,
         enqueueJevSubmission: (id) => enqueued.push(id),
@@ -379,7 +375,8 @@ describe('gateSubmission', () => {
       const [record] = submissions.listSubmissions().data
       expect(enqueued).toEqual([record!.id])
 
-      await Bun.sleep(80)
+      held.release()
+      await flushMicrotasks()
 
       expect(enqueued).toEqual([record!.id])
     })

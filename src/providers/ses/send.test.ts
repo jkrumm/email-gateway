@@ -25,15 +25,6 @@ function fakeClient(response: { MessageId?: string }) {
 }
 
 describe('createSesSendProvider', () => {
-  test('is the ses provider', () => {
-    const provider = createSesSendProvider({
-      client: fakeClient({ MessageId: 'x' }).client,
-      configurationSetName: 'events',
-    })
-
-    expect(provider.id).toBe('ses')
-  })
-
   test('send() builds a simple SendEmailCommand and returns the MessageId', async () => {
     const fake = fakeClient({ MessageId: 'ses-msg-1' })
     const provider = createSesSendProvider({

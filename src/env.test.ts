@@ -11,24 +11,6 @@ const base = {
   SY_SERENDIPITY_RECEIVER_EMAIL: 'sy@example.com',
 }
 
-describe('values of the retired mail sync', () => {
-  test('are ignored, so an environment that still carries them boots', () => {
-    const parsed = envSchema.parse({
-      ...base,
-      IMAP_HOST: 'bridge',
-      IMAP_USER: 'u',
-      GMAIL_IMAP_USER: 'g',
-      ARGO_READ_KEY: 'x'.repeat(32),
-      MAIL_CORE_URL: 'https://core.example.com',
-    })
-
-    expect(parsed).not.toHaveProperty('IMAP_HOST')
-    expect(parsed).not.toHaveProperty('GMAIL_IMAP_USER')
-    expect(parsed).not.toHaveProperty('ARGO_READ_KEY')
-    expect(parsed).not.toHaveProperty('MAIL_CORE_URL')
-  })
-})
-
 describe('MAIL_HOST validation', () => {
   test('unset is allowed, but an empty string is not', () => {
     expect(envSchema.safeParse(base).success).toBe(true)

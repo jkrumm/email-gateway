@@ -30,7 +30,7 @@ export const EVENT_TYPES = [
   'DELIVERY_DELAY',
   'RENDERING_FAILURE',
 ] as const
-export const SUPPRESSED_REASONS = ['BOUNCE', 'COMPLAINT'] as const
+const SUPPRESSED_REASONS = ['BOUNCE', 'COMPLAINT'] as const
 
 export function suppressionArgs(): string[] {
   return [

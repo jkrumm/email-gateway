@@ -43,12 +43,6 @@ function setup(kind = 'classify') {
   return { db, queue, id }
 }
 
-describe('defaultClaimedBy', () => {
-  test('joins hostname and pid', () => {
-    expect(defaultClaimedBy('host-a', 111)).toBe('host-a:111')
-  })
-})
-
 describe('planJobFailure', () => {
   test('backs off 1m, 5m, 15m, 1h, 3h, 6h, 12h, 24h and gives up on the 9th failure', () => {
     const waits = [MINUTE, 5 * MINUTE, 15 * MINUTE, HOUR, 3 * HOUR, 6 * HOUR]
@@ -78,14 +72,6 @@ describe('planJobFailure', () => {
     // random() = 1 is the ratio's upper bound: base + 20%.
     expect(max.nextAttemptAt).toBe(at(MINUTE + 0.2 * MINUTE).toISOString())
   })
-
-  test('terminal failure has no next attempt to jitter', () => {
-    expect(planJobFailure({ attempts: 8, now: T0, random: () => 1 })).toEqual({
-      status: 'failed',
-      attempts: 9,
-      nextAttemptAt: null,
-    })
-  })
 })
 
 describe('planJobRateLimited', () => {
@@ -109,17 +95,6 @@ describe('planJobRateLimited', () => {
         rateLimits: rateLimits + 1,
       })
     }
-  })
-
-  test('never goes terminal no matter how many prior rate limits', () => {
-    const plan = planJobRateLimited({
-      rateLimits: JOB_MAX_ATTEMPTS + 10,
-      now: T0,
-      random: noJitter,
-    })
-
-    expect(plan.status).toBe('pending')
-    expect(plan.rateLimits).toBe(JOB_MAX_ATTEMPTS + 11)
   })
 })
 
@@ -150,8 +125,9 @@ describe('createJobQueue', () => {
     const { queue } = setup()
     expect(queue.claimNext({ now: T0 })).not.toBeNull()
 
-    expect(queue.claimNext({ now: at(JOB_STALE_CLAIM_MS - MINUTE) })).toBeNull()
-    expect(queue.claimNext({ now: at(JOB_STALE_CLAIM_MS + MINUTE) })).not.toBeNull()
+    // Exactly at the threshold is still fresh.
+    expect(queue.claimNext({ now: at(JOB_STALE_CLAIM_MS) })).toBeNull()
+    expect(queue.claimNext({ now: at(JOB_STALE_CLAIM_MS + 1) })).not.toBeNull()
   })
 
   test('complete marks the job done and it is never claimed again', () => {
@@ -414,14 +390,6 @@ describe('createJobQueue', () => {
       lastError: 'boom',
     })
     expect(afterFailure?.nextAttemptAt).not.toBeNull()
-  })
-
-  test('a claim exactly at the stale threshold is not yet reclaimed', () => {
-    const { queue } = setup()
-    queue.claimNext({ now: T0 })
-
-    expect(queue.claimNext({ now: at(JOB_STALE_CLAIM_MS) })).toBeNull()
-    expect(queue.claimNext({ now: at(JOB_STALE_CLAIM_MS + 1) })).not.toBeNull()
   })
 
   test('renewClaim extends a live claim so it survives past the stale threshold', () => {

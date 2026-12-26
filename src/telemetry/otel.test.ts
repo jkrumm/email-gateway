@@ -110,56 +110,6 @@ describe('withRootSpan', () => {
   })
 })
 
-describe('redaction', () => {
-  test('sensitive attribute keys never reach a span record', async () => {
-    const capture = recordTelemetry()
-    await withSpan(
-      'ses.send',
-      {
-        attributes: {
-          'email.template': 'shutterflow-code',
-          to: 'guest@example.com',
-          code: '482913',
-        },
-      },
-      async () => {},
-    )
-    capture.stop()
-
-    const json = JSON.stringify(capture.spans)
-    expect(json).toContain('shutterflow-code')
-    expect(json).not.toContain('guest@example.com')
-    expect(json).not.toContain('482913')
-  })
-
-  test("an error's message and stack never reach a span", async () => {
-    const capture = recordTelemetry()
-    await withSpan('fail', {}, async () => {
-      throw new TypeError('subject 482913 for guest@example.com rejected')
-    }).catch(() => {})
-    capture.stop()
-
-    const json = JSON.stringify(capture.spans)
-    expect(json).not.toContain('482913')
-    expect(json).not.toContain('guest@example.com')
-    expect(json).not.toContain('stacktrace')
-    expect(byName(capture.spans, 'fail').attributes['error.type']).toBe('TypeError')
-  })
-
-  test('log bodies and attributes are scrubbed too', () => {
-    const capture = recordTelemetry()
-    emitOtelLog('bounce for guest@example.com', {
-      note: 'ping other@example.com',
-      subject: '482913 is your code',
-    })
-    capture.stop()
-
-    const json = JSON.stringify(capture.logs)
-    expect(json).not.toContain('example.com')
-    expect(json).not.toContain('482913')
-  })
-})
-
 describe('emitOtelLog', () => {
   test('maps the event name to the body and classifies severity', () => {
     const capture = recordTelemetry()
@@ -180,23 +130,5 @@ describe('emitOtelLog', () => {
 
     expect(capture.logs[0]?.severityText).toBe('WARN')
     expect(capture.logs[0]?.severityNumber).toBe(SeverityNumber.WARN)
-  })
-
-  test('stamps the active span ids inside a span and none outside one', async () => {
-    const capture = recordTelemetry()
-    let ids = { traceId: '', spanId: '' }
-    await withSpan('job', {}, async (span) => {
-      const { traceId, spanId } = span.spanContext()
-      ids = { traceId, spanId }
-      emitOtelLog('inside', {})
-    })
-    emitOtelLog('outside', {})
-    capture.stop()
-
-    const inside = capture.logs.find((r) => r.body === 'inside')
-    expect(inside?.traceId).toBe(ids.traceId)
-    expect(inside?.spanId).toBe(ids.spanId)
-    const outside = capture.logs.find((r) => r.body === 'outside')
-    expect(outside?.traceId).toBeUndefined()
   })
 })

@@ -1,12 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import {
-  EVENT_TYPES,
-  SUPPRESSED_REASONS,
-  dnsRecords,
-  sendPolicy,
-  suppressionArgs,
-  topicPolicy,
-} from './ses-provision'
+import { EVENT_TYPES, dnsRecords, sendPolicy, suppressionArgs, topicPolicy } from './ses-provision'
 
 type SendPolicyDoc = {
   Statement: { Effect: string; Action: string[]; Resource: string | string[] }[]
@@ -71,7 +64,6 @@ describe('ses-provision', () => {
   })
 
   test('suppressionArgs enables the account list for BOUNCE and COMPLAINT only', () => {
-    expect([...SUPPRESSED_REASONS]).toEqual(['BOUNCE', 'COMPLAINT'])
     expect(suppressionArgs()).toEqual([
       'sesv2',
       'put-account-suppression-attributes',

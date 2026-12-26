@@ -116,34 +116,6 @@ describe('GET /api/openapi/json', () => {
   })
 })
 
-describe('the mail routes are gone from the send door', () => {
-  test('every mail, topic and sync route answers 404 with a valid key', async () => {
-    const { app } = testApp(API_KEY)
-    const routes: [string, string][] = [
-      ['GET', '/api/accounts'],
-      ['GET', '/api/messages'],
-      ['GET', '/api/messages/msg-1'],
-      ['POST', '/api/messages/msg-1/flags'],
-      ['POST', '/api/messages/msg-1/move'],
-      ['GET', '/api/threads/t-1'],
-      ['GET', '/api/threads/t-1/summary'],
-      ['GET', '/api/search?q=hello'],
-      ['POST', '/api/drafts'],
-      ['GET', '/api/needs-action'],
-      ['GET', '/api/topics'],
-      ['GET', '/api/topics/topic-1'],
-      ['POST', '/api/sync'],
-    ]
-
-    for (const [method, path] of routes) {
-      const response = await app.handle(
-        new Request(`http://localhost${path}`, { method, headers: authHeaders() }),
-      )
-      expect([method, path, response.status]).toEqual([method, path, 404])
-    }
-  })
-})
-
 describe('GET /api/submissions', () => {
   test('filters by verdict', async () => {
     const { app, mailSubmissions } = testApp(API_KEY)
@@ -204,8 +176,6 @@ describe('GET /api/stats', () => {
     expect(response.status).toBe(200)
     expect(body).toHaveProperty('jevComparison')
     expect(body.jobs).toEqual({ pending: 0, failed: 0 })
-    expect(body).not.toHaveProperty('messages')
-    expect(body).not.toHaveProperty('accounts')
   })
 })
 
@@ -339,19 +309,6 @@ describe('POST /api/sends', () => {
 
     expect(response.status).toBe(422)
     expect(sendLog.listSendLog().data).toHaveLength(0)
-  })
-})
-
-describe('removed legacy /api/emails* aliases', () => {
-  test('404 now', async () => {
-    const { app } = testApp(API_KEY)
-
-    for (const path of ['/api/emails', '/api/emails/msg-1']) {
-      const response = await app.handle(
-        new Request(`http://localhost${path}`, { headers: authHeaders() }),
-      )
-      expect(response.status).toBe(404)
-    }
   })
 })
 

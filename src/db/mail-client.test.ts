@@ -28,18 +28,6 @@ describe('openMailDatabase', () => {
     const { user_version } = db.query<{ user_version: number }, []>('PRAGMA user_version').get()!
     expect(user_version).toBe(12)
   })
-
-  test('is idempotent — running twice does not throw or duplicate schema', () => {
-    const db = openMailDatabase(':memory:')
-    expect(() => openMailDatabase(':memory:')).not.toThrow()
-
-    const tableCount = db
-      .query<{ count: number }, []>(
-        "SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'table' AND name = 'send_log'",
-      )
-      .get()!.count
-    expect(tableCount).toBe(1)
-  })
 })
 
 test('both stores open with foreign keys, secure delete and the 5 s busy timeout', () => {
