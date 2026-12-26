@@ -1,10 +1,12 @@
 title: "Tests that cannot fail or repeat another one go"
 kind: chore
 prio: 0
-after: [sw-eg-request-edges, sw-eg-dead-jobs]
+after: [ sw-eg-request-edges, sw-eg-dead-jobs ]
 paths:
   - "src"
   - "scripts/ses-provision.test.ts"
+issue: 11741
+outcome: done
 facts:
   why: |-
     About 450 lines of tests pin removed routes, replay migrations production finished, repeat a neighbour or compare a constant with itself. Three spam gate tests race real timers, a flake already fixed once next to them (e12fdbc).
