@@ -1,12 +1,14 @@
 title: "Finished boot cleanups and the unused idle watchdog go"
 kind: chore
 prio: 0
-after: [sw-eg-drain, sw-eg-decision-lane, sw-eg-send-key]
+after: [ sw-eg-drain, sw-eg-decision-lane, sw-eg-send-key ]
 paths:
   - "src/jobs"
   - "src/db/jobs.ts"
   - "docs/architecture.md"
   - "docs/file-map.md"
+issue: 11684
+outcome: done
 facts:
   why: |-
     About 270 lines run or read for nothing: a watchdog only its own test calls (docs/architecture.md:113 names it as the liveness rule, the real guard is a 30 minute abort signal), a cleanup of job kinds retired on 2026-12-09, and an ALTER for a table shape from September.
