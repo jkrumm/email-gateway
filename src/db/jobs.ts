@@ -89,7 +89,7 @@ export interface JobRateLimitPlan {
   nextAttemptAt: string
   // The new count of *consecutive* rate-limited outcomes, for both the
   // escalation ladder above and the runner's log line. Resets to 0 on
-  // success or a non-rate-limit failure (see buildFailTx/complete below).
+  // success or a non-rate-limit failure (see failTx/complete below).
   // `attempts` itself is not part of this plan — a rate limit never spends
   // one, so the caller just leaves the row's existing value untouched.
   rateLimits: number
