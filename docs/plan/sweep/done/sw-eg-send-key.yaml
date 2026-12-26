@@ -1,11 +1,13 @@
 title: "The send port drops the idempotency key SES ignores"
 kind: chore
 prio: 0
-after: [sw-eg-ses-events]
+after: [ sw-eg-ses-events ]
 paths:
   - "src/providers/send-port.ts"
   - "src/jobs/send.ts"
   - "src/test/fake-send-provider.ts"
+issue: 10975
+outcome: done
 facts:
   why: |-
     SES ignores the key, but the test fake deduplicates on it, so the fake is kinder than production and two tests pin a promise nobody keeps.
