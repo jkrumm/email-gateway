@@ -1,14 +1,14 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useControl } from 'basalt-ui'
-import { filterSlot, spec } from 'basalt-ui/controls'
+import { filter, filters } from 'basalt-ui/controls'
 import { Page, PageBar } from 'basalt-ui/page'
 import { defineControls, field } from 'basalt-ui/router'
 import { col, DataTable, useDataTable } from 'basalt-ui/table'
 import { submissionsQuery } from '../../queries/mail'
 import type { Submission } from '../../lib/types'
 
-const filters = defineControls({
+const controls = defineControls({
   id: 'submissions',
   scope: 'page',
   fields: {
@@ -17,8 +17,8 @@ const filters = defineControls({
 })
 
 export const Route = createFileRoute('/_app/submissions')({
-  validateSearch: filters.validateSearch,
-  search: { middlewares: filters.middlewares },
+  validateSearch: controls.validateSearch,
+  search: { middlewares: controls.middlewares },
   component: SubmissionsPage,
 })
 
@@ -81,8 +81,8 @@ const columns = [
 ]
 
 function SubmissionsPage() {
-  const [verdict] = useControl(filters.field.verdict)
-  const reset = filters.useReset()
+  const [verdict] = useControl(controls.field.verdict)
+  const reset = controls.useReset()
   const query = useInfiniteQuery(submissionsQuery(verdict))
 
   const rows = query.data?.pages.flatMap((page) => page.data).map(toRow)
@@ -109,7 +109,7 @@ function SubmissionsPage() {
     <Page area="submissions">
       <PageBar
         title="Spam filter"
-        controls={filterSlot([spec(filters.field.verdict, 'Verdict')])}
+        controls={filters([filter(controls.field.verdict, 'Verdict')])}
       />
       <DataTable table={table} />
     </Page>

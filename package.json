@@ -57,7 +57,7 @@
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "basalt-config": "2.1.0",
-    "basalt-ui": "3.59.0",
+    "basalt-ui": "3.63.0",
     "fallow": "3.38.1",
     "typescript": "7.0.2"
   },
