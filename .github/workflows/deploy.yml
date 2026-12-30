@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jkrumm/rollhook-action@118bb365901628d38c3c1b965ffd45e5135caca9 # v1.10.1
+      - uses: jkrumm/rollhook-action@9796c61bd0a2ba9a72fce4b6177a69feb7384ae4 # v1.11.0
         with:
           url: https://rollhook.jkrumm.com
           image_name: email-gateway
