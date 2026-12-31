@@ -9,3 +9,7 @@ deploy:
   hold: 10m # the rolling update runs after the push; give it time before verify and version
 ship:
   - { via: push }
+# Both steps run in the VPS step image: the frozen install and the test need the network, nothing else from the mini.
+steps:
+  check: { make: check, needs: [network], remote: true }
+  test: { make: test, needs: [network], remote: true }
