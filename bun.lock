@@ -37,7 +37,7 @@
         "@types/bun": "1.5.0",
         "@types/react": "19.3.4",
         "@types/react-dom": "19.3.0",
-        "basalt-config": "2.1.0",
+        "basalt-config": "2.6.1",
         "basalt-ui": "3.77.0",
         "fallow": "3.38.1",
         "typescript": "7.0.2",
@@ -658,7 +658,7 @@
 
     "bail": ["bail@2.0.2", "", {}, "sha512-0xO6mYd7JB2YesxDKplafRpsiOzPt9V02ddPCLbY1xYGPOX24NTyN50qnUxgCPcSoYMhKpAuBTjQoRZCAkUDRw=="],
 
-    "basalt-config": ["basalt-config@2.1.0", "", { "bin": { "basalt-release": "src/release/cli.ts", "basalt-public-scan": "src/public-scan.ts" } }, "sha512-PsqrmC7SB9YME6KoSxBSEPnxfOZKDGO9XRUpWZ3cSXUM1aooYS35urFh0qmcJ4zwaQJ05pBQqN8W4fVlkOVpfA=="],
+    "basalt-config": ["basalt-config@2.6.1", "", { "bin": { "basalt-rust": "src/rust/cli.ts", "basalt-changed": "src/changed/cli.ts", "basalt-release": "src/release/cli.ts", "basalt-apple-slot": "src/apple/apple-slot.sh", "basalt-mac-release": "src/apple/mac-release.sh", "basalt-public-scan": "src/public-scan.ts", "basalt-swift-standard": "src/swift/cli.ts" } }, "sha512-3k1uYuxtMBifgdsGIOnjib4SmfF5DIokPVmxl+77slkFvbYGmuYP40ift37FGWrYPhQuy4PEq+D3aTtBQfsnvQ=="],
 
     "basalt-server": ["basalt-server@4.6.0", "", { "dependencies": { "@opentelemetry/api": "1.10.0" }, "peerDependencies": { "@effect/opentelemetry": "4.2.0", "@effect/sql-pg": "4.2.0", "@elysia/openapi": "2.0.0-rc.1", "@opentelemetry/context-async-hooks": "3.1.2", "@opentelemetry/core": "3.1.2", "@opentelemetry/exporter-logs-otlp-proto": "0.302.0", "@opentelemetry/exporter-metrics-otlp-proto": "0.302.0", "@opentelemetry/exporter-trace-otlp-proto": "0.302.0", "@opentelemetry/resources": "3.1.2", "@opentelemetry/sdk-logs": "3.1.2", "@opentelemetry/sdk-metrics": "3.1.2", "@opentelemetry/sdk-trace": "3.1.2", "basalt-config": "^2.0.0", "drizzle-orm": "1.0.0-rc.6", "effect": "4.2.0", "elysia": "2.0.0-rc.5", "typebox": "1.4.7" }, "optionalPeers": ["@effect/opentelemetry", "@effect/sql-pg", "@elysia/openapi", "@opentelemetry/context-async-hooks", "@opentelemetry/core", "@opentelemetry/exporter-logs-otlp-proto", "@opentelemetry/exporter-metrics-otlp-proto", "@opentelemetry/exporter-trace-otlp-proto", "@opentelemetry/resources", "@opentelemetry/sdk-logs", "@opentelemetry/sdk-metrics", "@opentelemetry/sdk-trace", "drizzle-orm", "effect", "elysia", "typebox"], "bin": { "basalt-server": "src/cli.ts" } }, "sha512-YkcBjzDmryZXGxK2Dn4+xOVtsS8qR4ETiTlbdiwm6EFpgp0qJfwlr35b1txT59cUhYYrNi/AgQ/ZDmuvzih6Hg=="],
 
