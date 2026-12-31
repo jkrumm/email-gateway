@@ -27,6 +27,9 @@ beforeAll(async () => {
 afterAll(async () => {
   const { cleanup } = await import('@testing-library/react/pure')
   cleanup()
+  // React's scheduler runs what is left of its work in a timer and reads `window` there. Unregistering
+  // the DOM first ends the run with "window is not defined", so let those timers drain before it goes.
+  for (let turn = 0; turn < 20; turn += 1) await new Promise((resolve) => setTimeout(resolve, 0))
   await GlobalRegistrator.unregister()
   Object.assign(globalThis, native)
 })
