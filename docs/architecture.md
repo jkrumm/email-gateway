@@ -21,7 +21,7 @@ contradicting it means going back to the owner. `README.md` documents what runs 
 4. **One deployable.** Server, workers and the client ship as one container.
    The mail core is a second process on the mini with its own Postgres store;
    the VPS app does not read it.
-5. **`master` is production.** Every push deploys via RollHook; every commit
+5. **`master` is production.** A code push deploys via RollHook once its check is green; every commit
    keeps `/fpp`, `/fpp-daily-analytics` and `/sy-serendipity` working.
 
 ## Today, in one paragraph

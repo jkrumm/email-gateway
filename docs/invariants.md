@@ -51,8 +51,8 @@
   `/jkrumm-contact`, `/sy-serendipity`, `/sy-serendipity/requests` and
   `/fpp`; anything else is Traefik's 404. A new public route needs a
   `Path(...)` in `vps/apps/email-gateway/compose.yml`.
-- **Every push to `master` deploys** (RollHook, `.github/workflows/deploy.yml`,
-  no CI test gate). During a deploy **two containers share one SQLite file** for
+- **A push to `master` deploys** (RollHook, `.github/workflows/deploy.yml`,
+  once its `make check` job is green; a docs-only push does not). During a deploy **two containers share one SQLite file** for
   a short overlap — every queue is `src/db/jobs.ts`'s one `jobs` table now
   (atomic claim with a token, stale takeover after `JOB_STALE_CLAIM_MS`,
   `reapOwnStaleClaims()` once at boot per `src/jobs/register.ts`), never an

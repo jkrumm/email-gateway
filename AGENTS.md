@@ -50,7 +50,7 @@ The server pins `basalt-server` 4.7.0 and `basalt-config` 2.6.2. Its strict leve
 `make check` is `bun install --frozen-lockfile && bun run pins && basalt-server doctor && bun run format:check && bun run lint && bun run dead-exports && bun run
 typecheck && make test` (`make test`: `bun test --parallel=4`, so test files share no state; JUnit to `$FACTORY_JUNIT_DIR` if set). It does **not** cover the client bundle (`bun run
 build`, built by the Dockerfile's client stage) or the React Email preview
-(`bun run email`); neither runs in CI, since deploys have no test gate (§Deploy).
+(`bun run email`); the CI check runs neither (§Deploy).
 
 ## Invariants that change a decision
 
@@ -59,17 +59,18 @@ Before changing a send route, the SES webhook, the job queue, a migration or the
 - `POST /jkrumm-contact` is the one unauthenticated send route: never add a recipient the caller controls (open relay).
 - Live callers (fpp-api, FPP v1, fpp-analytics, sy-serendipity) freeze the send routes' paths, body schemas and 2xx-on-suppressed (every send route answers 202). No route calls SES: it queues `send` jobs (`src/services/route-send.ts`). `/fpp` callers abort at 7 s: classifier deadline (5 s) plus the queue write stays under it.
 - `/shutterflow` carries one-time codes: own bearer, `sensitiveSubject: true`, never log a body, a rendered mail or a code.
-- Every push to `master` deploys, and two containers share one SQLite file during the overlap: queues go through `src/db/jobs.ts`.
+- A push to `master` deploys (§Deploy), and two containers share one SQLite file during the overlap: queues go through `src/db/jobs.ts`.
 - Migrations are append-only. Fail open on the submission path: the gate never 500s after delivery.
 - SES is the only send provider; `POST /webhooks/ses` is signature-verified and is the only source of send status.
 - Stored mail is redacted and kept 30 days, submissions and `send_log` 180 days. Memory is 256 MB in prod.
 
 ## Deploy
 
-Every push to `master` ships: GitHub Actions
-(`.github/workflows/deploy.yml`) calls RollHook (OIDC) for a zero-downtime
-rolling update. There is no CI test gate, so `make check` is the only gate and
-it must pass locally before pushing. `make deploy` only prints that CI owns the VPS. On a health-check failure during a
+A push to `master` ships, unless it changes only `docs/**` and `*.md` files: GitHub Actions
+(`.github/workflows/deploy.yml`) runs `make check` and, only when it is green, calls
+RollHook (OIDC) for a zero-downtime rolling update. A run started by hand on a branch checks it
+and deploys nothing. `ci.yml` runs the same check on pull requests and by hand. Run `make check`
+locally before pushing anyway: a red one leaves production on the old commit. `make deploy` only prints that CI owns the VPS. On a health-check failure during a
 rollout RollHook rolls back to the previous container; to undo a change
 deliberately, revert it on `master` and push. Traefik's active `/health` probe
 stops routing to a draining instance the moment the container's Docker

@@ -9,6 +9,8 @@ name: Deploy
 on:
   push:
     branches: [master]
+    # Text alone changes nothing in the image.
+    paths-ignore: ['docs/**', '**.md']
   workflow_dispatch:
 
 permissions:
@@ -20,8 +22,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check:
+    name: make check
+    # basalt-server's reusable check workflow, at the same pin as ci.yml.
+    uses: jkrumm/basalt-server/.github/workflows/check.yml@9fd672a91d8a88dca58f9d511e4a57d2d9ee67d5
+    permissions:
+      contents: read
+
   email-gateway:
     name: Deploy email-gateway
+    needs: check
+    # A run started by hand on a branch checks it and deploys nothing.
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
