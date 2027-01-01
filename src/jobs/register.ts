@@ -1,4 +1,5 @@
 import { hostname } from 'node:os'
+import { startJob, type Job } from 'basalt-server/job'
 import { defaultClaimedBy } from '../db/jobs'
 import { mailDb } from '../db/mail-index'
 import { jobQueue as queue } from './queue'
@@ -20,6 +21,28 @@ const SEND_POLL_INTERVAL_MS = 1_000
 // hour, the 30-day send-body retention once a day.
 const SES_ACCOUNT_INTERVAL_MS = 60 * 60_000
 const PRUNE_SEND_BODIES_INTERVAL_MS = 24 * 60 * 60_000
+
+// Enqueues shortly after boot, then on its interval. A throw (SQLITE_BUSY during the deploy overlap) is reported and
+// the schedule goes on. The name differs from the queued job's own `job.<kind>` span.
+export function startEnqueueJob(
+  kind: string,
+  enqueue: () => void,
+  intervalMs: number,
+  firstDelayMs = FIRST_RUN_DELAY_MS,
+): Job {
+  let delayMs = firstDelayMs
+  return startJob({
+    name: `enqueue_${kind}`,
+    schedule: () => delayMs,
+    run: () => {
+      delayMs = intervalMs
+      return Promise.resolve().then(enqueue)
+    },
+    report: (error) => {
+      log.error(`[jobs] failed to enqueue ${kind}`, { error })
+    },
+  })
+}
 
 export function startJobSystem(): () => Promise<unknown> {
   if (process.env.NODE_ENV === 'test') return () => Promise.resolve()
@@ -45,31 +68,16 @@ export function startJobSystem(): () => Promise<unknown> {
     background: { runner, intervalMs: POLL_INTERVAL_MS },
   })
 
-  const firstRun = setTimeout(() => {
-    // Guarded like the runner's own DB writes: an unguarded SQLITE_BUSY
-    // (deploy overlap) would escape the timer and crash the process.
-    const housekeeping: [string, () => void, number][] = [
-      ['ses_account', () => enqueueSesAccount(queue), SES_ACCOUNT_INTERVAL_MS],
-      ['prune_send_bodies', () => enqueuePruneSendBodies(queue), PRUNE_SEND_BODIES_INTERVAL_MS],
-    ]
-    for (const [kind, enqueue, intervalMs] of housekeeping) {
-      const guarded = (): void => {
-        try {
-          enqueue()
-        } catch (error) {
-          log.error(`[jobs] failed to enqueue ${kind}`, { error })
-        }
-      }
-      guarded()
-      setInterval(guarded, intervalMs).unref()
-    }
-  }, FIRST_RUN_DELAY_MS)
-  firstRun.unref()
+  const housekeeping = [
+    startEnqueueJob('ses_account', () => enqueueSesAccount(queue), SES_ACCOUNT_INTERVAL_MS),
+    startEnqueueJob(
+      'prune_send_bodies',
+      () => enqueuePruneSendBodies(queue),
+      PRUNE_SEND_BODIES_INTERVAL_MS,
+    ),
+  ]
 
   // No new job is claimed. The send in flight is awaited; a job on the other lane is cut at the exit (its lease
   // goes stale and another run takes it over).
-  return () => {
-    clearTimeout(firstRun)
-    return stopLanes()
-  }
+  return () => Promise.all([...housekeeping.map((job) => job.stop()), stopLanes()])
 }

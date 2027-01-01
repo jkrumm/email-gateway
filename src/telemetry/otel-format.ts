@@ -3,23 +3,6 @@
 // start.ts import these.
 
 /**
- * `OTEL_EXPORTER_OTLP_HEADERS` → header map. `key=value,key=value`; values MAY contain `=`
- * (a base64 token) — only the FIRST `=` splits key from value. A pair with no `=`, an empty
- * key, or an empty value is skipped rather than failing boot.
- */
-export function parseOtlpHeadersEnv(raw: string): Record<string, string> {
-  const out: Record<string, string> = {}
-  for (const pair of raw.split(',')) {
-    const eq = pair.indexOf('=')
-    if (eq <= 0) continue
-    const key = pair.slice(0, eq).trim()
-    const value = pair.slice(eq + 1).trim()
-    if (key && value) out[key] = value
-  }
-  return out
-}
-
-/**
  * The only part of a caught error that spans may carry: a failure's message and stack can
  * echo the mail being handled (subject, body, an auth code, a prompt), so a span records
  * the name alone, as `error.type`.

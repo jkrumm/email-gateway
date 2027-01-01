@@ -1,3 +1,4 @@
+import { parseEnv as parseWithSchema } from 'basalt-server/env'
 import { z } from 'zod'
 
 export const envSchema = z
@@ -50,7 +51,7 @@ export const envSchema = z
     // OpenTelemetry (src/index.ts starts basalt-server's telemetry): traces and trace-linked
     // logs to `<endpoint>/v1/traces` and `/v1/logs`. Unset endpoint -> nothing is exported
     // (dev, tests); spans and records are still built.
-    // HEADERS is `key=value,key=value` (e.g. a bearer for a public ingest).
+    // HEADERS is `key=value,key=value` with percent-encoded values (e.g. a bearer for a public ingest).
     OTEL_EXPORTER_OTLP_ENDPOINT: z.url().optional(),
     OTEL_EXPORTER_OTLP_HEADERS: z.string().optional(),
     OTEL_SERVICE_NAME: z.string().default('email-gateway'),
@@ -94,29 +95,16 @@ export const envSchema = z
   })
 
 export function parseEnv(environment: Record<string, string | undefined> = process.env) {
-  // Compose interpolates an unset `${VAR}` to "", which must read as unset —
-  // otherwise optional vars with a min length crash-loop the container. The
-  // one exception is MAIL_HOST: a present-but-empty value would read as unset
-  // and silently disable the mail-surface host gate (src/host-gate.ts), which
-  // is exactly the bypass the schema's min(1) cannot catch once the strip has
-  // run, so it is checked against the raw env before the generic strip.
+  // basalt-server's parseEnv reads "" as unset: Compose interpolates an unset
+  // `${VAR}` to "", and optional vars with a min length would crash-loop the
+  // container. The one exception is MAIL_HOST: a present-but-empty value would
+  // silently disable the mail-surface host gate (src/host-gate.ts), which the
+  // schema's min(1) cannot catch after that strip, so it is checked first.
   if (environment['MAIL_HOST'] === '') {
-    throw new Error('Invalid environment variables:\n  - MAIL_HOST: MAIL_HOST must not be empty')
+    throw new Error('Invalid environment variables: MAIL_HOST: MAIL_HOST must not be empty')
   }
 
-  const definedEnv = Object.fromEntries(
-    Object.entries(environment).filter(([, value]) => value !== ''),
-  )
-  const result = envSchema.safeParse(definedEnv)
-
-  if (!result.success) {
-    const issues = result.error.issues
-      .map((issue) => `  - ${issue.path.join('.')}: ${issue.message}`)
-      .join('\n')
-    throw new Error(`Invalid environment variables:\n${issues}`)
-  }
-
-  return result.data
+  return parseWithSchema(envSchema, environment)
 }
 
 export const env = parseEnv()

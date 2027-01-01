@@ -3,8 +3,8 @@
 - `src/telemetry/` (the one OTel module; the exporter is basalt-server's, started in `src/index.ts`): `otel.ts` the job root span
   (`withRootSpan` on basalt-server's `startRootSpan`, `traceIdFromJobId`) and `emitOtelLog`; other spans are the package's `withSpan` or the tracer's own;
   tests read its spans and logs through `src/test/telemetry.ts` (basalt-server's `recordingTelemetry`);
-  `otel-format.ts` the pure parts (header parsing,
-  `severityFor`, and the redaction: `isSensitiveKey`, `scrubText`); `start.ts` starts telemetry with the span and log record redaction processors (`spanProcessors`, `logRecordProcessors`, which the test recorder runs too); `wire.test.ts` reads the bytes a real exporter sends;
+  `otel-format.ts` the pure parts
+  (`severityFor` and the redaction: `isSensitiveKey`, `scrubText`); `start.ts` starts telemetry with the span and log record redaction processors (`spanProcessors`, `logRecordProcessors`, which the test recorder runs too); `wire.test.ts` reads the bytes a real exporter sends;
   `log.ts` the `log.info/warn/error` wrapper every `src/` console call goes
   through (stdout unchanged, OTLP record additive) plus `log.event(name, attrs)`
   for the metric-style events; `http.ts` mounts basalt-server's `requestSpan` for each

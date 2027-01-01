@@ -6,8 +6,8 @@
  */
 import { hostname } from 'node:os'
 import { createLifecycle, drainListener } from 'basalt-server/lifecycle'
+import { parseOtlpHeaders } from 'basalt-server/telemetry'
 import { log } from './telemetry/log'
-import { parseOtlpHeadersEnv } from './telemetry/otel-format'
 import { startRedactedTelemetry } from './telemetry/start'
 
 const lifecycle = createLifecycle({ version: process.env['GIT_SHA'] })
@@ -21,7 +21,7 @@ const telemetry = await lifecycle.boot('telemetry', () =>
     gitSha: env.GIT_SHA,
     hostName: hostname(),
     endpoint: env.OTEL_EXPORTER_OTLP_ENDPOINT,
-    headers: parseOtlpHeadersEnv(env.OTEL_EXPORTER_OTLP_HEADERS ?? ''),
+    headers: parseOtlpHeaders(env.OTEL_EXPORTER_OTLP_HEADERS),
   }),
 )
 lifecycle.onDrain('telemetry', () => telemetry.shutdown(), { last: true })

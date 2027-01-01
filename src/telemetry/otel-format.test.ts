@@ -1,37 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import {
-  errorName,
-  isSensitiveKey,
-  parseOtlpHeadersEnv,
-  scrubText,
-  severityFor,
-  redactAttributes,
-} from './otel-format'
-
-describe('parseOtlpHeadersEnv', () => {
-  test('parses comma-separated key=value pairs and trims them', () => {
-    expect(parseOtlpHeadersEnv('x-foo=bar, x-baz=qux')).toEqual({
-      'x-foo': 'bar',
-      'x-baz': 'qux',
-    })
-  })
-
-  test('splits only on the FIRST `=` so a value may itself contain `=`', () => {
-    expect(parseOtlpHeadersEnv('authorization=Bearer abc=def')).toEqual({
-      authorization: 'Bearer abc=def',
-    })
-  })
-
-  test('skips a pair with no `=`, an empty key, or an empty value', () => {
-    expect(parseOtlpHeadersEnv('garbage,=novalue,nokey=,a=1')).toEqual({
-      a: '1',
-    })
-  })
-
-  test('returns an empty object for the empty string', () => {
-    expect(parseOtlpHeadersEnv('')).toEqual({})
-  })
-})
+import { errorName, isSensitiveKey, scrubText, severityFor, redactAttributes } from './otel-format'
 
 describe('redactAttributes', () => {
   test('passes strings, numbers and booleans through', () => {
