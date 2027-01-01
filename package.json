@@ -24,8 +24,8 @@
     "check": "make check"
   },
   "dependencies": {
-    "@ai-sdk/openai-compatible": "3.0.109",
-    "@ai-sdk/typesafe-ai": "3.0.56",
+    "@ai-sdk/openai-compatible": "3.0.112",
+    "@ai-sdk/typesafe-ai": "3.0.59",
     "@aws-sdk/client-sesv2": "3.1176.0",
     "@elysia/openapi": "2.0.0-rc.1",
     "@elysia/static": "2.0.0-rc.0",
@@ -39,14 +39,14 @@
     "@opentelemetry/sdk-metrics": "3.2.0",
     "@opentelemetry/sdk-trace": "3.2.0",
     "@react-email/render": "2.3.2",
-    "ai": "7.1.15",
+    "ai": "7.1.20",
     "basalt-server": "4.7.0",
     "elysia": "2.0.0-rc.5",
     "exact-mirror": "1.2.8",
     "openapi-types": "12.1.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "react-email": "6.11.21",
+    "react-email": "6.11.23",
     "typebox": "1.4.12",
     "zod": "4.6.7"
   },

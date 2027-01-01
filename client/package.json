@@ -22,7 +22,7 @@
     "@happy-dom/global-registrator": "21.0.4",
     "@shadcn/lint": "0.2.5",
     "@tailwindcss/vite": "4.3.5",
-    "@tanstack/router-cli": "1.168.2",
+    "@tanstack/router-cli": "1.168.4",
     "@tanstack/router-plugin": "1.169.0",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
